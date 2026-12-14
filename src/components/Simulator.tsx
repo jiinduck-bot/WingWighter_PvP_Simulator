@@ -1,0 +1,364 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import ImageDrop from "./ImageDrop";
+import HiddenVars from "./HiddenVars";
+import StatGrid from "./StatGrid";
+import ResultView from "./ResultView";
+import FeedbackModal, { type FeedbackSnapshot } from "./FeedbackModal";
+import Mark from "./Mark";
+import { PRESET_LIST, PRESETS, matchup, whatIfs } from "@/lib/sim-engine";
+import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
+import {
+  draftFromRaw,
+  draftToRaw,
+  emptyDraft,
+  isReady,
+  loadMyDraft,
+  saveMyDraft,
+  type Draft,
+} from "@/lib/draft";
+import type { ParsedSide, ParseSuccess } from "@/lib/parse-types";
+
+type Step = 1 | 2 | 3 | 4;
+type Tab = "me" | "enemy";
+
+const STEPS: { n: Step; name: string }[] = [
+  { n: 1, name: "내 스탯" },
+  { n: 2, name: "상대 스탯" },
+  { n: 3, name: "숨은 변수" },
+  { n: 4, name: "결과" },
+];
+
+function mergeParsed(base: Draft, side: ParsedSide): Draft {
+  const next: Draft = { ...base, fields: { ...base.fields } };
+  for (const k of SHEET_KEYS) {
+    const v = side[k];
+    if (v !== null && v !== undefined) next.fields[k] = String(v);
+  }
+  if (side.name) next.name = side.name;
+  if (side.atkType === "phys" || side.atkType === "energy") next.atkType = side.atkType;
+  if (side.sentinel && side.sentinel !== "other") next.sentinel = side.sentinel;
+  return next;
+}
+
+export default function Simulator() {
+  const [step, setStep] = useState<Step>(1);
+  const [hiddenTab, setHiddenTab] = useState<Tab>("enemy");
+  const [me, setMe] = useState<Draft>(() => emptyDraft(""));
+  const [enemy, setEnemy] = useState<Draft>(() => emptyDraft("상대"));
+  const [missing, setMissing] = useState<{ me: FieldKey[]; enemy: FieldKey[] }>({ me: [], enemy: [] });
+  const [hydrated, setHydrated] = useState(false);
+  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  /* ── 첫 방문: 저장된 내 스탯이 있으면 ②부터 ── */
+  useEffect(() => {
+    const saved = loadMyDraft();
+    if (saved) {
+      setMe(saved);
+      setStep(2);
+    }
+    setHydrated(true);
+    fetch("/api/parse-stats")
+      .then((r) => r.json())
+      .then((j: { configured?: boolean }) => setAiConfigured(Boolean(j.configured)))
+      .catch(() => setAiConfigured(null));
+  }, []);
+
+  /* ── 내 스탯은 이 기기에 저장 ── */
+  useEffect(() => {
+    if (!hydrated) return;
+    saveMyDraft(me);
+    if (isReady(me)) setJustSaved(true);
+  }, [me, hydrated]);
+
+  const meRaw = useMemo(() => draftToRaw(me), [me]);
+  const enemyRaw = useMemo(() => draftToRaw(enemy), [enemy]);
+  const readyMe = isReady(me);
+  const readyEnemy = isReady(enemy);
+
+  const m = useMemo(() => {
+    if (!readyMe || !readyEnemy) return null;
+    return matchup(meRaw, enemyRaw);
+  }, [readyMe, readyEnemy, meRaw, enemyRaw]);
+
+  const rx = useMemo(() => (m && m.valid ? whatIfs(m) : null), [m]);
+
+  const goStep = useCallback((n: Step) => {
+    setStep(n);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  const applyPreset = (id: string) => {
+    const p = PRESETS[id];
+    if (!p) return;
+    setMe(draftFromRaw(p.A, "나"));
+    setEnemy(draftFromRaw(p.B, "상대"));
+    setMissing({ me: [], enemy: [] });
+    setJustSaved(false);
+    goStep(4);
+  };
+
+  const handleParsed = useCallback((res: ParseSuccess, target: "me" | "enemy") => {
+    const side = target === "me" ? res.stats.self ?? res.stats.enemy : res.stats.enemy ?? res.stats.self;
+    if (!side) return;
+    const miss = SHEET_KEYS.filter((k) => side[k] === null);
+    if (target === "me") {
+      setMe((prev) => mergeParsed(prev, side));
+      setMissing((prev) => ({ ...prev, me: miss }));
+    } else {
+      setEnemy((prev) => mergeParsed(prev, side));
+      setMissing((prev) => ({ ...prev, enemy: miss }));
+    }
+  }, []);
+
+  const snapshot: FeedbackSnapshot = m
+    ? {
+        winRate: m.winRate,
+        ceiling: m.ceiling,
+        myName: me.name || "나",
+        enemyName: enemy.name || "상대",
+        myCp: m.A.cp,
+        enemyCp: m.B.cp,
+        mySentinel: me.sentinel,
+        enemySentinel: enemy.sentinel,
+        myCd: m.A.cd,
+        enemyCd: m.B.cd,
+      }
+    : {};
+
+  const canNext = step === 1 ? readyMe : step === 2 ? readyEnemy : true;
+
+  return (
+    <div className="wrap">
+      <header className="hud">
+        <div className="brand">
+          <Mark className="brand-mark" />
+          <div style={{ minWidth: 0 }}>
+            <h1>
+              빨뚜 <em>PvP 시뮬레이터</em>
+              <span className="by">by 빨뚜</span>
+            </h1>
+            <p>윙파이터 40초 전투 예측 · 스샷·비교 영상 자동 입력 · 실측 보정</p>
+          </div>
+        </div>
+      </header>
+
+      <nav className="stepbar" aria-label="단계">
+        {STEPS.map((s) => (
+          <button
+            key={s.n}
+            type="button"
+            className={`stepbtn${step === s.n ? " on" : ""}${step > s.n ? " done" : ""}`}
+            onClick={() => goStep(s.n)}
+            aria-current={step === s.n ? "step" : undefined}
+          >
+            <b>{`0${s.n}`}</b>
+            <span>{s.name}</span>
+          </button>
+        ))}
+      </nav>
+
+      {/* ── ① 내 스탯 ───────────────────────────── */}
+      {step === 1 && (
+        <>
+          <section className="panel">
+            <div className="panel-head">
+              <h2>
+                <i>01</i> 내 스탯
+              </h2>
+              <span className="note">이 기기에 저장</span>
+            </div>
+            <p className="lead">
+              내 ‘속성 정보’ 스샷 2~3장 또는 비교 동영상 1개를 올리면 스탯 33개 항목을 자동으로 채웁니다(무기 공격력·공속·반사 강화 포함). 동영상은 원본을 보내지 않고 브라우저에서 다른 화면만 뽑아 읽습니다. 한 번만 채우면 다음부터는 ②부터 시작해요.
+            </p>
+            <ImageDrop
+              target="me"
+              title="내 스탯 스샷·영상 올리기"
+              sub="스샷 2~3장 또는 비교 동영상 1개 · 스크롤 화면도 합쳐서 읽습니다"
+              onParsed={handleParsed}
+              aiConfigured={aiConfigured}
+            />
+
+            <div className="fld-label" style={{ margin: "13px 0 6px" }}>
+              예시 매치업으로 먼저 보기
+            </div>
+            <div className="chips wrap">
+              {PRESET_LIST.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="chip"
+                  onClick={() => applyPreset(p.id)}
+                  title={`${p.label} — ${p.note}`}
+                >
+                  {p.short}
+                </button>
+              ))}
+            </div>
+            <p className="note" style={{ whiteSpace: "normal", marginTop: 7, lineHeight: 1.5 }}>
+              예시는 내 쪽과 상대 쪽을 함께 채우고 결과로 바로 갑니다. 내 값만 바꾸려면 아래 직접 입력을 쓰세요.
+            </p>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>
+                <i>✎</i> 직접 입력
+              </h2>
+              <span className="note">{justSaved ? "자동 저장됨" : "입력하면 자동 저장"}</span>
+            </div>
+            <StatGrid draft={me} onDraft={setMe} side="me" missing={missing.me} />
+          </section>
+        </>
+      )}
+
+      {/* ── ② 상대 스탯 ─────────────────────────── */}
+      {step === 2 && (
+        <>
+          <section className="panel">
+            <div className="panel-head">
+              <h2>
+                <i>02</i> 상대 스탯
+              </h2>
+              <span className="note">AI 자동 판독</span>
+            </div>
+            <p className="lead">
+              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. 33개 항목을 읽어 채우고, 스샷에 없던 항목은 점선으로 표시합니다. 동영상(MP4·MOV·WebM)은 화면이 바뀌는 장면 최대 10장만 자동 추출합니다.
+            </p>
+            <ImageDrop
+              target="enemy"
+              title="상대 스탯 스샷·영상 올리기"
+              sub="속성 비교 · 속성 정보 · 전투 기록 / 스샷 또는 비교 동영상"
+              onParsed={handleParsed}
+              aiConfigured={aiConfigured}
+            />
+            {missing.enemy.length > 0 && (
+              <div className="alert warn">
+                스샷에 없던 <b>{missing.enemy.length}개</b> 항목이 점선입니다. 비워 두면 엔진 기본값으로 계산하고, ③ 숨은
+                변수에서 센티넬·기혼·구사일생을 채우면 정확도가 올라갑니다.
+              </div>
+            )}
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>
+                <i>✎</i> 확인 · 수정
+              </h2>
+              <span className="note">{enemy.name || "상대"}</span>
+            </div>
+            <StatGrid draft={enemy} onDraft={setEnemy} side="enemy" missing={missing.enemy} />
+          </section>
+        </>
+      )}
+
+      {/* ── ③ 숨은 변수 ─────────────────────────── */}
+      {step === 3 && (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              <i>03</i> 숨은 변수
+            </h2>
+            <span className="note">스탯 화면에 없는 3가지</span>
+          </div>
+          <p className="lead" style={{ marginBottom: 10 }}>
+            센티넬 · 기혼 · 구사일생. 이 셋이 40초 승률을 가장 크게 흔듭니다.
+          </p>
+          <div className="tabs">
+            <button type="button" className={`tab${hiddenTab === "me" ? " on" : ""}`} onClick={() => setHiddenTab("me")}>
+              {me.name || "내 쪽"}
+            </button>
+            <button
+              type="button"
+              className={`tab${hiddenTab === "enemy" ? " on" : ""}`}
+              onClick={() => setHiddenTab("enemy")}
+            >
+              {enemy.name || "상대"}
+            </button>
+          </div>
+          <HiddenVars
+            draft={hiddenTab === "me" ? me : enemy}
+            onDraft={hiddenTab === "me" ? setMe : setEnemy}
+          />
+        </section>
+      )}
+
+      {/* ── ④ 결과 ──────────────────────────────── */}
+      {step === 4 &&
+        (m && rx && m.valid ? (
+          <ResultView
+            m={m}
+            rx={rx}
+            onFeedback={() => setFeedbackOpen(true)}
+            onEditMe={() => goStep(1)}
+            onEditEnemy={() => goStep(2)}
+          />
+        ) : (
+          <section className="panel">
+            <div className="panel-head">
+              <h2>
+                <i>04</i> 결과
+              </h2>
+              <span className="note">입력 대기</span>
+            </div>
+            <p className="lead">
+              계산하려면 양쪽의 <b>전투력</b>과 <b>최대 HP</b>가 필요합니다.
+              {!readyMe && " · 내 스탯이 비어 있어요."}
+              {!readyEnemy && " · 상대 스탯이 비어 있어요."}
+            </p>
+            <div className="row">
+              <button type="button" className="btn ghost" style={{ flex: 1 }} onClick={() => goStep(1)}>
+                ① 내 스탯
+              </button>
+              <button type="button" className="btn primary" style={{ flex: 1 }} onClick={() => goStep(2)}>
+                ② 상대 스탯
+              </button>
+            </div>
+          </section>
+        ))}
+
+      {/* ── 하단 액션 ───────────────────────────── */}
+      <div className="actionbar">
+        {step > 1 && (
+          <button type="button" className="btn ghost" onClick={() => goStep((step - 1) as Step)}>
+            이전
+          </button>
+        )}
+        {step < 4 ? (
+          <button
+            type="button"
+            className="btn primary next"
+            onClick={() => goStep((step + 1) as Step)}
+            disabled={!canNext}
+          >
+            {step === 1 ? "다음: 상대 스탯" : step === 2 ? "다음: 숨은 변수" : "결과 보기"}
+          </button>
+        ) : m && rx ? (
+          <button type="button" className="btn primary next" onClick={() => setFeedbackOpen(true)}>
+            실전 결과 제보하기
+          </button>
+        ) : (
+          <button type="button" className="btn primary next" onClick={() => goStep(!readyMe ? 1 : 2)}>
+            {!readyMe ? "① 내 스탯 입력" : "② 상대 스탯 입력"}
+          </button>
+        )}
+      </div>
+
+      <footer className="foot">
+        <p className="sign">
+          Made by <b>빨뚜</b> · 비공식 팬 툴 (Unofficial Fan Tool)
+        </p>
+        <p>
+          게임사와 무관한 비공식 팬 도구입니다. 공식 이미지·아이콘·데이터 파일을 쓰지 않았고 모든 도형은 직접 그린
+          SVG입니다.
+        </p>
+        <p>엔진 v2026.12.14.5 (무기 정밀식 · D=2,000 · 피감창 · 반사) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
+      </footer>
+
+      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} snapshot={snapshot} />
+    </div>
+  );
+}

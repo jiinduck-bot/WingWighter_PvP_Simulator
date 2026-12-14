@@ -1,0 +1,95 @@
+/**
+ * 동영상 프레임 추출의 순수 계산 검증 (DOM 없이 돌릴 수 있는 부분).
+ *
+ *   npx tsx scripts/verify-video-frames.ts
+ *
+ * 실제 <video> 디코딩·seek·canvas 인코딩은 브라우저에서만 돌기 때문에
+ * 여기서는 샘플 시각 배치·장면 선택 간격·예산 계산 규칙을 확인한다.
+ */
+
+import {
+  DEFAULT_TOTAL_BYTES,
+  DEFAULT_TOTAL_CHARS,
+  SCAN_LIMIT,
+  evenlyPick,
+  estimateBytes,
+  sampleTimes,
+  scanInterval,
+} from "../src/lib/video-frames";
+
+let failed = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    console.log(`  ok   ${name}`);
+  } else {
+    failed++;
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+function spacing(times: number[]): number[] {
+  return times.slice(1).map((t, i) => Math.round((t - times[i]) * 1000) / 1000);
+}
+
+console.log("\n[1] 샘플 간격은 0.4~0.8초 (24장 상한에 걸리는 긴 영상은 전체 구간 균등 배치)");
+for (const duration of [1, 2, 3, 5, 8, 10, 15, 19, 20, 30, 60, 180]) {
+  const times = sampleTimes(duration);
+  const gaps = spacing(times);
+  const min = Math.min(...gaps);
+  const max = Math.max(...gaps);
+  // 19.2초를 넘으면 24장으로 0.8초 간격을 지킬 수 없다 → 끝까지 고르게 훑는 쪽을 택한다.
+  const spread = times.length === SCAN_LIMIT && times[times.length - 1] >= duration * 0.9;
+  check(
+    `${duration}초 영상 → ${times.length}장, 간격 ${min}~${max}초`,
+    times.length >= 1 && times.length <= SCAN_LIMIT && min >= 0.39 && (max <= 0.81 || spread),
+    JSON.stringify(gaps),
+  );
+}
+
+console.log("\n[2] 긴 영상은 24장 상한 안에서 전체 구간을 훑는다");
+{
+  const times = sampleTimes(60);
+  check("60초 → 24장", times.length === 24);
+  check("첫 샘플이 앞쪽", times[0] < 5, String(times[0]));
+  check("끝 샘플이 뒤쪽", times[times.length - 1] > 55, String(times[times.length - 1]));
+}
+
+console.log("\n[3] 0초 페이드인/마지막 프레임 잘림 회피");
+{
+  const times = sampleTimes(4);
+  check("첫 샘플 > 0", times[0] > 0, String(times[0]));
+  check("마지막 샘플 < 길이", times[times.length - 1] < 4, String(times[times.length - 1]));
+  check("0/NaN 길이는 빈 배열", sampleTimes(0).length === 0 && sampleTimes(Number.NaN).length === 0);
+}
+
+console.log("\n[4] 장수 축소는 양 끝을 살려 균등하게");
+{
+  const ten = Array.from({ length: 10 }, (_, i) => i);
+  const eight = evenlyPick(ten, 8);
+  check("10 → 8장", eight.length === 8, String(eight.length));
+  check("첫 장면 유지", eight[0] === 0);
+  check("마지막 장면 유지", eight[eight.length - 1] === 9);
+  check("순서 유지", eight.every((v, i) => i === 0 || v > eight[i - 1]));
+  check("요청 장수가 더 많으면 그대로", evenlyPick(ten, 12).length === 10);
+  check("0장 요청은 빈 배열", evenlyPick(ten, 0).length === 0);
+}
+
+console.log("\n[5] 예산: 3.5MB 바이트 · 4.1M 문자 안이면 Vercel 4.5MB 본문 아래");
+{
+  const byteLimit = estimateBytes(DEFAULT_TOTAL_CHARS);
+  check(
+    `문자 ${DEFAULT_TOTAL_CHARS.toLocaleString()}자 ≈ ${Math.round(byteLimit / 1000).toLocaleString()}KB ≤ 기본 바이트 상한 ${Math.round(
+      DEFAULT_TOTAL_BYTES / 1000,
+    ).toLocaleString()}KB`,
+    byteLimit <= DEFAULT_TOTAL_BYTES,
+  );
+  check(
+    "4.1M 문자 + JSON 봉투 < 4.5MB",
+    DEFAULT_TOTAL_CHARS + 64 * 1024 < 4_500_000,
+    `${DEFAULT_TOTAL_CHARS + 64 * 1024}`,
+  );
+  check("간격 계산은 비정상 입력에서도 0.6초", scanInterval(0) === 0.6 && scanInterval(-5) === 0.6);
+}
+
+console.log(failed === 0 ? "\n동영상 프레임 계산 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);
+process.exit(failed === 0 ? 0 : 1);

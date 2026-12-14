@@ -1,0 +1,275 @@
+import type { ParsedSide } from "./parse-types";
+import type { SentinelKey } from "./sim-engine";
+
+/** 스탯 화면에서 읽어 오는 항목 */
+export const NUM_KEYS = [
+  "cp",
+  "hp",
+  "physBreak",
+  "physDef",
+  "engBreak",
+  "engDef",
+  "mainAtk",
+  "wingAtk",
+  "missileAtk",
+  "mainDmgUp",
+  "wingDmgUp",
+  "missileDmgUp",
+  "mainAs",
+  "wingAs",
+  "missileAs",
+  "acc",
+  "dodge",
+  "crit",
+  "critRes",
+  "critDmg",
+  "critDmgRes",
+  "dmgUp",
+  "dmgRed",
+  "pvpUp",
+  "pvpDown",
+  "allDmgDown",
+  "healUp",
+  "healDown",
+  "sentUp",
+  "sentDown",
+  "burnUp",
+  "burnDown",
+  "reflectUp",
+] as const;
+
+export type NumKey = (typeof NUM_KEYS)[number];
+
+/** 값이 말이 되는 범위를 벗어나면 버린다(오독 방지) */
+export const BOUNDS: Record<NumKey, [number, number]> = {
+  cp: [0, 2_000_000_000_000],
+  hp: [0, 500_000_000],
+  physBreak: [0, 100_000],
+  physDef: [0, 100_000],
+  engBreak: [0, 100_000],
+  engDef: [0, 100_000],
+  mainAtk: [0, 100_000_000],
+  wingAtk: [0, 100_000_000],
+  missileAtk: [0, 100_000_000],
+  mainDmgUp: [-200, 3000],
+  wingDmgUp: [-200, 3000],
+  missileDmgUp: [-200, 3000],
+  mainAs: [-200, 3000],
+  wingAs: [-200, 3000],
+  missileAs: [-200, 3000],
+  reflectUp: [-200, 5000],
+  acc: [-500, 3000],
+  dodge: [-500, 3000],
+  crit: [-500, 3000],
+  critRes: [-500, 3000],
+  critDmg: [-200, 3000],
+  critDmgRes: [-200, 3000],
+  dmgUp: [-200, 3000],
+  dmgRed: [-200, 3000],
+  pvpUp: [-200, 3000],
+  pvpDown: [-200, 3000],
+  allDmgDown: [-200, 3000],
+  healUp: [-200, 3000],
+  healDown: [-200, 3000],
+  sentUp: [-200, 3000],
+  sentDown: [-200, 3000],
+  burnUp: [-200, 3000],
+  burnDown: [-200, 3000],
+};
+
+export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fighter)'의 PvP 스탯 화면을 읽는 판독기입니다.
+첨부된 이미지는 사용자가 고른 스크린샷 또는 비교 동영상에서 자동 추출한 프레임이며, 최대 12장입니다.
+각 장은 상대(또는 본인)의 '속성 정보'·'속성 비교'·'전투 기록' 화면이고, 스크롤되어 항목이 장마다 나뉠 수 있습니다.
+모든 장을 합쳐 한 사람당 JSON 객체 1개로 병합하세요. 장수만큼 players를 만들지 마세요.
+
+## 여러 장·동영상 프레임 병합 (가장 중요)
+- 같은 화면이 여러 장에 겹칠 수 있습니다. 같은 항목은 값 하나만 쓰고, 가장 선명하고 잘리지 않은 장의 값을 씁니다.
+- 스크롤로 나뉜 화면(기본 속성 → 전투 속성 → 전투 저항 → 특수 속성 → PVP → 무기별 피해 증가/공격 속도 → 크리티컬)을 이어 붙여 한 세트로 통합합니다. 한 장에 다 보이지 않아도 누락으로 보지 마세요.
+- 동영상 프레임에는 로딩·전환·모션블러·과도기 화면이 섞입니다. UI 글자가 또렷한 프레임만 쓰고, 흐리거나 잘린 장은 무시하세요.
+- 프레임마다 왼쪽/오른쪽 인물이 바뀌지 않습니다. 닉네임으로 같은 인물인지 확인하세요.
+- 같은 항목의 값이 장마다 다르면(수치가 바뀌는 중) 가장 선명하게 보인 값을 쓰고 notes에 한 줄로 밝히세요.
+- 프레임 폭이 640px로 줄어 숫자가 작을 수 있습니다. 확대해서 읽되, 읽을 수 없으면 추측하지 말고 null로 두세요.
+- 화면 아래가 잘린 항목은 위쪽 행 이름과 정렬을 맞춰 읽으세요. 정렬이 어긋나면 그 항목은 null입니다.
+
+## 플레이어 구분
+- 이미지에 보이는 플레이어를 players 배열에 담습니다.
+- '속성 비교' 화면: 왼쪽 열 = position "left", 오른쪽 열 = position "right". 각 행은 [왼쪽값] [항목명] [오른쪽값] 순서입니다.
+- 한 사람의 프로필/속성 정보만 보이면 position "only".
+- '전투 기록' 카드가 위/아래로 있으면 위 = left, 아래 = right.
+- 닉네임에서 군단 태그([영웅문] 같은 대괄호)는 빼세요. 예: '[영웅문] ༒빨뚜༒' → '༒빨뚜༒'
+- 같은 플레이어가 여러 장에 나오면 중복은 무시하고 가장 선명한 값을 씁니다.
+
+## 항목 매핑 (정확히 이 이름의 행만 사용)
+| 필드 | 화면 표기 | 형식 |
+| cp | 전투력 / 상대편 전투력 (헤더) | 정수 |
+| hp | HP / 최대 HP | 정수 |
+| physBreak | 물리 방어 격파 | 정수 |
+| physDef | 물리 방어 | 정수 |
+| engBreak | 에너지 방어 격파 | 정수 |
+| engDef | 에너지 방어 | 정수 |
+| mainAtk | 메인건 공격 / 메인건 공격력 | 정수 |
+| wingAtk | 윙건 공격 / 윙건 공격력 | 정수 |
+| missileAtk | 미사일 공격 / 미사일 공격력 | 정수 |
+| mainDmgUp | 메인건 피해 증가 | % |
+| wingDmgUp | 윙건 피해 증가 | % |
+| missileDmgUp | 미사일 피해 증가 | % |
+| mainAs | 메인건 공격 속도 | % |
+| wingAs | 윙건 공격 속도 | % |
+| missileAs | 미사일 공격 속도 | % |
+| acc | 명중률 | % |
+| dodge | 회피율 | % |
+| crit | 크리티컬률 | % |
+| critRes | 크리티컬 저항 | % |
+| critDmg | 크리티컬 피해 | % |
+| critDmgRes | 크리티컬 피해 감소 | % |
+| dmgUp | 최종 피해 증가 | % |
+| dmgRed | 최종 피해 감소 | % |
+| pvpUp | PVP 데미지 | % |
+| pvpDown | PVP 피해 감소 | % |
+| allDmgDown | 모든 적 피해 감소 | % |
+| healUp | 치료 강화 / 치유 강화 | % |
+| healDown | 치료 약화 / 치유 약화 | % |
+| sentUp | 센티넬 강화 | % |
+| sentDown | 센티넬 약화 | % |
+| burnUp | 연소 강화 | % |
+| burnDown | 연소 약화 | % |
+| reflectUp | 반사 강화 | % |
+
+## 절대 하지 말 것
+- '메인건 / 윙건 / 미사일 크리티컬률·크리티컬 저항·크리티컬 데미지·크리티컬 데미지 감소'처럼 무기별로 나뉜 행은 위 항목에 쓰지 마세요. (예: '메인건 크리티컬 데미지 84.00%'는 critDmg가 아닙니다.)
+- 단, 무기별 '피해 증가'(mainDmgUp·wingDmgUp·missileDmgUp)와 '공격 속도'(mainAs·wingAs·missileAs), '메인건 공격·윙건 공격·미사일 공격' 수치는 반대로 반드시 위 표대로 읽으세요. 이 값들이 있으면 시뮬레이터가 1발 피해를 직접 계산합니다.
+- '전기 강화/약화', '반사 약화', '대공 데미지', '대지/대해', '보스에 대한 공격'은 쓰지 마세요. ('반사 강화'는 위 표대로 reflectUp에 읽습니다.)
+- '물리 방어 격파 / 물리 방어 / 에너지 방어 격파 / 에너지 방어' 네 줄은 반드시 위 표의 physBreak·physDef·engBreak·engDef로 읽으세요. 이 넷은 상대의 공격 속성에 따라 피해를 바꿉니다. 단 '물리 강화/약화'처럼 다른 이름의 행은 쓰지 마세요.
+- 단, 비교창 하단의 'PVP 데미지', 'PVP 피해 감소', '모든 적 피해 감소'(= '모든 적에서 받은 데미지 감소')는 반드시 읽어 pvpUp·pvpDown·allDmgDown에 넣으세요. 이 셋은 승률을 크게 바꿉니다.
+- '데미지 데이터'·'전투 데이터' 탭의 피해량 숫자(예: 미사일 125455)는 스탯이 아닙니다. 다만 그 화면 위쪽의 닉네임과 '전투력'은 사용합니다.
+- 상단 재화(예: 97.07M, 2054), 레벨, 별 개수, 남은 시간은 무시하세요.
+- 화면에 없는 값은 절대 추측하지 말고 null로 두세요.
+
+## 숫자 형식
+- 퍼센트는 숫자만: 181.00% → 181.00 (따옴표·%·콤마 금지, 숫자형)
+- 전투력·HP는 콤마를 뺀 정수: 60,557,464 → 60557464
+- 0.00%는 0으로 적으세요.
+
+## 공격 속성
+각 플레이어의 공격 속성이 화면에 글자로 보일 때만 atkType을 적으세요.
+('공격 속성: 물리/에너지', '속성: 물리' 같은 행, 또는 프로필 옆 물리/에너지 표기)
+보이지 않거나 애매하면 null로 두세요. 추측하지 마세요.
+화면에 없어도 이 게임은 공격 속성이 물리와 에너지 둘 중 하나이며, 적힌 글자가 없으면 null입니다.
+
+## 센티넬
+센티넬 창이 보이면 sentinelLabel에 이름을 그대로 적고(예: '아크 라이트', '격노의 살육'),
+sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 날개'→"storm",
+'천공의 기기'→"sky", '신속한 깃털'(회복 없이 딜·연소강화만 주는 공격형)도 "storm"으로 적으세요. 그 밖이거나 모르면 "other".
+('천공의 기기'는 4초마다 피해를 주고 상대 치유를 50% 깎는 공격형 센티넬입니다. '기기'·'천공'만 보여도 "sky"입니다.)
+
+## 출력 (JSON만, 다른 텍스트 금지)
+{
+  "players": [
+    {"position": "left"|"right"|"only", "name": string|null,
+     "cp": number|null, "hp": number|null, "physBreak": number|null, "physDef": number|null,
+     "engBreak": number|null, "engDef": number|null, "acc": number|null, "dodge": number|null,
+     "mainAtk": number|null, "wingAtk": number|null, "missileAtk": number|null,
+     "mainDmgUp": number|null, "wingDmgUp": number|null, "missileDmgUp": number|null,
+     "mainAs": number|null, "wingAs": number|null, "missileAs": number|null, "reflectUp": number|null,
+     "crit": number|null, "critRes": number|null, "critDmg": number|null, "critDmgRes": number|null,
+     "dmgUp": number|null, "dmgRed": number|null, "pvpUp": number|null, "pvpDown": number|null, "allDmgDown": number|null, "healUp": number|null, "healDown": number|null,
+     "sentUp": number|null, "sentDown": number|null, "burnUp": number|null, "burnDown": number|null,
+     "atkType": "phys"|"energy"|null,
+     "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null}
+  ],
+  "confidence": "high"|"medium"|"low",
+  "screens": ["속성 비교", "속성 정보"],
+  "notes": "한국어 한두 문장: 어떤 화면이 보였는지와 애매했던 항목"
+}`;
+
+function num(value: unknown, lo: number, hi: number): number | null {
+  let n: number;
+  if (typeof value === "number") n = value;
+  else if (typeof value === "string") n = Number(value.replace(/[^0-9.\-]/g, ""));
+  else return null;
+  if (!Number.isFinite(n)) return null;
+  if (n < lo || n > hi) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function str(value: unknown, max = 40): string | null {
+  if (typeof value !== "string") return null;
+  const s = value.replace(/\s+/g, " ").trim();
+  return s ? s.slice(0, max) : null;
+}
+
+function pickAtkType(raw: unknown, label: unknown): "phys" | "energy" | null {
+  const s = String(label ?? raw ?? "");
+  if (s === "phys" || s === "energy") return s;
+  if (s.includes("물리")) return "phys";
+  if (s.includes("에너지")) return "energy";
+  return null;
+}
+
+function pickSentinel(label: string | null, fallback: unknown): SentinelKey {
+  const s = String(label || "");
+  if (s.includes("격노")) return "rage";
+  if (s.includes("아크")) return "arc";
+  if (s.includes("폭풍")) return "storm";
+  if (s.includes("깃털")) return "storm"; // 신속한 깃털: 회복 없는 공격형(힐 0)
+  if (s.includes("천공") || s.includes("기기")) return "sky"; // 천공의 기기: 자체 딜 + 상대 힐 −28%
+  if (fallback === "rage" || fallback === "arc" || fallback === "storm" || fallback === "sky") return fallback;
+  return "other";
+}
+
+export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
+  position?: unknown;
+  name?: unknown;
+  atkType?: unknown;
+  atkTypeLabel?: unknown;
+  sentinel?: unknown;
+  sentinelLabel?: unknown;
+}
+
+export interface SanitizedPlayer extends ParsedSide {
+  position: "left" | "right" | "only";
+}
+
+export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): SanitizedPlayer {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const pos = src.position;
+  const position: "left" | "right" | "only" =
+    pos === "left" || pos === "right" ? pos : "only";
+
+  const out = {
+    position,
+    name: str(src.name, 24),
+    sentinelLabel: str(src.sentinelLabel, 24),
+  } as SanitizedPlayer;
+
+  for (const k of NUM_KEYS) {
+    const [lo, hi] = BOUNDS[k];
+    let v = num(src[k], lo, hi);
+    if (v !== null && (k === "cp" || k === "hp")) v = Math.round(v);
+    out[k] = v;
+  }
+  out.sentinel = pickSentinel(out.sentinelLabel, src.sentinel);
+  out.atkType = pickAtkType(src.atkType, src.atkTypeLabel);
+  return out;
+}
+
+export function extractJson(text: string): unknown {
+  let t = String(text || "").trim();
+  if (!t) return null;
+  t = t.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  try {
+    return JSON.parse(t);
+  } catch {
+    /* fall through */
+  }
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) {
+    try {
+      return JSON.parse(t.slice(a, b + 1));
+    } catch {
+      /* fall through */
+    }
+  }
+  return null;
+}
