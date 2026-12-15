@@ -8,7 +8,7 @@ import {
   type SentinelPick,
   type SpiritPick,
 } from "./wf-engine-link";
-import { DRONE_BY_ID, PASSIVE_BY_CAT, SPIRIT_BY_ID, SENTINEL_BY_ID, round2 } from "./wf-db";
+import { DRONE_BY_ID, PASSIVE_BY_CAT, SPIRIT_BY_ID, SENTINEL_BY_ID, displayName, round2 } from "./wf-db";
 
 export interface Draft {
   name: string;
@@ -140,13 +140,20 @@ export function spiritEffects(d: Draft): { label: string; value: string }[] {
     const s = SPIRIT_BY_ID.get(p.id);
     if (!s) continue;
     const skillLv = Math.max(1, Math.min(13, Math.floor(Math.max(0, Math.min(60, p.level)) / 5) + 1));
-    out.push({ label: s.name, value: `Lv.${p.level} · 스킬 ${skillLv}` });
+    out.push({ label: displayName(s.name), value: `Lv.${p.level} · 스킬 ${skillLv}` });
   }
 
   const patch = officialSpiritPatch(picks, d.dronePicks ?? []).patch;
   if (patch.battleDr) out.push({ label: "전투 피감", value: `+${patch.battleDr}% (공식)` });
   if (patch.repair !== undefined) out.push({ label: "비상 리페어", value: `${patch.repair}%` });
-  if (patch.seongsa) out.push({ label: "성사", value: "연소 스택 ON" });
+  if (patch.seongsa) {
+    const droneInput = (d.dronePicks ?? []).some((x) => x.id);
+    const burn = (d.dronePicks ?? []).filter((x) => x.id && DRONE_BY_ID.get(x.id)?.element === "Burning").length;
+    out.push({
+      label: "성사",
+      value: droneInput ? (burn >= 3 ? "연소 스택 ON" : `연소 스택 ON · 연소 드론 ${burn}/3`) : "연소 스택 ON (드론 미입력)",
+    });
+  }
 
   /* 픽이 없는 예전 엔진 키 */
   const s = new Set(d.spirits ?? []);
@@ -163,7 +170,7 @@ export function droneEffects(d: Draft): { label: string; value: string }[] {
   picks.forEach((p, i) => {
     if (!p.id) return;
     const dr = DRONE_BY_ID.get(p.id);
-    if (dr) out.push({ label: `드론 ${i + 1}`, value: `${dr.name} · 액티브 ${p.activeLv}` });
+    if (dr) out.push({ label: `드론 ${i + 1}`, value: `${displayName(dr.name)} · 액티브 ${p.activeLv}` });
   });
   const patch = officialDronePatch(picks).patch;
   if (patch.droneCd) out.push({ label: "드론 쿨", value: `${patch.droneCd}s` });
@@ -175,7 +182,7 @@ export function sentinelEffects(d: Draft): { label: string; value: string }[] {
   if (!d.sentinelPick?.id) return [];
   const s = SENTINEL_BY_ID.get(d.sentinelPick.id);
   if (!s) return [];
-  return [{ label: s.name, value: `Lv.${d.sentinelPick.level} · 엔진 ${d.sentinel}` }];
+  return [{ label: displayName(s.name), value: `Lv.${d.sentinelPick.level} · 엔진 ${d.sentinel}` }];
 }
 
 export function isReady(d: Draft): boolean {

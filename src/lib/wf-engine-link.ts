@@ -20,6 +20,7 @@ import {
   PASSIVE_BY_CAT,
   SENTINEL_BY_ID,
   SPIRIT_BY_ID,
+  displayName,
   passiveRow,
   round2,
   spiritSkillRow,
@@ -129,7 +130,7 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
         battleDr += v;
         rows.push({
           kind: "applied",
-          label: `${s.name} · 최종 피해 감소 ${v}%`,
+          label: `${displayName(s.name)} · 최종 피해 감소 ${v}%`,
           official: `스킬 ${skillLv} · HP ${vals[0]} 이하에서 발동(전투 종료까지)`,
           engine: "전투 피감(최상시 가정)",
         });
@@ -140,7 +141,7 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
         battleDr += v;
         rows.push({
           kind: "applied",
-          label: `${s.name} · 최종 피해 감소 ${v}%`,
+          label: `${displayName(s.name)} · 최종 피해 감소 ${v}%`,
           official: `스킬 ${skillLv} · 전투 시작부터`,
           engine: "전투 피감",
         });
@@ -151,7 +152,7 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
         patch.repair = v;
         rows.push({
           kind: "applied",
-          label: `${s.name} · 최대 HP의 ${v}% 회복`,
+          label: `${displayName(s.name)} · 최대 HP의 ${v}% 회복`,
           official: `스킬 ${skillLv} · HP ${vals[0]} 이하에서 1회 (PvP 전용)`,
           engine: "비상 리페어(HP 30% 이하 1회)",
         });
@@ -162,7 +163,7 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
       patch.seongsa = 1;
       rows.push({
         kind: ok ? "applied" : "note",
-        label: `${s.name} · 연소 피해 증가 ${vals[0]} (최대 ${vals[1]}중첩)`,
+        label: `${displayName(s.name)} · 연소 피해 증가 ${vals[0]} (최대 ${vals[1]}중첩)`,
         official: `스킬 ${skillLv} · 연소 드론 3기 조건 · 연소 강화가 약화보다 ${vals[2]} 앞설 때마다 확률 +${vals[3]} (최대 ${vals[4]})`,
         engine: ok
           ? "성사 연소 스택 ON"
@@ -171,7 +172,7 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
     } else {
       rows.push({
         kind: "ref",
-        label: `${s.name} · ${s.skillName}`,
+        label: `${displayName(s.name)} · ${s.skillName}`,
         official: `스킬 ${skillLv}`,
         engine: "엔진 미반영(참고)",
       });
@@ -222,7 +223,7 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
       if (p.cat === 4) {
         rows.push({
           kind: "applied",
-          label: `${d.name} · 스킬 쿨 −${row.vals[0]}`,
+          label: `${displayName(d.name)} · 스킬 쿨 −${row.vals[0]}`,
           official: `${fam.name} · ${p.grade} L${p.level}${row.interp ? " (보간)" : ""}`,
           engine: "드론 쿨",
         });
@@ -231,7 +232,7 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
         if (i < 3) cdSlots[i] = chance;
         rows.push({
           kind: "applied",
-          label: `${d.name} · 사망 회피 ${row.vals[0]}`,
+          label: `${displayName(d.name)} · 사망 회피 ${row.vals[0]}`,
           official: `${fam.name} · ${p.grade} L${p.level}${row.interp ? " (보간)" : ""} · 회복 ${row.vals[1]}`,
           engine: `구사일생 슬롯 ${i + 1}`,
         });
@@ -274,28 +275,28 @@ export function officialSentinelRows(pick: SentinelPick | null): LinkRow[] {
     const drPct = Math.round((s.buff?.effective["Final Damage Decrease"] ?? 0) * 100);
     rows.push({
       kind: "applied",
-      label: `${s.name} · ${s.cd}초마다 ${s.isHeal ? "회복" : "피해"} ${dam}%`,
+      label: `${displayName(s.name)} · ${s.cd}초마다 ${s.isHeal ? "회복" : "피해"} ${dam}%`,
       official: `스킬 ${skillLv} · 최종 피해 감소 ${drPct}% / 2초`,
       engine: "아크 감소 창(실측 18.7~24.3% 기본 20%)",
     });
   } else if (key === "rage") {
     rows.push({
       kind: "applied",
-      label: `${s.name} · ${s.cd}초마다 회복 ${dam}%`,
+      label: `${displayName(s.name)} · ${s.cd}초마다 회복 ${dam}%`,
       official: `스킬 ${skillLv} · 치료 강화 중첩 ${s.buff?.maxStack ?? 1}`,
       engine: "격노 힐 ×1.29 · 치강 +50%",
     });
   } else if (key === "sky") {
     rows.push({
       kind: "applied",
-      label: `${s.name} · ${s.cd}초마다 피해 ${dam}%`,
+      label: `${displayName(s.name)} · ${s.cd}초마다 피해 ${dam}%`,
       official: `스킬 ${skillLv} · 대상 치료 효과 −50% / 2초`,
       engine: "천공 자체딜·상대 치유 −28%",
     });
   } else {
     rows.push({
       kind: "ref",
-      label: `${s.name} · ${s.cd ?? "?"}초마다 ${s.isHeal ? "회복" : "피해"} ${dam}%`,
+      label: `${displayName(s.name)} · ${s.cd ?? "?"}초마다 ${s.isHeal ? "회복" : "피해"} ${dam}%`,
       official: `스킬 ${skillLv}`,
       engine: "엔진은 '기타'(힐 ×1.00·감소창 없음)로 계산",
     });
