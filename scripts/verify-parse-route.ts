@@ -117,6 +117,16 @@ async function main() {
       JSON.stringify(thinking),
     );
     check(`응답 model=gemini-3.5-flash-lite (${json.model})`, json.model === "gemini-3.5-flash-lite", String(json.model));
+    check(
+      "temperature/topP 는 보내지 않는다(gemini-3 이후 deprecated)",
+      !("temperature" in receivedGenerationConfig) && !("topP" in receivedGenerationConfig),
+      JSON.stringify(receivedGenerationConfig),
+    );
+    check(
+      `responseMimeType=application/json (${String(receivedGenerationConfig.responseMimeType)})`,
+      receivedGenerationConfig.responseMimeType === "application/json",
+      String(receivedGenerationConfig.responseMimeType),
+    );
   }
 
   console.log("\n[2] 13장째는 잘라낸다");

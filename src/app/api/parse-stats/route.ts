@@ -115,19 +115,26 @@ function thinkingConfigFor(model: string): Record<string, unknown> {
   return {};
 }
 
+/**
+ * 판독용 생성 설정. temperature/topP 는 gemini-3 이후 deprecated(무시되고 향후 400)라 2.5 계열에만 보낸다.
+ */
+function generationConfigFor(model: string): Record<string, unknown> {
+  const config: Record<string, unknown> = {
+    maxOutputTokens: 4096,
+    responseMimeType: "application/json",
+    ...thinkingConfigFor(model),
+  };
+  if (!/^gemini-[34]/.test(model)) return { temperature: 0.1, topP: 0.9, ...config };
+  return config;
+}
+
 async function callGemini(apiKey: string, model: string, frames: Frame[]) {
   const parts: Record<string, unknown>[] = [{ text: SHEET_PROMPT }];
   for (const f of frames) parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
 
   const payload = {
     contents: [{ role: "user", parts }],
-    generationConfig: {
-      temperature: 0.1,
-      topP: 0.9,
-      maxOutputTokens: 4096,
-      responseMimeType: "application/json",
-      ...thinkingConfigFor(model),
-    },
+    generationConfig: generationConfigFor(model),
   };
 
   const url = `${GEMINI_BASE}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
