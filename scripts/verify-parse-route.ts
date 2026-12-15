@@ -27,12 +27,19 @@ const FRAME = `data:image/jpeg;base64,${"A".repeat(600)}`;
 async function main() {
   let receivedImages = 0;
   let receivedPrompt = "";
+  let receivedUrl = "";
+  let receivedGenerationConfig: Record<string, unknown> = {};
 
   const mock = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const json = JSON.parse(body) as { contents?: { parts?: { text?: string; inlineData?: unknown }[] }[] };
+      receivedUrl = req.url ?? "";
+      const json = JSON.parse(body) as {
+        contents?: { parts?: { text?: string; inlineData?: unknown }[] }[];
+        generationConfig?: Record<string, unknown>;
+      };
+      receivedGenerationConfig = json.generationConfig ?? {};
       const parts = json.contents?.[0]?.parts ?? [];
       receivedPrompt = parts.find((p) => typeof p.text === "string")?.text ?? "";
       receivedImages = parts.filter((p) => p.inlineData).length;
@@ -97,6 +104,19 @@ async function main() {
     check("공격 속성 phys", stats?.enemy?.atkType === "phys", String(stats?.enemy?.atkType));
     check("프롬프트에 프레임 병합 지시", receivedPrompt.includes("동영상 프레임") && receivedPrompt.includes("최대 12장"));
     check("프롬프트에 군단 태그 제거 지시", receivedPrompt.includes("대괄호"));
+    check(
+      `모델 경로가 gemini-3.5-flash-lite:generateContent (${receivedUrl})`,
+      receivedUrl === "/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      receivedUrl,
+    );
+    const thinking = receivedGenerationConfig.thinkingConfig as Record<string, unknown> | undefined;
+    check("thinkingConfig.thinkingLevel=MINIMAL", thinking?.thinkingLevel === "MINIMAL", JSON.stringify(thinking));
+    check(
+      "thinkingBudget 은 보내지 않는다(3.5-flash-lite 는 400)",
+      thinking !== undefined && !("thinkingBudget" in thinking),
+      JSON.stringify(thinking),
+    );
+    check(`응답 model=gemini-3.5-flash-lite (${json.model})`, json.model === "gemini-3.5-flash-lite", String(json.model));
   }
 
   console.log("\n[2] 13장째는 잘라낸다");

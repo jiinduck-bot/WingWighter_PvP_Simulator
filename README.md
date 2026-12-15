@@ -47,7 +47,7 @@ cp .env.example .env.local
 | 변수 | 필수 | 설명 |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | AI 판독(스샷·동영상 공통)에 필요 | [Google AI Studio](https://aistudio.google.com/apikey) 에서 발급. 없으면 `/api/parse-stats` 가 `503 missing_api_key` 를 돌려주고 UI는 "직접 입력"으로 안내합니다. |
-| `GEMINI_MODEL` | 선택 | 기본 `gemini-2.5-flash`. |
+| `GEMINI_MODEL` | 선택 | 기본 `gemini-3.5-flash-lite`. 구 모델 `gemini-2.5-flash` 는 신규 사용자에게 제공이 종료되어 404/400 이 납니다 — 환경변수에 지정해 두었다면 지우거나 `gemini-3.5-flash-lite` 로 바꾸세요. |
 | `SUPABASE_URL` | 제보 저장(선택) | 예: `https://xxxx.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | 제보 저장(선택) | Supabase service_role 키 (서버에서만 사용, 절대 클라이언트 노출 금지) |
 | `SUPABASE_FEEDBACK_TABLE` | 선택 | 기본 `pvp_feedback` |

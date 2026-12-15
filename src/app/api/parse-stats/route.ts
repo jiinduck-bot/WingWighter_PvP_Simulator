@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 /** 스크린샷 + 동영상 추출 프레임 합계 상한 (클라이언트 ImageDrop 과 동일) */
 const MAX_IMAGES = MAX_PARSE_IMAGES;
 const MAX_CHARS_PER_IMAGE = 1_800_000;
@@ -103,6 +103,18 @@ function deriveSides(players: SanitizedPlayer[]): { self: ParsedSide | null; ene
   return { self: null, enemy: toSide(players[0]) };
 }
 
+/**
+ * 모델 계열별 thinking 설정.
+ * - gemini-2.5 계열: thinkingBudget: 0 으로 추론을 끈다.
+ * - gemini-3/4 계열: thinkingBudget 은 deprecated 이고 3.5-flash-lite 는 0 을 400(INVALID_ARGUMENT)으로 거부한다.
+ *   대신 thinkingLevel 을 쓴다(MINIMAL = 3.5-flash-lite 기본값, 구조화 JSON 추출용).
+ */
+function thinkingConfigFor(model: string): Record<string, unknown> {
+  if (/^gemini-2\.5/.test(model)) return { thinkingConfig: { thinkingBudget: 0 } };
+  if (/^gemini-[34]/.test(model)) return { thinkingConfig: { thinkingLevel: "MINIMAL" } };
+  return {};
+}
+
 async function callGemini(apiKey: string, model: string, frames: Frame[]) {
   const parts: Record<string, unknown>[] = [{ text: SHEET_PROMPT }];
   for (const f of frames) parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
@@ -114,7 +126,7 @@ async function callGemini(apiKey: string, model: string, frames: Frame[]) {
       topP: 0.9,
       maxOutputTokens: 4096,
       responseMimeType: "application/json",
-      ...(model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      ...thinkingConfigFor(model),
     },
   };
 
