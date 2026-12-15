@@ -97,8 +97,8 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
             onProgress: (p) => {
               setProgress(
                 p.phase === "scan"
-                  ? `영상에서 비교 화면 추출 중… ${p.picked}장 (${p.scanned}/${p.total})`
-                  : `프레임 용량 조정 중… ${p.picked}장`,
+                  ? `영상에서 화면 훑는 중… (${p.scanned}/${p.total})`
+                  : `판독할 장면 고르는 중… ${p.picked}장`,
               );
             },
           });

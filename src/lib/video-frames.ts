@@ -381,7 +381,7 @@ export async function extractVideoFrames(file: File, opts: VideoFrameOptions = {
       } catch {
         /* 이 지점은 건너뛰고 계속 훑는다 */
       }
-      emit({ phase: "scan", scanned: i + 1, total: times.length, picked: samples.length });
+      emit({ phase: "scan", scanned: i + 1, total: times.length, picked: 0 });
       // UI가 진행 문구를 그릴 틈을 준다 (동기 루프가 화면을 잡지 않도록)
       await new Promise((r) => setTimeout(r, 0));
     }
