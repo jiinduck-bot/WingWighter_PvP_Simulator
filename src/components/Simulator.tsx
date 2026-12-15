@@ -62,6 +62,9 @@ function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
         notes.push(`드론 '${d.label}' — 공식 목록에 없는 이름`);
         return;
       }
+      for (const p of d.passives) {
+        if (!p.grade) notes.push(`'${d.label}' 패시브 '${p.label}' 등급 미확인 — 등급을 골라 주세요`);
+      }
       const passives = d.passives
         .map((p) => {
           const cat = matchPassive(p.label);
