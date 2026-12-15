@@ -1,4 +1,4 @@
-import type { ParsedSide } from "./parse-types";
+import type { ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName } from "./parse-types";
 import type { SentinelKey } from "./sim-engine";
 
 /** 스탯 화면에서 읽어 오는 항목 */
@@ -176,6 +176,37 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 '천공의 기기'→"sky", '신속한 깃털'(회복 없이 딜·연소강화만 주는 공격형)도 "storm"으로 적으세요. 그 밖이거나 모르면 "other".
 ('천공의 기기'는 4초마다 피해를 주고 상대 치유를 50% 깎는 공격형 센티넬입니다. '기기'·'천공'만 보여도 "sky"입니다.)
 
+## 숨은 변수 (기혼 · 센티넬 · 드론)
+스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
+- 기혼(정령) 목록·장착 화면 → 이름과 Lv.(0~60)
+- 센티넬 화면 → 이름과 Lv.(1~150)
+- 드론 상세·패시브 화면 → 드론 이름, 액티브 스킬 Lv.(1~8), 패시브 5칸의 이름·등급·Lv.(1~7)
+
+규칙:
+- 이름은 화면에 적힌 **그대로**(한국어면 한국어) 적고 영문으로 바꾸지 마세요. 직접 번역하지 마세요.
+- 숫자가 없거나 흐리면 null. 추측 금지.
+- 패시브 등급은 화면 표기(초록/파랑/보라/주황 또는 Green/Blue/Purple/Orange)를 그대로.
+- 스탯 화면의 행(공격력·피해 증가 등)을 이 칸에 넣지 마세요. 기혼 스킬 이름(예: '열에너지 난류')은 기혼에만.
+- 같은 것이 여러 장에 보이면 한 번만.
+
+## 인게임(한국어) 이름 사전 — 이 화면들의 표기
+기혼/드론 화면은 한국어로 나옵니다. 이름은 **화면에 적힌 그대로** 읽고, 아래 확인된 표기는 그대로 쓰세요.
+기혼(일부): 환령견=Phantom Dog, 용제=Dragon Emperor, 전희=Battle Diva, 수령=Aqua Spirit, 선령=Faeling,
+성사=Star Envoy, 암월=Gloom Moon, 마갑=Magic Armor, 설녀=Snow Maiden, 와황=Toad Lord, 익룡=Wyvern,
+문어=Octopus, 강철 발톱=Steel Claw, 광룡=Berserk Dragon, 포효=Howler, 칼날 날개=Blade Wing, 치타=Cheetah,
+돌고래=Dolphin, 광랑=Savage Wolf, 매머드=Mammoth, 거신병=God Warrior, 초롱=Lantern, 화석=Salamander,
+독갈=Venom Scorpion, 무당벌레=Ladybug, 전응=War Eagle, 혹요석=Obsidian, 생동=Stargazer, 단자=Dango, 그루=Guru
+드론: 공수자리=Sagittarius
+드론 패시브: 반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
+구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리 피해 증가=Physical Boost, 에너지 피해 증가=Energy Boost,
+탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined, 폭발 장전 실험형=Experimental Quick Reload,
+고폭 탄환=Explosive Shell
+- 사전에 없는 이름도 **읽은 그대로** 적으세요(번역·추측 금지). 매칭은 앱이 합니다.
+- 기혼 상세 화면은 이름 옆 Lv.와 '스킬 XXX Lv.N' 이 함께 보입니다. 이름·레벨만 hidden.spirits 에 넣으세요.
+- 드론 상세 화면은 '액티브 스킬 (N급)' 의 N 이 액티브 레벨(1~8)입니다.
+- 패시브 아이콘 아래 숫자가 그 패시브의 레벨(1~7)이고, 아이콘 테두리 색이 등급입니다
+  (초록=Green, 파랑=Blue, 보라=Purple, 주황/금색=Orange). 빨간 ! 표시는 그 드론에 적용되지 않는 패시브입니다.
+
 ## 출력 (JSON만, 다른 텍스트 금지)
 {
   "players": [
@@ -189,7 +220,11 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
      "dmgUp": number|null, "dmgRed": number|null, "pvpUp": number|null, "pvpDown": number|null, "allDmgDown": number|null, "healUp": number|null, "healDown": number|null,
      "sentUp": number|null, "sentDown": number|null, "burnUp": number|null, "burnDown": number|null,
      "atkType": "phys"|"energy"|null,
-     "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null}
+     "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null,
+     "hidden": {"spirits": [{"label": string, "level": number|null}],
+                "sentinelLabel": string|null, "sentinelLevel": number|null,
+                "drones": [{"label": string, "element": string|null, "activeLv": number|null,
+                            "passives": [{"label": string, "grade": "Green"|"Blue"|"Purple"|"Orange"|null, "level": number|null}]}]}}
   ],
   "confidence": "high"|"medium"|"low",
   "screens": ["속성 비교", "속성 정보"],
@@ -238,6 +273,80 @@ export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
   atkTypeLabel?: unknown;
   sentinel?: unknown;
   sentinelLabel?: unknown;
+  hidden?: unknown;
+}
+
+const GRADE_MAP: Record<string, PassiveGradeName> = {
+  초록: "Green",
+  그린: "Green",
+  green: "Green",
+  파랑: "Blue",
+  블루: "Blue",
+  blue: "Blue",
+  보라: "Purple",
+  퍼플: "Purple",
+  purple: "Purple",
+  주황: "Orange",
+  오렌지: "Orange",
+  orange: "Orange",
+};
+
+function pickGrade(v: unknown): PassiveGradeName | null {
+  const s = String(v ?? "").trim().toLowerCase();
+  return GRADE_MAP[s] ?? null;
+}
+
+function optInt(v: unknown, lo: number, hi: number): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/[^0-9.-]/g, "")) : NaN;
+  if (!Number.isFinite(n)) return null;
+  const r = Math.round(n);
+  return r < lo || r > hi ? null : r;
+}
+
+/** 숨은 변수(기혼·센티넬·드론) 응답 정리 — 범위를 벗어난 값은 버린다 */
+export function sanitizeHidden(raw: unknown): ParsedHidden {
+  const o = (raw && typeof raw === "object" ? raw : {}) as {
+    spirits?: unknown;
+    sentinelLabel?: unknown;
+    sentinelLevel?: unknown;
+    drones?: unknown;
+  };
+
+  const spirits: ParsedHiddenSpirit[] = [];
+  if (Array.isArray(o.spirits)) {
+    for (const x of o.spirits.slice(0, 3)) {
+      const it = x as { label?: unknown; level?: unknown };
+      const label = str(it?.label, 30);
+      if (!label) continue;
+      spirits.push({ label, level: optInt(it?.level, 0, 60) });
+    }
+  }
+
+  const drones: ParsedHiddenDrone[] = [];
+  if (Array.isArray(o.drones)) {
+    for (const x of o.drones.slice(0, 3)) {
+      const it = x as { label?: unknown; element?: unknown; activeLv?: unknown; passives?: unknown };
+      const label = str(it?.label, 30);
+      if (!label) continue;
+      const passives: ParsedHiddenPassive[] = [];
+      if (Array.isArray(it?.passives)) {
+        for (const y of it.passives.slice(0, 5)) {
+          const p = y as { label?: unknown; grade?: unknown; level?: unknown };
+          const plabel = str(p?.label, 30);
+          if (!plabel) continue;
+          passives.push({ label: plabel, grade: pickGrade(p?.grade), level: optInt(p?.level, 1, 7) });
+        }
+      }
+      drones.push({ label, element: str(it?.element, 12), activeLv: optInt(it?.activeLv, 1, 8), passives });
+    }
+  }
+
+  return {
+    spirits,
+    sentinelLabel: str(o.sentinelLabel, 30),
+    sentinelLevel: optInt(o.sentinelLevel, 1, 150),
+    drones,
+  };
 }
 
 export interface SanitizedPlayer extends ParsedSide {
@@ -264,6 +373,7 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   }
   out.sentinel = pickSentinel(out.sentinelLabel, src.sentinel);
   out.atkType = pickAtkType(src.atkType, src.atkTypeLabel);
+  out.hidden = sanitizeHidden(src.hidden);
   return out;
 }
 

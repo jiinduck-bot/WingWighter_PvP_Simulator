@@ -12,7 +12,9 @@
     "start": "next start",
     "verify": "tsx scripts/verify-parity.ts",
     "verify:video": "tsx scripts/verify-video-frames.ts && tsx scripts/verify-video-mock.ts",
-    "verify:parse": "tsx scripts/verify-parse-route.ts"
+    "verify:parse": "tsx scripts/verify-parse-route.ts",
+    "verify:wfdb": "tsx scripts/verify-wfdb.ts",
+    "verify:ui": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/smoke-hidden.tsx"
   },
   "dependencies": {
     "next": "^15.5.29",

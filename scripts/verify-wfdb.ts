@@ -1,0 +1,221 @@
+/**
+ * 숨은 변수 공식 데이터 검증 — `npm run verify:wfdb`
+ *
+ * 확인하는 것
+ *  1) 원본 개수(기혼 45 · 드론 27 · 패시브 23 · 센티넬 21)와 PvP 플래그
+ *  2) 기혼 레벨→스킬 단계, 원문 문장의 {n} 치환값
+ *  3) 실측과 맞아떨어지는지: 수령 Lv17=35%, 광룡 Lv23=18%, 성사 Lv13=스킬3·35%, 무당벌레 Lv32=13.75%
+ *  4) 공식 픽 → 엔진 입력(전투 피감·비상 리페어·성사·드론 쿨·구사일생·센티넬 키)
+ *  5) 스샷/영상 이름 매칭(한국어·영문)
+ *  6) 프리셋 12개가 이 데이터 레이어 때문에 바뀌지 않았는지(초안 없이 만든 raw 와 무관)
+ */
+
+import assert from "node:assert/strict";
+import { draftToRaw, emptyDraft } from "../src/lib/draft";
+import {
+  DRONE_BY_ID,
+  PASSIVE_BY_CAT,
+  SENTINEL_BY_ID,
+  SPIRIT_BY_ID,
+  WF,
+  passiveRow,
+  skillLevelOf,
+  spiritSkillText,
+} from "../src/lib/wf-db";
+import {
+  cooldownCutSum,
+  engineKeyOfSentinel,
+  officialDronePatch,
+  officialSpiritPatch,
+  sentinelSkillLevel,
+  type DronePick,
+} from "../src/lib/wf-engine-link";
+import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "../src/lib/wf-match";
+import { KO_SPIRIT_NAME } from "../src/lib/wf-names";
+
+let failed = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) console.log(`  ok   ${name}`);
+  else {
+    failed++;
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+function near(a: number | undefined, b: number, eps = 1e-9) {
+  return a !== undefined && Math.abs(a - b) <= eps;
+}
+
+console.log("1. 원본 개수·출처");
+check("기혼 45", WF.spirits.length === 45, String(WF.spirits.length));
+check("드론 27", WF.drones.length === 27, String(WF.drones.length));
+check("패시브 23", WF.passives.length === 23, String(WF.passives.length));
+check("센티넬 21", WF.sentinels.length === 21, String(WF.sentinels.length));
+check("출처 표기", WF.meta.source.includes("wingfighter.uy.sg"));
+check("PvP 채널 63/142", WF.meta.pvp.live === 63 && WF.meta.pvp.channels === 142, JSON.stringify(WF.meta.pvp));
+
+console.log("2. PvP 적용 여부 (원문 문구 기준)");
+check("Fireball(보스 피해) = PvP 미적용", SPIRIT_BY_ID.get(44)?.pvp === "off");
+check("Ladybug = PvP 전용", SPIRIT_BY_ID.get(37)?.pvp === "only");
+check("성사 = PvP 적용", SPIRIT_BY_ID.get(7)?.pvp === "on");
+const offPassives = WF.passives.filter((p) => p.pvp === "off").map((p) => p.name);
+check(
+  "드론 패시브 5종 미적용 (Giant Bullet·Explosive Shell·Armor Piercer·Tracking Bomb·Jamming Shot)",
+  ["Giant Bullet", "Explosive Shell", "Armor Piercer", "Tracking Bomb", "Jamming Shot"].every((n) => offPassives.includes(n)),
+  offPassives.join(","),
+);
+check("Overload Strike(보스) = 미적용", PASSIVE_BY_CAT.get(8)?.pvp === "off");
+check("Cheating Death = 적용(PvP 전용 문구)", PASSIVE_BY_CAT.get(7)?.pvp === "on");
+check("Arcglow 힐 = PvP 전용 표기", SENTINEL_BY_ID.get(11)?.pvp === "only");
+check("Celestial Array = PvP 적용", SENTINEL_BY_ID.get(6)?.pvp === "on");
+
+console.log("3. 기혼 레벨 → 스킬 단계·문장");
+check("Lv0 → 스킬1", skillLevelOf(0) === 1);
+check("Lv4 → 스킬1", skillLevelOf(4) === 1);
+check("Lv13 → 스킬3", skillLevelOf(13) === 3);
+check("Lv60 → 스킬13", skillLevelOf(60) === 13);
+const star = SPIRIT_BY_ID.get(7)!;
+check("성사 스킬3 = 연소 피해 35%", star.skillLevels[2][0] === "35%", star.skillLevels[2][0]);
+check("성사 스킬13 = 85%", star.skillLevels[12][0] === "85%", star.skillLevels[12][0]);
+check("성사 Lv13 문장에 35%·5중첩", spiritSkillText(star, 3).includes("35% burning damage boost") && spiritSkillText(star, 3).includes("up to 5 times"));
+check("성사 스킬 13단계", star.skillLevels.length === 13);
+
+console.log("4. 실측 보정값과 공식값 일치");
+const aqua = SPIRIT_BY_ID.get(4)!;
+const berserk = SPIRIT_BY_ID.get(19)!;
+const ladybug = SPIRIT_BY_ID.get(37)!;
+check("수령 스킬4( Lv17 ) = 최종 피해 감소 35%", aqua.skillLevels[3][1] === "35%", aqua.skillLevels[3][1]);
+check("광룡 스킬5( Lv23 ) = 18%", berserk.skillLevels[4][0] === "18%", berserk.skillLevels[4][0]);
+check("광룡 스킬13 = 34%", berserk.skillLevels[12][0] === "34%");
+check("무당벌레 스킬7( Lv32 ) = 13.75%", ladybug.skillLevels[6][1] === "13.75%", ladybug.skillLevels[6][1]);
+
+console.log("5. 공식 픽 → 엔진 입력");
+const d = emptyDraft("나");
+d.spiritPicks = [
+  { id: 4, level: 17 },
+  { id: 19, level: 23 },
+];
+const raw = draftToRaw(d);
+check("수령35 + 광룡18 = 전투 피감 53", raw.battleDr === 53, String(raw.battleDr));
+check("성사 없으면 seongsa 미설정", raw.seongsa === undefined);
+check("드론 없으면 쿨 3.0", raw.droneCd === 3.0, String(raw.droneCd));
+
+const d2 = emptyDraft("나");
+d2.spiritPicks = [{ id: 7, level: 13 }];
+d2.dronePicks[0] = { id: 8, activeLv: 8, passives: [{ cat: 7, grade: "Orange", level: 7 }] };
+const raw2 = draftToRaw(d2);
+check("성사 → seongsa 1", raw2.seongsa === 1);
+check("성사 → 드론쿨 1.9", raw2.droneCd === 1.9, String(raw2.droneCd));
+check("구사일생 35%(주황7)", Array.isArray(raw2.cdSlots) && raw2.cdSlots[0] === 35, JSON.stringify(raw2.cdSlots));
+
+const d3 = emptyDraft("나");
+d3.spiritPicks = [{ id: 37, level: 32 }];
+check("무당벌레 → 비상 리페어 13.75", draftToRaw(d3).repair === 13.75, String(draftToRaw(d3).repair));
+
+const d4 = emptyDraft("나");
+d4.dronePicks[0] = { id: 8, activeLv: 1, passives: [{ cat: 4, grade: "Orange", level: 7 }] };
+const raw4 = draftToRaw(d4);
+check("쿨감 35% → 드론 쿨 1.95", near(raw4.droneCd as number, 1.95), String(raw4.droneCd));
+
+console.log("6. 드론 패시브 1~7레벨 (원본 L1·L7 + 보간 표시)");
+const cd = PASSIVE_BY_CAT.get(7)!;
+const orangeL1 = passiveRow(cd, "Orange", 1)!;
+const orangeL7 = passiveRow(cd, "Orange", 7)!;
+check("Cheating Death 주황 L1 = 15%", orangeL1.vals[0] === "15%", orangeL1.vals[0]);
+check("Cheating Death 주황 L7 = 35%", orangeL7.vals[0] === "35%", orangeL7.vals[0]);
+check("L1·L7 은 보간 아님", !orangeL1.interp && !orangeL7.interp);
+const blueL2 = passiveRow(cd, "Blue", 2)!;
+check("파랑 L2 는 보간값 표시", blueL2.interp === true, JSON.stringify(blueL2));
+check("파랑 L4 는 인게임 실측 7.5%", passiveRow(cd, "Blue", 4)!.vals[0] === "7.5%" && passiveRow(cd, "Blue", 4)!.measured === true);
+check("파랑 L5 는 인게임 실측 8%", passiveRow(cd, "Blue", 5)!.vals[0] === "8%");
+check("보라 L6 는 인게임 실측 12%", passiveRow(cd, "Purple", 6)!.vals[0] === "12%", passiveRow(cd, "Purple", 6)!.vals[0]);
+check("초록 L6 은 인게임 실측 5.5%", passiveRow(cd, "Green", 6)!.vals[0] === "5.5%");
+const cooldownCut = PASSIVE_BY_CAT.get(4)!;
+check("Cooldown Cut 초록 L1 2% / L7 14%", passiveRow(cooldownCut, "Green", 1)!.vals[0] === "2%" && passiveRow(cooldownCut, "Green", 7)!.vals[0] === "14%");
+check("Cooldown Cut 초록 L4 = 8%(정수 보간)", passiveRow(cooldownCut, "Green", 4)!.vals[0] === "8%", passiveRow(cooldownCut, "Green", 4)!.vals[0]);
+const picks: DronePick[] = [{ id: 8, activeLv: 1, passives: [{ cat: 4, grade: "Green", level: 7 }, { cat: 4, grade: "Blue", level: 7 }] }];
+check("쿨감 합계 14+21=35", cooldownCutSum(picks) === 35, String(cooldownCutSum(picks)));
+
+console.log("6b. 인게임 실측 대조 (유저 드론 영상 20지점)");
+const dmgBoost = PASSIVE_BY_CAT.get(5)!;
+check("드론 데미지 향상 초록 L3 = 4%", passiveRow(dmgBoost, "Green", 3)!.vals[0] === "4%");
+check("드론 데미지 향상 파랑 L4 = 7% (선형 8% → 실측 채택)", passiveRow(dmgBoost, "Blue", 4)!.vals[0] === "7%");
+check("고폭 탄환 주황 L6 = 190%", passiveRow(PASSIVE_BY_CAT.get(20)!, "Orange", 6)!.vals[0] === "190%");
+check("고폭 탄환 보라 L5 = 160%", passiveRow(PASSIVE_BY_CAT.get(20)!, "Purple", 5)!.vals[0] === "160%");
+check("물리 피해 증가 파랑 L4 = 16%", passiveRow(PASSIVE_BY_CAT.get(10)!, "Blue", 4)!.vals[0] === "16%");
+check("물리 피해 증가 초록 L5 = 15%", passiveRow(PASSIVE_BY_CAT.get(10)!, "Green", 5)!.vals[0] === "15%");
+check("에너지 피해 증가 파랑 L5 = 20%", passiveRow(PASSIVE_BY_CAT.get(11)!, "Blue", 5)!.vals[0] === "20%");
+check("에너지 피해 증가 초록 L3 = 9%", passiveRow(PASSIVE_BY_CAT.get(11)!, "Green", 3)!.vals[0] === "9%");
+check("반사 데미지 향상 파랑 L6 = 18%", passiveRow(PASSIVE_BY_CAT.get(2)!, "Blue", 6)!.vals[0] === "18%");
+check("반사 데미지 향상 초록 L3 = 6%", passiveRow(PASSIVE_BY_CAT.get(2)!, "Green", 3)!.vals[0] === "6%");
+check("드론에 받은 데미지 감소 주황 L4 = 14%", passiveRow(PASSIVE_BY_CAT.get(6)!, "Orange", 4)!.vals[0] === "14%");
+check("탄도 개량 초록 L4 = 10%", passiveRow(PASSIVE_BY_CAT.get(17)!, "Green", 4)!.vals[1] === "10%");
+check("탄환 증폭 초록 L4 = 12%", passiveRow(PASSIVE_BY_CAT.get(18)!, "Green", 4)!.vals[0] === "12%");
+check("탄환 증폭 파랑 L3 = 12%", passiveRow(PASSIVE_BY_CAT.get(18)!, "Blue", 3)!.vals[0] === "12%");
+check("폭발 장전 초록 L6 = 18%", passiveRow(PASSIVE_BY_CAT.get(19)!, "Green", 6)!.vals[0] === "18%");
+check("보스 데미지 증가 초록 L6 = 9%", passiveRow(PASSIVE_BY_CAT.get(8)!, "Green", 6)!.vals[0] === "9%");
+check("실측 지점 20개 표기", WF.meta.measuredPassivePoints === 20, String(WF.meta.measuredPassivePoints));
+
+console.log("7. 센티넬 → 엔진 키");
+check("Arcglow → arc (아크 라이트)", engineKeyOfSentinel(11) === "arc");
+check("Doomblast → rage (격노의 살육)", engineKeyOfSentinel(5) === "rage");
+check("Celestial Array → sky (천공의 기기)", engineKeyOfSentinel(6) === "sky");
+check("Rageflame → other", engineKeyOfSentinel(7) === "other");
+check("스킬 게이트 Lv.1/20/40/60/80", [1, 20, 40, 60, 80].map(sentinelSkillLevel).join(",") === "1,2,3,4,5");
+check("Arcglow 스킬5 = 회복 600%", SENTINEL_BY_ID.get(11)!.dam[4] === 6, String(SENTINEL_BY_ID.get(11)!.dam[4]));
+check("Celestial Array 스킬5 = 피해 2330%", SENTINEL_BY_ID.get(6)!.dam[4] === 23.3);
+
+console.log("7b. 기혼 한국어명 (유저 영상에서 확인된 30종)");
+check("환령견 → Phantom Dog", matchSpirit("환령견") === 1, String(matchSpirit("환령견")));
+check("용제 → 2", matchSpirit("용제") === 2);
+check("전희 → 3", matchSpirit("전희") === 3);
+check("선령 → Faeling(6)", matchSpirit("선령") === 6, String(matchSpirit("선령")));
+check("암월 → 8", matchSpirit("암월") === 8);
+check("설녀 → 11", matchSpirit("설녀") === 11);
+check("와황 → Toad Lord(13)", matchSpirit("와황") === 13, String(matchSpirit("와황")));
+check("익룡 → 14", matchSpirit("익룡") === 14);
+check("강철 발톱 → 18", matchSpirit("강철 발톱") === 18);
+check("칼날 날개 → 22", matchSpirit("칼날 날개") === 22);
+check("거신병 → 31", matchSpirit("거신병") === 31);
+check("혹요석 → 40", matchSpirit("혹요석") === 40);
+check("공수자리 → Sagittarius(7)", matchDrone("공수자리") === 7, String(matchDrone("공수자리")));
+check("구사일생 → Cheating Death(7)", matchPassive("구사일생") === 7, String(matchPassive("구사일생")));
+check("고폭 탄환 → Explosive Shell(20)", matchPassive("고폭 탄환") === 20);
+check("한국어명 30종", Object.keys(KO_SPIRIT_NAME).length === 30, String(Object.keys(KO_SPIRIT_NAME).length));
+
+console.log("8. 이름 매칭 (스샷·영상 판독 → 데이터)");
+check("'성사' → Star Envoy", matchSpirit("성사") === 7, String(matchSpirit("성사")));
+check("'Star Envoy' → 7", matchSpirit("Star Envoy") === 7);
+check("'수령' → 4", matchSpirit("수령") === 4);
+check("'광룡' → 19", matchSpirit("광룡") === 19);
+check("'무당벌레' → 37", matchSpirit("무당벌레") === 37);
+check("'용제' → Dragon Emperor(2)", matchSpirit("용제") === 2, String(matchSpirit("용제")));
+check("'아크 라이트' → Arcglow(11)", matchSentinel("아크 라이트") === 11, String(matchSentinel("아크 라이트")));
+check("'천공의 기기' → Celestial Array(6)", matchSentinel("천공의 기기") === 6);
+check("'Sagittarius' → 7", matchDrone("Sagittarius") === 7);
+check("'Cheating Death' → 7", matchPassive("Cheating Death") === 7);
+check("모르는 이름 → null", matchSpirit("없는기혼이름") === null && matchDrone("XXX") === null);
+
+console.log("9. 데이터 결손 없음");
+check("모든 기혼에 스킬 13행", WF.spirits.every((s) => s.skillLevels.length === 13));
+check("모든 기혼에 레벨 0~60(61행)", WF.spirits.every((s) => s.levels.length === 61));
+check("모든 드론에 액티브 8단계", WF.drones.every((x) => x.activeMults.length === 8));
+check("모든 패시브에 4등급", WF.passives.every((p) => ["Green", "Blue", "Purple", "Orange"].every((g) => p.grades[g as "Green"])));
+check("모든 센티넬에 스킬 5단계", WF.sentinels.every((s) => s.dam.length === 5));
+check("모든 드론 id 가 가격표에 존재", WF.drones.every((x) => DRONE_BY_ID.has(x.id)));
+
+console.log("10. 엔진 함수가 공식 픽 없이는 예전과 동일");
+const dLegacy = emptyDraft("나");
+dLegacy.spirits = ["suryeong", "gwangryong"];
+const rawLegacy = draftToRaw(dLegacy);
+check("예전 키만 있으면 +35/+18", rawLegacy.battleDr === 53, String(rawLegacy.battleDr));
+const dEmpty = emptyDraft("나");
+check("아무 픽도 없으면 droneCd 3.0 · battleDr 없음", draftToRaw(dEmpty).droneCd === 3 && draftToRaw(dEmpty).battleDr === undefined);
+
+console.log("");
+if (failed) {
+  console.log(`결과: ${failed}건 실패`);
+  process.exit(1);
+}
+console.log("결과: 전부 통과");
+void officialSpiritPatch;
+void officialDronePatch;

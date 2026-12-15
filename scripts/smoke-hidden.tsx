@@ -1,0 +1,49 @@
+/**
+ * 숨은 변수 UI 스모크 테스트 — 브라우저 없이 3탭을 서버 렌더해 런타임 오류를 잡는다.
+ *   npx tsx scripts/smoke-hidden.tsx
+ */
+import React from "react";
+import { renderToString } from "react-dom/server";
+import HiddenVars from "../src/components/HiddenVars";
+import SpiritPanel from "../src/components/hidden/SpiritPanel";
+import DronePanel from "../src/components/hidden/DronePanel";
+import SentinelPanel from "../src/components/hidden/SentinelPanel";
+import { emptyDraft } from "../src/lib/draft";
+
+let failed = 0;
+function check(name: string, fn: () => string) {
+  try {
+    const html = fn();
+    if (html.length < 200) throw new Error(`렌더 결과가 너무 짧습니다 (${html.length})`);
+    console.log(`  ok   ${name} (${html.length}자)`);
+  } catch (e) {
+    failed++;
+    console.log(`  FAIL ${name} — ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+const draft = emptyDraft("나");
+draft.spiritPicks = [{ id: 7, level: 13 }, { id: 4, level: 17 }, { id: 19, level: 23 }];
+draft.dronePicks[0] = { id: 8, activeLv: 6, passives: [{ cat: 7, grade: "Orange", level: 4 }, { cat: 4, grade: "Green", level: 7 }] };
+draft.sentinelPick = { id: 11, level: 150 };
+draft.sentinel = "arc";
+draft.cdSlots = [35, 7.5, 0];
+
+const noop = () => {};
+
+console.log("숨은 변수 렌더");
+check("HiddenVars 전체", () => renderToString(React.createElement(HiddenVars, { draft, onDraft: noop })));
+check("기혼 패널 (픽 3)", () => renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
+check("드론 패널 (패시브 2)", () => renderToString(React.createElement(DronePanel, { draft, onDraft: noop })));
+check("센티넬 패널 (아크 라이트)", () => renderToString(React.createElement(SentinelPanel, { draft, onDraft: noop })));
+check(
+  "빈 초안 렌더",
+  () => renderToString(React.createElement(HiddenVars, { draft: emptyDraft("상대"), onDraft: noop })),
+);
+
+console.log("");
+if (failed) {
+  console.log(`결과: ${failed}건 실패`);
+  process.exit(1);
+}
+console.log("결과: 렌더 전부 통과");

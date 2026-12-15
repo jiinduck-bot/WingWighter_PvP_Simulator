@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ImageDrop from "./ImageDrop";
 import HiddenVars from "./HiddenVars";
 import StatGrid from "./StatGrid";
@@ -12,6 +12,7 @@ import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
 import {
   draftFromRaw,
   draftToRaw,
+  emptyDronePick,
   emptyDraft,
   isReady,
   loadMyDraft,
@@ -19,6 +20,61 @@ import {
   type Draft,
 } from "@/lib/draft";
 import type { ParsedSide, ParseSuccess } from "@/lib/parse-types";
+import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "@/lib/wf-match";
+import { engineKeyOfSentinel, type SpiritPick } from "@/lib/wf-engine-link";
+
+/** 스샷·영상에서 함께 읽힌 기혼·센티넬·드론을 숨은 변수에 채운다 */
+function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
+  const h = side.hidden;
+  const notes: string[] = [];
+  if (!h) return { draft: base, notes };
+
+  const draft: Draft = { ...base, fields: { ...base.fields } };
+
+  if (h.spirits.length > 0) {
+    const picks: SpiritPick[] = [];
+    for (const s of h.spirits) {
+      const id = matchSpirit(s.label);
+      if (!id) {
+        notes.push(`기혼 '${s.label}' — 공식 목록에 없는 이름`);
+        continue;
+      }
+      picks.push({ id, level: s.level ?? 0 });
+    }
+    if (picks.length > 0) draft.spiritPicks = picks;
+  }
+
+  if (h.sentinelLabel) {
+    const id = matchSentinel(h.sentinelLabel);
+    if (id) {
+      draft.sentinelPick = { id, level: h.sentinelLevel ?? 150 };
+      draft.sentinel = engineKeyOfSentinel(id);
+    } else {
+      notes.push(`센티넬 '${h.sentinelLabel}' — 공식 목록에 없는 이름`);
+    }
+  }
+
+  if (h.drones.length > 0) {
+    const picks = [emptyDronePick(), emptyDronePick(), emptyDronePick()];
+    h.drones.slice(0, 3).forEach((d, i) => {
+      const id = matchDrone(d.label);
+      if (!id) {
+        notes.push(`드론 '${d.label}' — 공식 목록에 없는 이름`);
+        return;
+      }
+      const passives = d.passives
+        .map((p) => {
+          const cat = matchPassive(p.label);
+          return cat && p.grade && p.level ? { cat, grade: p.grade, level: p.level } : null;
+        })
+        .filter((x): x is { cat: number; grade: "Green" | "Blue" | "Purple" | "Orange"; level: number } => Boolean(x));
+      picks[i] = { id, activeLv: d.activeLv ?? 1, passives };
+    });
+    draft.dronePicks = picks;
+  }
+
+  return { draft, notes };
+}
 
 type Step = 1 | 2 | 3 | 4;
 type Tab = "me" | "enemy";
@@ -30,7 +86,7 @@ const STEPS: { n: Step; name: string }[] = [
   { n: 4, name: "결과" },
 ];
 
-function mergeParsed(base: Draft, side: ParsedSide): Draft {
+function mergeParsed(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
   const next: Draft = { ...base, fields: { ...base.fields } };
   for (const k of SHEET_KEYS) {
     const v = side[k];
@@ -39,7 +95,7 @@ function mergeParsed(base: Draft, side: ParsedSide): Draft {
   if (side.name) next.name = side.name;
   if (side.atkType === "phys" || side.atkType === "energy") next.atkType = side.atkType;
   if (side.sentinel && side.sentinel !== "other") next.sentinel = side.sentinel;
-  return next;
+  return applyHidden(next, side);
 }
 
 export default function Simulator() {
@@ -48,6 +104,16 @@ export default function Simulator() {
   const [me, setMe] = useState<Draft>(() => emptyDraft(""));
   const [enemy, setEnemy] = useState<Draft>(() => emptyDraft("상대"));
   const [missing, setMissing] = useState<{ me: FieldKey[]; enemy: FieldKey[] }>({ me: [], enemy: [] });
+  const [hiddenNotes, setHiddenNotes] = useState<{ me: string[]; enemy: string[] }>({ me: [], enemy: [] });
+  /* 판독 콜백이 최신 초안을 보도록 ref 로 따라잡는다 */
+  const meRef = useRef(me);
+  const enemyRef = useRef(enemy);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+  useEffect(() => {
+    enemyRef.current = enemy;
+  }, [enemy]);
   const [hydrated, setHydrated] = useState(false);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -105,12 +171,15 @@ export default function Simulator() {
     const side = target === "me" ? res.stats.self ?? res.stats.enemy : res.stats.enemy ?? res.stats.self;
     if (!side) return;
     const miss = SHEET_KEYS.filter((k) => side[k] === null);
+    const merged = mergeParsed(target === "me" ? meRef.current : enemyRef.current, side);
     if (target === "me") {
-      setMe((prev) => mergeParsed(prev, side));
+      setMe(merged.draft);
       setMissing((prev) => ({ ...prev, me: miss }));
+      setHiddenNotes((prev) => ({ ...prev, me: merged.notes }));
     } else {
-      setEnemy((prev) => mergeParsed(prev, side));
+      setEnemy(merged.draft);
       setMissing((prev) => ({ ...prev, enemy: miss }));
+      setHiddenNotes((prev) => ({ ...prev, enemy: merged.notes }));
     }
   }, []);
 
@@ -172,7 +241,7 @@ export default function Simulator() {
               <span className="note">이 기기에 저장</span>
             </div>
             <p className="lead">
-              내 ‘속성 정보’ 스샷 2~3장 또는 비교 동영상 1개를 올리면 스탯 33개 항목을 자동으로 채웁니다(무기 공격력·공속·반사 강화 포함). 동영상은 원본을 보내지 않고 브라우저에서 화면을 고르게 훑어 장면만 뽑아 읽습니다. 한 번만 채우면 다음부터는 ②부터 시작해요.
+              내 ‘속성 정보’ 스샷 2~3장 또는 비교 동영상 1개를 올리면 스탯 33개 항목을 자동으로 채웁니다(무기 공격력·공속·반사 강화 포함). 기혼·센티넬·드론 화면이 함께 있으면 그 이름·레벨도 ③ 숨은 변수에 채워집니다. 동영상은 원본을 보내지 않고 브라우저에서 화면을 고르게 훑어 장면만 뽑아 읽습니다. 한 번만 채우면 다음부터는 ②부터 시작해요.
             </p>
             <ImageDrop
               target="me"
@@ -226,7 +295,7 @@ export default function Simulator() {
               <span className="note">AI 자동 판독</span>
             </div>
             <p className="lead">
-              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. 33개 항목을 읽어 채우고, 스샷에 없던 항목은 점선으로 표시합니다. 동영상(MP4·MOV·WebM)은 스크롤 화면을 놓치지 않게 영상 전체에서 최대 12장을 골라 자동 추출합니다.
+              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. 33개 항목을 읽어 채우고, 스샷에 없던 항목은 점선으로 표시합니다. 기혼·센티넬·드론 화면도 함께 올리면 ③ 숨은 변수까지 채워집니다. 동영상(MP4·MOV·WebM)은 스크롤 화면을 놓치지 않게 영상 전체에서 최대 12장을 골라 자동 추출합니다.
             </p>
             <ImageDrop
               target="enemy"
@@ -262,11 +331,18 @@ export default function Simulator() {
             <h2>
               <i>03</i> 숨은 변수
             </h2>
-            <span className="note">스탯 화면에 없는 3가지</span>
+            <span className="note">기혼 45 · 드론 27 · 센티넬 21</span>
           </div>
           <p className="lead" style={{ marginBottom: 10 }}>
-            센티넬 · 기혼 · 구사일생. 이 셋이 40초 승률을 가장 크게 흔듭니다.
+            스탯 화면에 없는 값입니다. 게임 설정에서 디코딩한 공식 데이터(wingfighter.uy.sg)를 그대로 실었고, 엔진이
+            모델링하는 효과만 계산에 넣습니다. 스샷·영상에 기혼·센티넬·드론 화면이 함께 있으면 자동으로 채워집니다.
           </p>
+          {(hiddenNotes.me.length > 0 || hiddenNotes.enemy.length > 0) && (
+            <div className="alert warn" style={{ marginBottom: 8 }}>
+              자동 판독에서 이름을 못 맞춘 항목: {[...hiddenNotes.me, ...hiddenNotes.enemy].join(" · ")} — 아래에서 직접
+              골라 주세요.
+            </div>
+          )}
           <div className="tabs">
             <button type="button" className={`tab${hiddenTab === "me" ? " on" : ""}`} onClick={() => setHiddenTab("me")}>
               {me.name || "내 쪽"}

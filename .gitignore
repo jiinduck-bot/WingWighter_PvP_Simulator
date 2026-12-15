@@ -6,3 +6,6 @@ out
 next-env.d.ts
 .env*.local
 .vercel
+
+# 공식 데이터 원본 캐시 (gen-wfdb.mjs --cache)
+.wf-cache/

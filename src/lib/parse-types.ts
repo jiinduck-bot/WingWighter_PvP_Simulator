@@ -6,6 +6,34 @@ export type Confidence = "high" | "medium" | "low";
 /** 한 번에 판독할 수 있는 최대 장수 (스크린샷 + 동영상 추출 프레임 합계) */
 export const MAX_PARSE_IMAGES = 12;
 
+/** 스샷·영상에서 함께 읽는 숨은 변수 (스탯 화면에 없는 값) */
+export interface ParsedHiddenSpirit {
+  label: string;
+  level: number | null;
+}
+
+export interface ParsedHiddenPassive {
+  label: string;
+  grade: PassiveGradeName | null;
+  level: number | null;
+}
+
+export interface ParsedHiddenDrone {
+  label: string;
+  element: string | null;
+  activeLv: number | null;
+  passives: ParsedHiddenPassive[];
+}
+
+export type PassiveGradeName = "Green" | "Blue" | "Purple" | "Orange";
+
+export interface ParsedHidden {
+  spirits: ParsedHiddenSpirit[];
+  sentinelLabel: string | null;
+  sentinelLevel: number | null;
+  drones: ParsedHiddenDrone[];
+}
+
 export interface ParsedSide {
   name: string | null;
   cp: number | null;
@@ -44,6 +72,8 @@ export interface ParsedSide {
   atkType: AtkType | null;
   sentinel: SentinelKey;
   sentinelLabel: string | null;
+  /** 기혼·센티넬·드론 화면이 함께 있으면 채워진다(없으면 빈 값) */
+  hidden?: ParsedHidden;
 }
 
 export interface ParseMeta {

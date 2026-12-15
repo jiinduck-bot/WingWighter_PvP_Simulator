@@ -1,48 +1,45 @@
 "use client";
 
-import { CD_QUICKS, SENTINEL_OPTIONS, SPIRITS, type SpiritKey } from "@/lib/fields";
-import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
-import { spiritEffects, type Draft } from "@/lib/draft";
-import { fmtPct } from "@/lib/format";
+import { useState } from "react";
+import type { Draft } from "@/lib/draft";
+import { META } from "@/lib/wf-db";
+import SentinelPanel from "./hidden/SentinelPanel";
+import SpiritPanel from "./hidden/SpiritPanel";
+import DronePanel from "./hidden/DronePanel";
+import { droneEffects, spiritEffects } from "@/lib/draft";
+
+type Sec = "sentinel" | "spirit" | "drone";
+
+const SECS: { key: Sec; label: string; hint: string }[] = [
+  { key: "sentinel", label: "① 센티넬", hint: "21종" },
+  { key: "spirit", label: "② 기혼", hint: "45종" },
+  { key: "drone", label: "③ 드론", hint: "27종" },
+];
 
 interface Props {
   draft: Draft;
   onDraft: (d: Draft) => void;
 }
 
+/**
+ * 숨은 변수 — 스탯 화면에 없는 값.
+ * 공식 데이터(wingfighter.uy.sg)를 그대로 싣고, 엔진이 모델링하는 효과만 자동 반영한다.
+ */
 export default function HiddenVars({ draft, onDraft }: Props) {
-  const toggleSpirit = (key: SpiritKey) => {
-    const has = draft.spirits.includes(key);
-    const spirits = has ? draft.spirits.filter((s) => s !== key) : [...draft.spirits, key];
-    onDraft({ ...draft, spirits });
-  };
-
-  const setSlot = (i: number, value: number) => {
-    const cdSlots: [number, number, number] = [...draft.cdSlots] as [number, number, number];
-    cdSlots[i] = value;
-    onDraft({ ...draft, cdSlots });
-  };
-
-  const cd = draft.cdSlots;
-  const prob = cdProb(cd);
-  const effects = spiritEffects(draft);
-  const quickOn = (slots: [number, number, number]) =>
-    slots[0] === cd[0] && slots[1] === cd[1] && slots[2] === cd[2];
+  const [sec, setSec] = useState<Sec>("spirit");
+  const sp = spiritEffects(draft);
+  const dr = droneEffects(draft);
 
   return (
     <div>
-      {/* 1. 센티넬 */}
-      <div className="fld-label" style={{ marginBottom: 6 }}>
-        ① 센티넬 <span className="unit">힐·피증의 기준</span>
-      </div>
-      <div className="pills" role="group" aria-label="센티넬">
-        {SENTINEL_OPTIONS.map((s) => (
+      <div className="tabs tabs3">
+        {SECS.map((s) => (
           <button
             key={s.key}
             type="button"
-            className={`pill${draft.sentinel === s.key ? " on" : ""}`}
-            onClick={() => onDraft({ ...draft, sentinel: s.key })}
-            aria-pressed={draft.sentinel === s.key}
+            className={`tab${sec === s.key ? " on" : ""}`}
+            onClick={() => setSec(s.key)}
+            aria-pressed={sec === s.key}
           >
             {s.label}
             <small>{s.hint}</small>
@@ -50,77 +47,33 @@ export default function HiddenVars({ draft, onDraft }: Props) {
         ))}
       </div>
 
-      {/* 2. 기혼 */}
-      <div className="fld-label" style={{ margin: "13px 0 6px" }}>
-        ② 기혼 <span className="unit">중복 선택</span>
-      </div>
-      <div className="pills" role="group" aria-label="기혼">
-        {SPIRITS.map((s) => {
-          const on = draft.spirits.includes(s.key);
-          return (
-            <button
-              key={s.key}
-              type="button"
-              className={`pill${on ? " on" : ""}`}
-              onClick={() => toggleSpirit(s.key)}
-              aria-pressed={on}
-              title={s.detail}
-            >
-              {s.label}
-              <small>{s.effect}</small>
-            </button>
-          );
-        })}
-      </div>
-      {effects.length > 0 && (
-        <div className="pillrow">
-          {effects.map((e) => (
-            <span key={e.label} className="mini">
+      {sec === "sentinel" && <SentinelPanel draft={draft} onDraft={onDraft} />}
+      {sec === "spirit" && <SpiritPanel draft={draft} onDraft={onDraft} />}
+      {sec === "drone" && <DronePanel draft={draft} onDraft={onDraft} />}
+
+      {(sp.length > 0 || dr.length > 0) && (
+        <div className="pillrow" style={{ marginTop: 10 }}>
+          {sp.map((e, i) => (
+            <span key={`s${i}`} className="mini">
               {e.label} → {e.value}
             </span>
           ))}
+          {dr.map((e, i) => (
+            <span key={`d${i}`} className="mini">
+              {e.label} → {e.value}
+            </span>
+          ))}
+          <span className="mini">
+            센티넬 → {draft.sentinelPick?.id ? `${draft.sentinelPick.id} · ${draft.sentinel}` : draft.sentinel}
+          </span>
         </div>
       )}
 
-      {/* 3. 구사일생 */}
-      <div className="fld-label" style={{ margin: "13px 0 6px" }}>
-        ③ 구사일생 <span className="unit">드론 3기 독립 · 실효 {fmtPct(prob)}%</span>
-      </div>
-      <div className="pills" role="group" aria-label="구사일생 조합">
-        {CD_QUICKS.map((q) => (
-          <button
-            key={q.label}
-            type="button"
-            className={`pill${quickOn(q.slots) ? " on" : ""}`}
-            onClick={() => onDraft({ ...draft, cdSlots: [...q.slots] as [number, number, number] })}
-            aria-pressed={quickOn(q.slots)}
-          >
-            {q.label}
-          </button>
-        ))}
-      </div>
-      <div className="grid3" style={{ marginTop: 7 }}>
-        {[0, 1, 2].map((i) => (
-          <label key={i} className="fld" htmlFor={`cd-${draft.name || "x"}-${i}`}>
-            <span className="fld-label">드론 {i + 1}</span>
-            <select
-              id={`cd-${draft.name || "x"}-${i}`}
-              className="fld-input"
-              value={String(cd[i] ?? 0)}
-              onChange={(e) => setSlot(i, Number(e.target.value))}
-              aria-label={`구사일생 드론 ${i + 1}`}
-            >
-              {CD_SLOTS.map((s) => (
-                <option key={s.label} value={String(s.p)}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </div>
-      <p className="note" style={{ whiteSpace: "normal", marginTop: 7, lineHeight: 1.5 }}>
-        발동 시 최대 HP 30% 회복 · 3기 확률 1−∏(1−p). 프리셋으로 불러온 값은 이미 기혼 효과가 반영돼 있으니 중복 선택하지 마세요.
+      <p className="note" style={{ whiteSpace: "normal", marginTop: 8, lineHeight: 1.5 }}>
+        공식 데이터: wingfighter.uy.sg (게임 v{META.gameVersion ?? "?"} · 데이터 갱신 {META.dataUpdated ?? "?"} · 수집{" "}
+        {META.fetchedAt}) — 기혼 {META.counts.spirits} · 드론 {META.counts.drones} · 패시브 {META.counts.passives} · 센티넬{" "}
+        {META.counts.sentinels}. PvP 채널은 {META.pvp.channels}개 중 {META.pvp.live}개만 적용됩니다. 원문에 표기된
+        미적용 항목은 <b>(PvP 미적용)</b>, PvP 전용은 <b>(PvP 전용)</b>으로 표시합니다.
       </p>
     </div>
   );

@@ -68,6 +68,7 @@ function toSide(p: SanitizedPlayer): ParsedSide {
     atkType: p.atkType,
     sentinel: p.sentinel,
     sentinelLabel: p.sentinelLabel,
+    hidden: p.hidden,
   };
 }
 
