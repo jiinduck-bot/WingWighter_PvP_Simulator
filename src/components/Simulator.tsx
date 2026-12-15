@@ -7,10 +7,9 @@ import StatGrid from "./StatGrid";
 import ResultView from "./ResultView";
 import FeedbackModal, { type FeedbackSnapshot } from "./FeedbackModal";
 import Mark from "./Mark";
-import { PRESET_LIST, PRESETS, matchup, whatIfs } from "@/lib/sim-engine";
+import { matchup, whatIfs } from "@/lib/sim-engine";
 import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
 import {
-  draftFromRaw,
   draftToRaw,
   emptyDronePick,
   emptyDraft,
@@ -160,16 +159,6 @@ export default function Simulator() {
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  const applyPreset = (id: string) => {
-    const p = PRESETS[id];
-    if (!p) return;
-    setMe(draftFromRaw(p.A, "나"));
-    setEnemy(draftFromRaw(p.B, "상대"));
-    setMissing({ me: [], enemy: [] });
-    setJustSaved(false);
-    goStep(4);
-  };
-
   const handleParsed = useCallback((res: ParseSuccess, target: "me" | "enemy") => {
     const side = target === "me" ? res.stats.self ?? res.stats.enemy : res.stats.enemy ?? res.stats.self;
     if (!side) return;
@@ -253,26 +242,6 @@ export default function Simulator() {
               onParsed={handleParsed}
               aiConfigured={aiConfigured}
             />
-
-            <div className="fld-label" style={{ margin: "13px 0 6px" }}>
-              예시 매치업으로 먼저 보기
-            </div>
-            <div className="chips wrap">
-              {PRESET_LIST.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="chip"
-                  onClick={() => applyPreset(p.id)}
-                  title={`${p.label} — ${p.note}`}
-                >
-                  {p.short}
-                </button>
-              ))}
-            </div>
-            <p className="note" style={{ whiteSpace: "normal", marginTop: 7, lineHeight: 1.5 }}>
-              예시는 내 쪽과 상대 쪽을 함께 채우고 결과로 바로 갑니다. 내 값만 바꾸려면 아래 직접 입력을 쓰세요.
-            </p>
           </section>
 
           <section className="panel">
