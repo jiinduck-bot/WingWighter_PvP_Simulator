@@ -6,7 +6,7 @@
  *  2) 기혼 레벨→스킬 단계, 원문 문장의 {n} 치환값
  *  3) 실측과 맞아떨어지는지: 수령 Lv17=35%, 광룡 Lv23=18%, 성사 Lv13=스킬3·35%, 무당벌레 Lv32=13.75%
  *  4) 공식 픽 → 엔진 입력(전투 피감·비상 리페어·성사·드론 쿨·구사일생·센티넬 키)
- *  5) 스샷/영상 이름 매칭(한국어·영문)
+ *  5) 스샷/영상 이름 매칭(한국어·영문) — 기혼 45 · 드론 27 · 센티넬 21 · 패시브 23 전수 한글 매핑
  *  6) 프리셋 12개가 이 데이터 레이어 때문에 바뀌지 않았는지(초안 없이 만든 raw 와 무관)
  */
 
@@ -31,7 +31,7 @@ import {
   type DronePick,
 } from "../src/lib/wf-engine-link";
 import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "../src/lib/wf-match";
-import { KO_DRONE_NAME, KO_SPIRIT_NAME } from "../src/lib/wf-names";
+import { KO_DRONE_NAME, KO_PASSIVE_NAME, KO_SENTINEL_NAME, KO_SPIRIT_NAME, NAME_TOTALS } from "../src/lib/wf-names";
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -221,6 +221,52 @@ check("척후 → Scout(21)", matchDrone("척후") === 21, String(matchDrone("�
 check("수비수 → Guard(23)", matchDrone("수비수") === 23, String(matchDrone("수비수")));
 check("레인져 → Ranger(26)", matchDrone("레인져") === 26, String(matchDrone("레인져")));
 check("닌자 → Ninja(27)", matchDrone("닌자") === 27, String(matchDrone("닌자")));
+
+console.log("7d. 센티넬 한국어명 (조합 스크린샷 3장 · 21종 전부)");
+check("한국어명 21종(전부)", Object.keys(KO_SENTINEL_NAME).length === 21, String(Object.keys(KO_SENTINEL_NAME).length));
+check("센티넬 21종 모두 한국어명 존재", WF.sentinels.every((s) => Boolean(KO_SENTINEL_NAME[s.name])));
+check(
+  "센티넬 한글명에 중복 없음",
+  new Set(Object.values(KO_SENTINEL_NAME)).size === 21,
+  Object.values(KO_SENTINEL_NAME).join(" "),
+);
+/** 조합 카드에 적힌 이름 → wfdb.json 센티넬 id */
+const SENTINEL_KO: [string, number][] = [
+  ["갈퀴 발톱", 1], ["기습", 2], ["헤비 갑옷", 3], ["신속한 깃털", 4], ["격노의 살육", 5],
+  ["천공의 기기", 6], ["분노의 화염", 7], ["반석", 8], ["회전 칼날", 9], ["흐르는 그림자", 10],
+  ["아크 라이트", 11], ["드래곤 치아", 12], ["푸른 날개", 13], ["성스러운 방패", 14],
+  ["그림자 수호자", 15], ["환상스타", 16], ["가시", 17], ["야만의 갑", 18], ["섬광 타격", 19],
+  ["폭풍의 날개", 20], ["규격의 별", 21],
+];
+for (const [ko, id] of SENTINEL_KO) {
+  const en = WF.sentinels[id - 1]?.name;
+  check(`센티넬 ${ko} → ${en}(${id})`, matchSentinel(ko) === id && KO_SENTINEL_NAME[en] === ko, String(matchSentinel(ko)));
+}
+
+console.log("7e. 드론 패시브 한국어명 (툴팁 영상 + 유저 제공 · 23계열 전부)");
+check("한국어명 23계열(전부)", Object.keys(KO_PASSIVE_NAME).length === 23, String(Object.keys(KO_PASSIVE_NAME).length));
+check("패시브 23계열 모두 한국어명 존재", WF.passives.every((p) => Boolean(KO_PASSIVE_NAME[p.name])));
+check(
+  "패시브 한글명에 중복 없음",
+  new Set(Object.values(KO_PASSIVE_NAME)).size === 23,
+  Object.values(KO_PASSIVE_NAME).join(" "),
+);
+/** 인게임 툴팁에 적힌 이름 → wfdb.json 패시브 cat */
+const PASSIVE_KO: [string, number][] = [
+  ["스킬 데미지 향상", 1], ["반사 데미지 향상", 2], ["연소 데미지 향상", 3], ["쿨타임 감축", 4],
+  ["드론 데미지 향상", 5], ["드론에 받은 데미지 감소", 6], ["구사일생", 7], ["보스에게 데미지 증가", 8],
+  ["일반 공격 데미지 증가", 9], ["물리 피해 증가", 10], ["에너지 피해 증가", 11], ["정밀 타격", 12],
+  ["약점 정위", 13], ["광폭 타격", 14], ["폭발 장전", 15], ["탄환 증폭", 16],
+  ["탄도 개량", 17], ["탄환 증폭 실험형", 18], ["폭발 장전 실험형", 19], ["고폭 탄환", 20],
+  ["철갑탄", 21], ["추적탄", 22], ["방해 사격", 23],
+];
+for (const [ko, cat] of PASSIVE_KO) {
+  const en = WF.passives[cat - 1]?.name;
+  check(`패시브 ${ko} → ${en}(${cat})`, matchPassive(ko) === cat && KO_PASSIVE_NAME[en] === ko, String(matchPassive(ko)));
+}
+check("‘탄환 증폭’과 ‘탄환 증폭 실험형’ 구분", matchPassive("탄환 증폭") === 16 && matchPassive("탄환 증폭 실험형") === 18);
+check("‘폭발 장전’과 ‘폭발 장전 실험형’ 구분", matchPassive("폭발 장전") === 15 && matchPassive("폭발 장전 실험형") === 19);
+check("전체 커버리지 = 원본 개수 (기혼45·센티넬21·드론27·패시브23)", NAME_TOTALS.spirit === 45 && NAME_TOTALS.sentinel === 21 && NAME_TOTALS.drone === 27 && NAME_TOTALS.passive === 23);
 
 console.log("8. 이름 매칭 (스샷·영상 판독 → 데이터)");
 check("'성사' → Star Envoy", matchSpirit("성사") === 7, String(matchSpirit("성사")));

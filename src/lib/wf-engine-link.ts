@@ -27,6 +27,13 @@ import {
 } from "./wf-db";
 import type { PassiveGrade } from "./wf-db";
 import type { SentinelKey } from "./sim-engine";
+import { koOf } from "./wf-names";
+
+/** 패시브 계열 표시명 — 인게임 한국어명이 있으면 `한국어 (English)` */
+function passiveLabel(en: string): string {
+  const ko = koOf("passive", en);
+  return ko ? `${ko} (${en})` : en;
+}
 
 export interface SpiritPick {
   id: number;
@@ -224,7 +231,7 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
         rows.push({
           kind: "applied",
           label: `${displayName(d.name)} · 스킬 쿨 −${row.vals[0]}`,
-          official: `${fam.name} · ${p.grade} L${p.level}${row.interp ? " (보간)" : ""}`,
+          official: `${passiveLabel(fam.name)} · ${p.grade} L${p.level}${row.interp ? " (보간)" : ""}`,
           engine: "드론 쿨",
         });
       } else if (p.cat === 7) {
@@ -233,7 +240,7 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
         rows.push({
           kind: "applied",
           label: `${displayName(d.name)} · 사망 회피 ${row.vals[0]}`,
-          official: `${fam.name} · ${p.grade} L${p.level}${row.interp ? " (보간)" : ""} · 회복 ${row.vals[1]}`,
+          official: `${passiveLabel(fam.name)} · ${p.grade} L${p.level}${row.interp ? " (보간)" : ""} · 회복 ${row.vals[1]}`,
           engine: `구사일생 슬롯 ${i + 1}`,
         });
       }

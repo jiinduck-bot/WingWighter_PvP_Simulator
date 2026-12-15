@@ -175,6 +175,8 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 날개'→"storm",
 '천공의 기기'→"sky", '신속한 깃털'(회복 없이 딜·연소강화만 주는 공격형)도 "storm"으로 적으세요. 그 밖이거나 모르면 "other".
 ('천공의 기기'는 4초마다 피해를 주고 상대 치유를 50% 깎는 공격형 센티넬입니다. '기기'·'천공'만 보여도 "sky"입니다.)
+센티넬은 21종입니다. 이름을 적을 때는 **화면에 적힌 한글 그대로** 쓰세요(영문으로 바꾸지 마세요).
+앱이 21종 한글 이름으로 알아서 맞춥니다.
 
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
@@ -206,10 +208,21 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 사냥꾼=Hunter, 사절=Courier, 척후=Scout, 초병=Sentry, 수비수=Guard, 기사=Knight, 검투사=Gladiator,
 레인져=Ranger, 닌자=Ninja
 (드론 이름은 모두 '~자리'로 끝나는 별자리 이름이거나 '키클롭스·히드라' 같은 판타지 이름입니다. 2글자 이름도 있습니다.)
-드론 패시브: 반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
-구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리 피해 증가=Physical Boost, 에너지 피해 증가=Energy Boost,
-탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined, 폭발 장전 실험형=Experimental Quick Reload,
-고폭 탄환=Explosive Shell
+드론 패시브(23계열 전부): 스킬 데미지 향상=Skill Boost, 반사 데미지 향상=Reflect Boost, 연소 데미지 향상=Burning Boost,
+쿨타임 감축=Cooldown Cut, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
+구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 일반 공격 데미지 증가=Normal Attack Boost,
+물리 피해 증가=Physical Boost, 에너지 피해 증가=Energy Boost, 정밀 타격=Precision Strike,
+약점 정위=Spot Weakness, 광폭 타격=Raging Assault, 폭발 장전=Quick Reload, 탄환 증폭=Giant Bullet,
+탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined,
+폭발 장전 실험형=Experimental Quick Reload, 고폭 탄환=Explosive Shell, 철갑탄=Armor Piercer,
+추적탄=Tracking Bomb, 방해 사격=Jamming Shot
+(‘탄환 증폭’과 ‘탄환 증폭 실험형’, ‘폭발 장전’과 ‘폭발 장전 실험형’은 서로 다른 패시브입니다. ‘실험형’이 붙은 쪽이 실험형입니다.)
+센티넬(21종 전부): 갈퀴 발톱=Rendclaw, 기습=Onslaught, 헤비 갑옷=Ironhide, 신속한 깃털=Swiftplume,
+격노의 살육=Doomblast, 천공의 기기=Celestial Array, 분노의 화염=Rageflame, 반석=Bedrock,
+회전 칼날=Whirlblade, 흐르는 그림자=Glimshade, 아크 라이트=Arcglow, 드래곤 치아=Dragontooth,
+푸른 날개=Azurewing, 성스러운 방패=Aegis, 그림자 수호자=Shadeguard, 환상스타=Miragestar,
+가시=Thornspike, 야만의 갑=Savageplate, 섬광 타격=Flashstrike, 폭풍의 날개=Stormquill, 규격의 별=Gridstar
+(센티넬 ‘가시’와 기혼 ‘가시’는 글자가 같지만 다른 항목입니다 — 어느 화면에서 읽었는지로 구분하세요.)
 - 사전에 없는 이름도 **읽은 그대로** 적으세요(번역·추측 금지). 매칭은 앱이 합니다.
 - 기혼 상세 화면은 이름 옆 Lv.와 '스킬 XXX Lv.N' 이 함께 보입니다. 이름·레벨만 hidden.spirits 에 넣으세요.
 - 드론 상세 화면은 '액티브 스킬 (N급)' 의 N 이 액티브 레벨(1~8)입니다.

@@ -294,11 +294,73 @@ Fornax · Cyclops · Hydra · Harpy · Naga · Unicorn · Medusa · Lich · Cerb
 Courier · Scout · Sentry · Guard · Knight · Gladiator · Ranger · Ninja)
 
 영문과 인게임명이 다른 곳은 **만티코어=Scorpion lion** 한 곳뿐이고, 26번은 인게임 표기가 '레인져'입니다.
-드론 패시브 이름은 영상에서 확인된 것만 넣었습니다:
-반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
-구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리/에너지 피해 증가=Physical/Energy Boost,
-탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined,
-폭발 장전 실험형=Experimental Quick Reload, 고폭 탄환=Explosive Shell.
+
+### 센티넬 21종 · 드론 패시브 23계열 한국어 이름 — **둘 다 전부**
+
+센티넬 21종은 2026-12-15 유저가 올린 **조합 스크린샷 3장**(`1000018731`·`1000018729`·`1000018733`)의
+조합 카드에 적힌 이름 그대로 넣었습니다(21/21). 드론 패시브 23계열은 같은 날 **드론 패시브 영상**
+(`1000018728`)과 업그레이드 영상(`1000018703`)의 툴팁(`이름 Lv.n` + 효과 한 줄)을 `wfdb.json` 의 영문
+효과 문장과 대조해 채웠습니다(23/23). 추측 번역은 쓰지 않았습니다.
+
+| 패시브 (인게임) | 공식명 | cat |
+| --- | --- | --- |
+| 스킬 데미지 향상 | Skill Boost | 1 |
+| 반사 데미지 향상 | Reflect Boost | 2 |
+| 연소 데미지 향상 | Burning Boost | 3 |
+| 쿨타임 감축 | Cooldown Cut | 4 |
+| 드론 데미지 향상 | Drone Damage Boost | 5 |
+| 드론에 받은 데미지 감소 | Resistance Boost | 6 |
+| 구사일생 | Cheating Death | 7 |
+| 보스에게 데미지 증가 | Overload Strike | 8 |
+| 일반 공격 데미지 증가 | Normal Attack Boost | 9 |
+| 물리 피해 증가 | Physical Boost | 10 |
+| 에너지 피해 증가 | Energy Boost | 11 |
+| 정밀 타격 | Precision Strike | 12 |
+| 약점 정위 | Spot Weakness | 13 |
+| 광폭 타격 | Raging Assault | 14 |
+| 폭발 장전 | Quick Reload | 15 |
+| 탄환 증폭 | Giant Bullet | 16 |
+| 탄도 개량 | Trajectory Refined | 17 |
+| 탄환 증폭 실험형 | Experimental Trajectory Refined | 18 |
+| 폭발 장전 실험형 | Experimental Quick Reload | 19 |
+| 고폭 탄환 | Explosive Shell | 20 |
+| 철갑탄 | Armor Piercer | 21 |
+| 추적탄 | Tracking Bomb | 22 |
+| 방해 사격 | Jamming Shot | 23 |
+
+인게임 번역이 영문과 어긋나는 곳이 있습니다 — **Quick Reload=폭발 장전**, **Spot Weakness=약점 정위**,
+**Raging Assault=광폭 타격**, **Giant Bullet=탄환 증폭**(총알 크기). '실험형'이 붙은 둘은 별개 패시브이고
+이름도 '탄환 증폭 실험형'·'폭발 장전 실험형'으로 구분됩니다.
+
+| 센티넬 (인게임) | 공식명 | id |
+| --- | --- | --- |
+| 갈퀴 발톱 | Rendclaw | 1 |
+| 기습 | Onslaught | 2 |
+| 헤비 갑옷 | Ironhide | 3 |
+| 신속한 깃털 | Swiftplume | 4 |
+| 격노의 살육 | Doomblast | 5 |
+| 천공의 기기 | Celestial Array | 6 |
+| 분노의 화염 | Rageflame | 7 |
+| 반석 | Bedrock | 8 |
+| 회전 칼날 | Whirlblade | 9 |
+| 흐르는 그림자 | Glimshade | 10 |
+| 아크 라이트 | Arcglow | 11 |
+| 드래곤 치아 | Dragontooth | 12 |
+| 푸른 날개 | Azurewing | 13 |
+| 성스러운 방패 | Aegis | 14 |
+| 그림자 수호자 | Shadeguard | 15 |
+| 환상스타 | Miragestar | 16 |
+| 가시 | Thornspike | 17 |
+| 야만의 갑 | Savageplate | 18 |
+| 섬광 타격 | Flashstrike | 19 |
+| 폭풍의 날개 | Stormquill | 20 |
+| 규격의 별 | Gridstar | 21 |
+
+(센티넬 '가시'와 기혼 '가시'는 글자가 같지만 다른 항목입니다 — 사전도 종류별로 따로 둡니다.)
+
+이 두 표는 `npm run verify:wfdb` 가 21/21 · 23/23 으로 검사합니다 — 각 한글 이름이 정확히 그 id / cat 으로
+되돌아오는지, 한글 이름끼리 중복되지 않는지, '탄환 증폭'과 '탄환 증폭 실험형'(16 vs 18), '폭발 장전'과
+'폭발 장전 실험형'(15 vs 19)이 섮이지 않는지를 봅니다.
 
 ### 데이터 다시 받기
 
