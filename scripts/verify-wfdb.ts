@@ -31,7 +31,7 @@ import {
   type DronePick,
 } from "../src/lib/wf-engine-link";
 import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "../src/lib/wf-match";
-import { KO_SPIRIT_NAME } from "../src/lib/wf-names";
+import { KO_DRONE_NAME, KO_SPIRIT_NAME } from "../src/lib/wf-names";
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -197,6 +197,30 @@ check("청난 → 39", matchSpirit("청난") === 39);
 check("푸딩 → 41", matchSpirit("푸딩") === 41);
 check("불덩이 → 44", matchSpirit("불덩이") === 44);
 check("기혼 45종 모두 한국어명 존재", WF.spirits.every((x) => Boolean(KO_SPIRIT_NAME[x.name])));
+
+console.log("7c. 드론 한국어명 (도감 스크린샷 27종 전부 · 도감 순서 = id 순서)");
+check("한국어명 27종(전부)", Object.keys(KO_DRONE_NAME).length === 27, String(Object.keys(KO_DRONE_NAME).length));
+check("드론 27종 모두 한국어명 존재", WF.drones.every((x) => Boolean(KO_DRONE_NAME[x.name])));
+/** 도감에 보이는 순서 그대로 — 이 배열의 n번째가 드론 id n 이어야 한다 */
+const DOKAM_ORDER = [
+  "용자리", "오리온자리", "독수리자리", "공작자리", "극락조자리", "두루미자리", "궁수자리", "거문고자리",
+  "화로자리", "키클롭스", "히드라", "하피", "나가", "유니콘", "메두사", "리치", "지옥견", "만티코어",
+  "사냥꾼", "사절", "척후", "초병", "수비수", "기사", "검투사", "레인져", "닌자",
+];
+check(
+  "도감 1~27번 = 드론 id 1~27 (이름 순서 일치)",
+  WF.drones.length === 27 && WF.drones.every((d, i) => KO_DRONE_NAME[d.name] === DOKAM_ORDER[i]),
+  WF.drones.map((d, i) => `${i + 1}:${d.name}=${KO_DRONE_NAME[d.name] ?? "?"}`).join(" "),
+);
+check("용자리 → Draco(1)", matchDrone("용자리") === 1, String(matchDrone("용자리")));
+check("지옥견 → Cerberus(17)", matchDrone("지옥견") === 17, String(matchDrone("지옥견")));
+check("만티코어 → Scorpion lion(18)", matchDrone("만티코어") === 18, String(matchDrone("만티코어")));
+check("사냥꾼 → Hunter(19)", matchDrone("사냥꾼") === 19, String(matchDrone("사냥꾼")));
+check("사절 → Courier(20)", matchDrone("사절") === 20, String(matchDrone("사절")));
+check("척후 → Scout(21)", matchDrone("척후") === 21, String(matchDrone("척후")));
+check("수비수 → Guard(23)", matchDrone("수비수") === 23, String(matchDrone("수비수")));
+check("레인져 → Ranger(26)", matchDrone("레인져") === 26, String(matchDrone("레인져")));
+check("닌자 → Ninja(27)", matchDrone("닌자") === 27, String(matchDrone("닌자")));
 
 console.log("8. 이름 매칭 (스샷·영상 판독 → 데이터)");
 check("'성사' → Star Envoy", matchSpirit("성사") === 7, String(matchSpirit("성사")));

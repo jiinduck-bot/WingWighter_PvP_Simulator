@@ -284,7 +284,17 @@ UR 금색 / SSR 보라 / SR 파랑 / R 초록 · 스킬명 · 스킬 수치를 `
 
 (위 표의 나머지 30종은 영상 대조 확인분입니다.)
 
-드론 이름·패시브 이름도 영상에서 확인된 것만 넣었습니다: 궁수자리=Sagittarius,
+드론 이름은 유저가 올린 **도감 스크린샷 2장(2026-12-15)** 으로 27종 전부 확인했습니다. 도감 1~27번 순서가
+`wfdb.json` 드론 id 1~27 과 그대로 맞습니다.
+
+용자리 · 오리온자리 · 독수리자리 · 공작자리 · 극락조자리 · 두루미자리 · 궁수자리 · 거문고자리 · 화로자리 ·
+키클롭스 · 히드라 · 하피 · 나가 · 유니콘 · 메두사 · 리치 · 지옥견 · 만티코어 · 사냥꾼 · 사절 · 척후 · 초병 ·
+수비수 · 기사 · 검투사 · 레인져 · 닌자 (= Draco · Orion · Aquila · Pavo · Apus · Grus · Sagittarius · Lyra ·
+Fornax · Cyclops · Hydra · Harpy · Naga · Unicorn · Medusa · Lich · Cerberus · Scorpion lion · Hunter ·
+Courier · Scout · Sentry · Guard · Knight · Gladiator · Ranger · Ninja)
+
+영문과 인게임명이 다른 곳은 **만티코어=Scorpion lion** 한 곳뿐이고, 26번은 인게임 표기가 '레인져'입니다.
+드론 패시브 이름은 영상에서 확인된 것만 넣었습니다:
 반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
 구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리/에너지 피해 증가=Physical/Energy Boost,
 탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined,

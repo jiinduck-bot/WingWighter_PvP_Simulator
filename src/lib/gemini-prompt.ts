@@ -200,7 +200,12 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 문어=Octopus, 강철 발톱=Steel Claw, 광룡=Berserk Dragon, 포효=Howler, 칼날 날개=Blade Wing, 치타=Cheetah,
 돌고래=Dolphin, 광랑=Savage Wolf, 매머드=Mammoth, 거신병=God Warrior, 초롱=Lantern, 화석=Salamander,
 독갈=Venom Scorpion, 무당벌레=Ladybug, 전응=War Eagle, 혹요석=Obsidian, 생동=Stargazer, 단자=Dango, 그루=Guru
-드론: 궁수자리=Sagittarius
+드론(27종 전부): 용자리=Draco, 오리온자리=Orion, 독수리자리=Aquila, 공작자리=Pavo, 극락조자리=Apus,
+두루미자리=Grus, 궁수자리=Sagittarius, 거문고자리=Lyra, 화로자리=Fornax, 키클롭스=Cyclops, 히드라=Hydra,
+하피=Harpy, 나가=Naga, 유니콘=Unicorn, 메두사=Medusa, 리치=Lich, 지옥견=Cerberus, 만티코어=Scorpion lion,
+사냥꾼=Hunter, 사절=Courier, 척후=Scout, 초병=Sentry, 수비수=Guard, 기사=Knight, 검투사=Gladiator,
+레인져=Ranger, 닌자=Ninja
+(드론 이름은 모두 '~자리'로 끝나는 별자리 이름이거나 '키클롭스·히드라' 같은 판타지 이름입니다. 2글자 이름도 있습니다.)
 드론 패시브: 반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
 구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리 피해 증가=Physical Boost, 에너지 피해 증가=Energy Boost,
 탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined, 폭발 장전 실험형=Experimental Quick Reload,
