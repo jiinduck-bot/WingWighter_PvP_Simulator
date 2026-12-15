@@ -1,7 +1,7 @@
 "use client";
 
 import type { Draft } from "@/lib/draft";
-import { engineKeyOfSentinel, officialSentinelRows, sentinelSkillLevel } from "@/lib/wf-engine-link";
+import { engineKeyOfSentinel, officialDronePatch, officialSentinelRows, sentinelSkillLevel } from "@/lib/wf-engine-link";
 import { SENTINEL_BY_ID, WF, displayName, round2 } from "@/lib/wf-db";
 import { CD_QUICKS, SENTINEL_OPTIONS } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
@@ -148,7 +148,9 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
 /** 구사일생 — 드론 픽이 Cheating Death 를 주면 그 값이 우선한다 */
 function CdBand({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void }) {
   const fromDrones = (draft.dronePicks ?? []).some((p) => p.passives.some((x) => x.cat === 7));
-  const slots = draft.cdSlots;
+  /* 드론 픽이 구사일생을 주면 그 계산값이 실제 엔진 입력이므로 화면도 그 값을 보여 준다 */
+  const derived = officialDronePatch(draft.dronePicks ?? []).patch.cdSlots;
+  const slots = fromDrones && derived ? derived : draft.cdSlots;
   const prob = cdProb(slots);
 
   const setSlot = (i: number, value: number) => {
@@ -164,8 +166,8 @@ function CdBand({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void 
       </div>
       {fromDrones ? (
         <div className="alert good">
-          드론 픽의 <b>Cheating Death</b> 패시브에서 계산했습니다 — {slots.map((v) => `${v}%`).join(" / ")}. 값을 바꾸려면
-          드론 탭에서 패시브를 수정하세요.
+          드론 픽의 <b>Cheating Death</b> 패시브에서 계산했습니다 — {slots.map((v) => `${v}%`).join(" / ")} (실효{" "}
+          {round2(prob * 100)}%). 값을 바꾸려면 드론 탭에서 패시브를 수정하세요.
         </div>
       ) : (
         <>
