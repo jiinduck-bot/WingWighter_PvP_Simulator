@@ -2,27 +2,32 @@
  * 비교 동영상(.mp4/.mov/.webm)을 서버 업로드 없이 브라우저 안에서 프레임으로 쪼갠다.
  *
  * - <video> + <canvas>만 사용 (외부 라이브러리·ffmpeg 없음)
- * - 영상 길이에 맞춰 0.4~0.8초 간격, 최대 24프레임을 훑는다.
- * - 직전 선택 프레임과 16×24 그레이스케일 MAD가 임계값 이상인 "다른 화면"만 최대 10장 고른다.
- * - 고른 프레임은 폭 640px 이하 JPEG로 인코딩하고, 합계가 Vercel 요청 본문 한도 아래가 되도록
- *   품질(0.78 → 0.65 → …)과 장수(10 → 8 → …)를 자동으로 낮춘다.
+ * - 영상 길이에 맞춰 0.4~0.8초 간격, 최대 36프레임을 훑는다.
+ * - 16×24 그레이스케일 서명으로 "같은 화면"을 걸러내되, 스크롤처럼 화면이 조금씩만 바뀌는
+ *   영상도 놓치지 않도록 **시간 구간을 균등하게 나눠 구간마다 가장 정지된(움직임이 적은) 순간**을
+ *   한 장씩 고른다. (v5.2: 장면 임계값만 쓰면 완만한 스크롤이 1장으로 뭉개져 하단 항목이 통째로
+ *   누락되던 문제 수정)
+ * - 고른 프레임은 폭 800px 이하 JPEG로 인코딩하고, 합계가 Vercel 요청 본문 한도 아래가 되도록
+ *   품질(0.78 → 0.65 → …)과 장수(12 → 8 → …)를 자동으로 낮춘다.
  */
 
-/** 스캔 상한 프레임 수 */
-export const SCAN_LIMIT = 24;
-/** 기본 선택 프레임 수 */
-export const DEFAULT_MAX_FRAMES = 10;
+/** 스캔 상한 프레임 수 (0.4초 하한 안에서 16초까지 0.4초 간격 유지) */
+export const SCAN_LIMIT = 36;
+/** 기본 선택 프레임 수 (서버 MAX_PARSE_IMAGES=12 와 동일) */
+export const DEFAULT_MAX_FRAMES = 12;
 /** 프레임 base64 문자 합계 기본 상한 (Vercel 4.5MB 본문 안전치) */
 export const DEFAULT_TOTAL_CHARS = 4_100_000;
 /** 디코드된 바이트 합계 기본 상한 3.5MB */
 export const DEFAULT_TOTAL_BYTES = 3_500_000;
-/** JPEG 가로 최대 px */
-export const MAX_FRAME_WIDTH = 640;
+/** JPEG 가로 최대 px — 640에서는 하단 작은 글씨가 뭉개져 800으로 올렸다 */
+export const MAX_FRAME_WIDTH = 800;
 /** 장면 변화 판정용 축소 크기 */
 const MAD_W = 16;
 const MAD_H = 24;
-/** 0~255 그레이스케일 평균 절대차 임계값 (UI 애니메이션은 걸러내고 스크롤 전환은 잡는 선) */
-const CHANGE_THRESHOLD = 10;
+/** 같은 화면으로 볼 MAD 상한 (압축 노이즈는 1 미만) */
+const IDENTICAL_MAD = 1.2;
+/** 두 프레임을 같은 순간으로 볼 최소 간격(초) */
+const MIN_GAP_S = 0.15;
 
 export interface VideoProgress {
   phase: "scan" | "fit";
@@ -93,6 +98,71 @@ export function evenlyPick<T>(items: T[], k: number): T[] {
 /** data URL의 base64 문자 수로 디코드 바이트 수를 어림한다. */
 export function estimateBytes(chars: number): number {
   return Math.floor((chars * 3) / 4);
+}
+
+export function meanAbsDiff(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  if (!a.length || !b.length || a.length !== b.length) return Number.POSITIVE_INFINITY;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+export interface ScanSample {
+  /** 영상 속 시각(초) */
+  at: number;
+  /** 16×24 그레이스케일 서명 (읽지 못했으면 null) */
+  sig: Uint8ClampedArray | null;
+}
+
+/**
+ * 훑은 샘플에서 실제로 그릴 시각을 고른다.
+ *
+ * 1) 앞뒤 샘플과의 MAD 중 큰 값을 "움직임"으로 두고, 시간을 maxFrames 구간으로 나눠
+ *    구간마다 움직임이 가장 적은(= 가장 또렷한) 샘플을 한 장씩 뽑는다.
+ *    → 완만한 스크롤도 영상 전체가 고르게 덮인다.
+ * 2) 앞서 고른 장과 사실상 같은 화면(정지 화면·같은 스크롤 위치)이면 버린다.
+ *    → 같은 화면이 반복되는 영상은 1~2장으로 줄어 용량을 아낀다.
+ */
+export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): number[] {
+  if (!samples.length || maxFrames <= 0) return [];
+  const n = samples.length;
+  const k = Math.min(maxFrames, n);
+
+  const motion = samples.map((s, i) => {
+    const prev = i > 0 ? meanAbsDiff(samples[i - 1].sig ?? new Uint8ClampedArray(0), s.sig ?? new Uint8ClampedArray(0)) : 0;
+    const next =
+      i + 1 < n ? meanAbsDiff(samples[i + 1].sig ?? new Uint8ClampedArray(0), s.sig ?? new Uint8ClampedArray(0)) : 0;
+    if (i === 0) return Number.isFinite(next) ? next : 0;
+    if (i === n - 1) return Number.isFinite(prev) ? prev : 0;
+    const a = Number.isFinite(prev) ? prev : 0;
+    const b = Number.isFinite(next) ? next : 0;
+    return Math.max(a, b);
+  });
+
+  const pickedIdx: number[] = [];
+  for (let b = 0; b < k; b++) {
+    const lo = Math.floor((b * n) / k);
+    const hi = Math.max(lo + 1, Math.floor(((b + 1) * n) / k));
+    let best = lo;
+    for (let i = lo + 1; i < hi && i < n; i++) {
+      if (motion[i] < motion[best]) best = i;
+    }
+    pickedIdx.push(best);
+  }
+
+  // 같은 시각·같은 화면은 한 장으로
+  const out: ScanSample[] = [];
+  for (const i of pickedIdx) {
+    const s = samples[i];
+    const last = out[out.length - 1];
+    if (last) {
+      if (s.at - last.at < MIN_GAP_S) continue;
+      if (last.sig && s.sig && meanAbsDiff(last.sig, s.sig) < IDENTICAL_MAD) continue;
+    }
+    out.push(s);
+  }
+  if (!out.length) out.push(samples[0]);
+  return out.map((s) => s.at);
 }
 
 /* ────────────────────────── 브라우저 DOM 처리 ────────────────────────── */
@@ -194,7 +264,8 @@ async function openVideo(file: File): Promise<OpenedVideo> {
     );
   }
 
-  let duration = isFiniteNumber(video.duration) ? video.duration : 0;  if (!duration) {
+  let duration = isFiniteNumber(video.duration) ? video.duration : 0;
+  if (!duration) {
     // 일부 WebM은 duration이 Infinity로 온다 → 끝으로 점프해 길이를 강제로 읽는다.
     try {
       const changed = waitEvent(video, "durationchange", 2500);
@@ -253,15 +324,15 @@ function drawFrame(video: HTMLVideoElement, maxWidth: number): HTMLCanvasElement
   return canvas;
 }
 
-/** 16×24 그레이스케일 서명 — 장면이 바뀌었는지 MAD로 비교한다. */
-function graySignature(canvas: HTMLCanvasElement): Uint8ClampedArray | null {
+/** 16×24 그레이스케일 서명 — 장면이 바뀌었는지 MAD로 비교한다. (영상에서 바로 축소해 그린다) */
+function graySignature(video: HTMLVideoElement): Uint8ClampedArray | null {
   try {
     const small = document.createElement("canvas");
     small.width = MAD_W;
     small.height = MAD_H;
     const ctx = small.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(canvas, 0, 0, MAD_W, MAD_H);
+    ctx.drawImage(video, 0, 0, MAD_W, MAD_H);
     const { data } = ctx.getImageData(0, 0, MAD_W, MAD_H);
     const out = new Uint8ClampedArray(MAD_W * MAD_H);
     for (let i = 0, p = 0; i < out.length; i++, p += 4) {
@@ -271,19 +342,6 @@ function graySignature(canvas: HTMLCanvasElement): Uint8ClampedArray | null {
   } catch {
     return null;
   }
-}
-
-function meanAbsDiff(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
-  if (!a.length || !b.length || a.length !== b.length) return Number.POSITIVE_INFINITY;
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
-  return sum / a.length;
-}
-
-interface PickedFrame {
-  canvas: HTMLCanvasElement;
-  sig: Uint8ClampedArray | null;
-  at: number;
 }
 
 function totalChars(frames: string[]): number {
@@ -311,44 +369,44 @@ export async function extractVideoFrames(file: File, opts: VideoFrameOptions = {
   const { video, duration, cleanup } = opened;
 
   try {
+    /* 1차: 전 구간을 훑어 16×24 서명만 모은다 (큰 캔버스는 만들지 않는다) */
     const times = sampleTimes(duration, SCAN_LIMIT);
     if (!times.length) throw new Error("동영상에서 훑을 지점을 찾지 못했어요.");
 
-    const picked: PickedFrame[] = [];
-    let scanned = 0;
-    let fallback: PickedFrame | null = null;
-
+    const samples: ScanSample[] = [];
     for (let i = 0; i < times.length; i++) {
-      if (picked.length >= maxFrames) break;
       try {
         await seekTo(video, times[i]);
-        const canvas = drawFrame(video, maxWidth);
-        const sig = graySignature(canvas);
-        const frame: PickedFrame = { canvas, sig, at: times[i] };
-        scanned++;
-        if (!fallback) fallback = frame;
-
-        const last = picked[picked.length - 1];
-        const diff = !last ? Number.POSITIVE_INFINITY : meanAbsDiff(last.sig ?? new Uint8ClampedArray(0), frame.sig ?? new Uint8ClampedArray(0));
-        if (!last || diff >= CHANGE_THRESHOLD) picked.push(frame);
+        samples.push({ at: times[i], sig: graySignature(video) });
       } catch {
         /* 이 지점은 건너뛰고 계속 훑는다 */
       }
-      emit({ phase: "scan", scanned: i + 1, total: times.length, picked: picked.length });
+      emit({ phase: "scan", scanned: i + 1, total: times.length, picked: samples.length });
       // UI가 진행 문구를 그릴 틈을 준다 (동기 루프가 화면을 잡지 않도록)
       await new Promise((r) => setTimeout(r, 0));
     }
+    if (!samples.length) throw new Error("영상에서 화면을 한 장도 읽지 못했어요. 스크린샷으로 올려 주세요.");
 
-    if (!picked.length) {
-      if (fallback) picked.push(fallback);
-      else throw new Error("영상에서 화면을 한 장도 읽지 못했어요. 스크린샷으로 올려 주세요.");
+    /* 2차: 고른 시각만 다시 그려 JPEG 로 인코딩 */
+    const pickedTimes = resolveFrameTimes(samples, maxFrames);
+    const picked: HTMLCanvasElement[] = [];
+    for (let i = 0; i < pickedTimes.length; i++) {
+      try {
+        await seekTo(video, pickedTimes[i]);
+        picked.push(drawFrame(video, maxWidth));
+      } catch {
+        /* 이 지점만 건너뛴다 */
+      }
+      emit({ phase: "fit", scanned: samples.length, total: times.length, picked: picked.length });
+      await new Promise((r) => setTimeout(r, 0));
     }
+    if (!picked.length) throw new Error("영상에서 화면을 한 장도 읽지 못했어요. 스크린샷으로 올려 주세요.");
 
     let quality = 0.78;
     let selected = picked;
-    let frames = selected.map((f) => f.canvas.toDataURL("image/jpeg", quality));
-    let truncated = selected.length < picked.length;
-    emit({ phase: "fit", scanned, total: times.length, picked: frames.length });
+    let frames = selected.map((canvas) => canvas.toDataURL("image/jpeg", quality));
+    let truncated = false;
+    emit({ phase: "fit", scanned: samples.length, total: times.length, picked: frames.length });
 
     // Vercel 4.5MB 본문 한도 안으로: 품질 → 장수 순서로 낮춘다.
     for (let guard = 0; guard < 8; guard++) {
@@ -371,17 +429,17 @@ export async function extractVideoFrames(file: File, opts: VideoFrameOptions = {
       } else {
         break;
       }
-      frames = selected.map((f) => f.canvas.toDataURL("image/jpeg", quality));
+      frames = selected.map((canvas) => canvas.toDataURL("image/jpeg", quality));
       truncated = true;
-      emit({ phase: "fit", scanned, total: times.length, picked: frames.length });
+      emit({ phase: "fit", scanned: samples.length, total: times.length, picked: frames.length });
     }
 
-    // 캔버스 메모리 해제 (모바일에서 10장 × 640px도 부담)
-    for (const f of picked) {
-      f.canvas.width = 0;
-      f.canvas.height = 0;
+    // 캔버스 메모리 해제 (모바일에서 12장 × 800px도 부담)
+    for (const canvas of picked) {
+      canvas.width = 0;
+      canvas.height = 0;
     }
-    return { frames, duration, scanned, picked: frames.length, quality, truncated };
+    return { frames, duration, scanned: samples.length, picked: frames.length, quality, truncated };
   } finally {
     cleanup();
   }

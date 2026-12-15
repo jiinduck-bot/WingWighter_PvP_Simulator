@@ -13,6 +13,7 @@ import {
   SCAN_LIMIT,
   evenlyPick,
   estimateBytes,
+  resolveFrameTimes,
   sampleTimes,
   scanInterval,
 } from "../src/lib/video-frames";
@@ -31,13 +32,13 @@ function spacing(times: number[]): number[] {
   return times.slice(1).map((t, i) => Math.round((t - times[i]) * 1000) / 1000);
 }
 
-console.log("\n[1] 샘플 간격은 0.4~0.8초 (24장 상한에 걸리는 긴 영상은 전체 구간 균등 배치)");
+console.log("\n[1] 샘플 간격은 0.4~0.8초 (스캔 상한에 걸리는 긴 영상은 전체 구간 균등 배치)");
 for (const duration of [1, 2, 3, 5, 8, 10, 15, 19, 20, 30, 60, 180]) {
   const times = sampleTimes(duration);
   const gaps = spacing(times);
   const min = Math.min(...gaps);
   const max = Math.max(...gaps);
-  // 19.2초를 넘으면 24장으로 0.8초 간격을 지킬 수 없다 → 끝까지 고르게 훑는 쪽을 택한다.
+  // 15초를 넘으면 36장으로 0.8초 간격을 지킬 수 없다 → 끝까지 고르게 훑는 쪽을 택한다.
   const spread = times.length === SCAN_LIMIT && times[times.length - 1] >= duration * 0.9;
   check(
     `${duration}초 영상 → ${times.length}장, 간격 ${min}~${max}초`,
@@ -46,10 +47,10 @@ for (const duration of [1, 2, 3, 5, 8, 10, 15, 19, 20, 30, 60, 180]) {
   );
 }
 
-console.log("\n[2] 긴 영상은 24장 상한 안에서 전체 구간을 훑는다");
+console.log("\n[2] 긴 영상은 스캔 상한 안에서 전체 구간을 훑는다");
 {
   const times = sampleTimes(60);
-  check("60초 → 24장", times.length === 24);
+  check(`60초 → ${times.length}장 (상한 ${SCAN_LIMIT})`, times.length === SCAN_LIMIT);
   check("첫 샘플이 앞쪽", times[0] < 5, String(times[0]));
   check("끝 샘플이 뒤쪽", times[times.length - 1] > 55, String(times[times.length - 1]));
 }
@@ -89,6 +90,41 @@ console.log("\n[5] 예산: 3.5MB 바이트 · 4.1M 문자 안이면 Vercel 4.5MB
     `${DEFAULT_TOTAL_CHARS + 64 * 1024}`,
   );
   check("간격 계산은 비정상 입력에서도 0.6초", scanInterval(0) === 0.6 && scanInterval(-5) === 0.6);
+}
+
+console.log("\n[6] 프레임 선택: 완만한 스크롤도 영상 전체를 고르게 덮는다");
+{
+  const n = 30;
+  const marks = (step: number) => {
+    const s = new Uint8ClampedArray(16 * 24);
+    s.fill(Math.round(step) % 256);
+    return s;
+  };
+  // 0.4초마다 조금씩(3)만 바뀌는 스크롤 → 장면 임계값(10)으로는 하나도 안 걸리던 케이스
+  const drifting = Array.from({ length: n }, (_, i) => ({ at: 0.2 + i * 0.4, sig: marks(i * 3) }));
+  const picked = resolveFrameTimes(drifting, 12);
+  check(`완만한 스크롤 → ${picked.length}장`, picked.length === 12 && picked.length <= 12, String(picked.length));
+  check("첫 장이 앞 20% 안", picked[0] <= 0.2 + n * 0.4 * 0.2, String(picked[0]));
+  check("마지막 장이 뒤 20% 안", picked[picked.length - 1] >= 0.2 + n * 0.4 * 0.8, String(picked[picked.length - 1]));
+  check("시각 순서 유지", picked.every((t, i) => i === 0 || t > picked[i - 1]));
+  check("간격이 고르다(최대/최소 < 2.5)", (() => {
+    const gaps = picked.slice(1).map((t, i) => t - picked[i]);
+    return Math.max(...gaps) / Math.min(...gaps) < 2.5;
+  })());
+
+  // 정지 화면만 있는 영상은 1장으로 줄어든다(용량 절약)
+  const still = Array.from({ length: n }, (_, i) => ({ at: 0.2 + i * 0.4, sig: marks(40) }));
+  const stillPicked = resolveFrameTimes(still, 12);
+  check(`정지 화면 → ${stillPicked.length}장`, stillPicked.length === 1, String(stillPicked.length));
+
+  // 장면이 몇 번만 바뀌면 바뀐 장면 수만큼
+  const cuts = Array.from({ length: n }, (_, i) => ({ at: 0.2 + i * 0.4, sig: marks(Math.floor(i / 8) * 60) }));
+  const cutPicked = resolveFrameTimes(cuts, 12);
+  check(`장면 4개 → ${cutPicked.length}장`, cutPicked.length >= 3 && cutPicked.length <= 4, String(cutPicked.length));
+
+  check("maxFrames=1 이면 1장", resolveFrameTimes(drifting, 1).length === 1);
+  check("샘플 0개면 0장", resolveFrameTimes([], 12).length === 0);
+  check("샘플보다 큰 maxFrames 는 샘플 수만큼", resolveFrameTimes(drifting.slice(0, 3), 12).length <= 3);
 }
 
 console.log(failed === 0 ? "\n동영상 프레임 계산 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);

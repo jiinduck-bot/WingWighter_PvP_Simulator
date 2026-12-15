@@ -89,7 +89,7 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
           break;
         }
 
-        const perVideo = videos.length === 1 ? Math.min(10, remaining) : Math.min(6, remaining);
+        const perVideo = videos.length === 1 ? Math.min(MAX_PARSE_IMAGES, remaining) : Math.min(6, remaining);
         try {
           const res = await extractVideoFrames(f, {
             maxFrames: perVideo,
@@ -158,7 +158,7 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
       const extra = videoFrames > 0 ? ` · 영상에서 ${videoFrames}장 추출` : "";
       setNote({
         tone: videoError && videoFrames === 0 ? "warn" : "good",
-        text: `${success.images}장에서 16개 중 ${read}개를 읽었어요${extra} · 신뢰도 ${conf}${
+        text: `${success.images}장에서 ${SHEET_KEYS.length}개 중 ${read}개를 읽었어요${extra} · 신뢰도 ${conf}${
           success.meta.notes ? ` · ${success.meta.notes}` : ""
         }${videoError ? ` · ${videoError}` : ""}`,
       });
