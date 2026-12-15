@@ -3,6 +3,7 @@
 import type { Draft } from "@/lib/draft";
 import { engineKeyOfSentinel, officialDronePatch, officialSentinelRows, sentinelSkillLevel } from "@/lib/wf-engine-link";
 import { SENTINEL_BY_ID, WF, displayName, round2 } from "@/lib/wf-db";
+import { KO_ATTR_LABEL } from "@/lib/wf-names";
 import { CD_QUICKS, SENTINEL_OPTIONS } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
 import { DataTable, PvpBadge } from "./DataTable";
@@ -120,7 +121,11 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
             <div className="attrrow">
               {Object.entries(focus.buff.effective).map(([k, v]) => (
                 <span key={k} className="mini">
-                  {k} +{round2(v * 100)}%{focus.buff?.maxStack ? ` ×${focus.buff.maxStack}` : ""}
+                  {KO_ATTR_LABEL[k] ?? k} +{round2(v * 100)}%
+                  {focus.buff?.maxStack && focus.buff.maxStack > 1 ? ` ×${focus.buff.maxStack}` : ""}
+                  {focus.buff?.uptime !== null && focus.buff?.uptime !== undefined && focus.buff.uptime < 1
+                    ? " (업타임 평균)"
+                    : ""}
                 </span>
               ))}
               {focus.buff.duration !== null && <span className="mini">지속 {focus.buff.duration}s</span>}
