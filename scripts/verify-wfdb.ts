@@ -164,7 +164,7 @@ check("스킬 게이트 Lv.1/20/40/60/80", [1, 20, 40, 60, 80].map(sentinelSkill
 check("Arcglow 스킬5 = 회복 600%", SENTINEL_BY_ID.get(11)!.dam[4] === 6, String(SENTINEL_BY_ID.get(11)!.dam[4]));
 check("Celestial Array 스킬5 = 피해 2330%", SENTINEL_BY_ID.get(6)!.dam[4] === 23.3);
 
-console.log("7b. 기혼 한국어명 (유저 영상에서 확인된 30종)");
+console.log("7b. 기혼 한국어명 (영상 30종 + 유저 제공 15종 = 45종 전부)");
 check("환령견 → Phantom Dog", matchSpirit("환령견") === 1, String(matchSpirit("환령견")));
 check("용제 → 2", matchSpirit("용제") === 2);
 check("전희 → 3", matchSpirit("전희") === 3);
@@ -180,7 +180,23 @@ check("혹요석 → 40", matchSpirit("혹요석") === 40);
 check("궁수자리 → Sagittarius(7)", matchDrone("궁수자리") === 7, String(matchDrone("궁수자리")));
 check("구사일생 → Cheating Death(7)", matchPassive("구사일생") === 7, String(matchPassive("구사일생")));
 check("고폭 탄환 → Explosive Shell(20)", matchPassive("고폭 탄환") === 20);
-check("한국어명 30종", Object.keys(KO_SPIRIT_NAME).length === 30, String(Object.keys(KO_SPIRIT_NAME).length));
+check("한국어명 45종(전부)", Object.keys(KO_SPIRIT_NAME).length === 45, String(Object.keys(KO_SPIRIT_NAME).length));
+check("불꽃 송곳 → Flame Stinger(5)", matchSpirit("불꽃 송곳") === 5, String(matchSpirit("불꽃 송곳")));
+check("금익 → 10", matchSpirit("금익") === 10);
+check("폭룡 → 12", matchSpirit("폭룡") === 12);
+check("마안 → 15", matchSpirit("마안") === 15);
+check("피 박쥐 → 17", matchSpirit("피 박쥐") === 17);
+check("암아 → 21", matchSpirit("암아") === 21);
+check("암학 → 23", matchSpirit("암학") === 23);
+check("잠자리 → 25", matchSpirit("잠자리") === 25);
+check("코뿔소 → 28", matchSpirit("코뿔소") === 28);
+check("영양 → 30", matchSpirit("영양") === 30);
+check("가시 → 32", matchSpirit("가시") === 32);
+check("적영 → 34", matchSpirit("적영") === 34);
+check("청난 → 39", matchSpirit("청난") === 39);
+check("푸딩 → 41", matchSpirit("푸딩") === 41);
+check("불덩이 → 44", matchSpirit("불덩이") === 44);
+check("기혼 45종 모두 한국어명 존재", WF.spirits.every((x) => Boolean(KO_SPIRIT_NAME[x.name])));
 
 console.log("8. 이름 매칭 (스샷·영상 판독 → 데이터)");
 check("'성사' → Star Envoy", matchSpirit("성사") === 7, String(matchSpirit("성사")));

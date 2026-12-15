@@ -9,14 +9,29 @@
  *     소수점까지 일치하는지로 검증했고, 맞지 않으면 넣지 않았다.
  *  3) 같은 영상에서 읽은 드론 이름(공수자리)과 드론 패시브 이름.
  *
- * 영상에 없던 15종(Flame Stinger·Golden Wing·Tyrant·Evil Eye·Blood Bat·Dark Crow·Shadow Crane·
- * Dragonfly·Rhino·Antelope·Spike·Crimson Shadow·Azure Phoenix·Pudding·Fireball)은
- * 확인된 이름이 없으므로 영문명 그대로 표시한다. 추측 번역은 넣지 않는다.
+ *  4) 2026-12-15 유저가 직접 알려 준 나머지 15종 이름(불꽃 송곳·금익·폭룡·마안·피 박쥐·암아·암학·
+ *     잠자리·코뿔소·영양·가시·적영·청난·푸딩·불덩이) — 이로써 기혼 45종이 전부 한국어로 매핑된다.
+ * 확인되지 않은 이름은 영문명 그대로 표시하고 추측 번역은 넣지 않는다.
  */
 
 /** 기혼 45종 중 확인된 한국어명 */
 export const KO_SPIRIT_NAME: Record<string, string> = {
   "Phantom Dog": "환령견", // 영상 Lv.9 · 탄도 연산 Lv.2 · 3.6%
+  "Flame Stinger": "불꽃 송곳", // 유저 제공(2026-12-15)
+  "Golden Wing": "금익", // 유저 제공
+  Tyrant: "폭룡", // 유저 제공
+  "Evil Eye": "마안", // 유저 제공
+  "Blood Bat": "피 박쥐", // 유저 제공
+  "Dark Crow": "암아", // 유저 제공
+  "Shadow Crane": "암학", // 유저 제공
+  Dragonfly: "잠자리", // 유저 제공
+  Rhino: "코뿔소", // 유저 제공
+  Antelope: "영양", // 유저 제공
+  Spike: "가시", // 유저 제공
+  "Crimson Shadow": "적영", // 유저 제공
+  "Azure Phoenix": "청난", // 유저 제공
+  Pudding: "푸딩", // 유저 제공
+  Fireball: "불덩이", // 유저 제공
   "Dragon Emperor": "용제", // 영상 Lv.8 · 포화 사격 Lv.2 · 60%/16.5%
   "Battle Diva": "전희", // 영상 Lv.7 · 방어 강화 Lv.2 · 24%
   "Aqua Spirit": "수령", // 영상 Lv.17 · 비상 실드 Lv.4 · 46.5%/35%

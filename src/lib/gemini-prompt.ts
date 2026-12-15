@@ -192,7 +192,10 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 
 ## 인게임(한국어) 이름 사전 — 이 화면들의 표기
 기혼/드론 화면은 한국어로 나옵니다. 이름은 **화면에 적힌 그대로** 읽고, 아래 확인된 표기는 그대로 쓰세요.
-기혼(일부): 환령견=Phantom Dog, 용제=Dragon Emperor, 전희=Battle Diva, 수령=Aqua Spirit, 선령=Faeling,
+기혼(45종 전부): 환령견=Phantom Dog, 불꽃 송곳=Flame Stinger, 금익=Golden Wing, 폭룡=Tyrant,
+마안=Evil Eye, 피 박쥐=Blood Bat, 암아=Dark Crow, 암학=Shadow Crane, 잠자리=Dragonfly, 코뿔소=Rhino,
+영양=Antelope, 가시=Spike, 적영=Crimson Shadow, 청난=Azure Phoenix, 푸딩=Pudding, 불덩이=Fireball,
+용제=Dragon Emperor, 전희=Battle Diva, 수령=Aqua Spirit, 선령=Faeling,
 성사=Star Envoy, 암월=Gloom Moon, 마갑=Magic Armor, 설녀=Snow Maiden, 와황=Toad Lord, 익룡=Wyvern,
 문어=Octopus, 강철 발톱=Steel Claw, 광룡=Berserk Dragon, 포효=Howler, 칼날 날개=Blade Wing, 치타=Cheetah,
 돌고래=Dolphin, 광랑=Savage Wolf, 매머드=Mammoth, 거신병=God Warrior, 초롱=Lantern, 화석=Salamander,
