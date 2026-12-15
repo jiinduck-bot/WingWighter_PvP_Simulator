@@ -72,6 +72,12 @@ function toSide(p: SanitizedPlayer): ParsedSide {
   };
 }
 
+function hasHidden(p: ParsedSide): boolean {
+  const h = p.hidden;
+  if (!h) return false;
+  return h.spirits.length > 0 || Boolean(h.sentinelLabel) || h.drones.length > 0;
+}
+
 function missingOf(side: ParsedSide | null): FieldKey[] {
   if (!side) return [];
   return SHEET_KEYS.filter((k) => side[k] === null);
@@ -277,7 +283,8 @@ export async function POST(req: Request) {
   const players = rawPlayers
     .slice(0, 4)
     .map((p) => sanitizePlayer(p as Record<string, unknown>))
-    .filter((p) => p.cp !== null || p.hp !== null);
+    /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
+    .filter((p) => p.cp !== null || p.hp !== null || hasHidden(p));
 
   const sides = deriveSides(players);
 

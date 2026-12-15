@@ -177,7 +177,7 @@ check("강철 발톱 → 18", matchSpirit("강철 발톱") === 18);
 check("칼날 날개 → 22", matchSpirit("칼날 날개") === 22);
 check("거신병 → 31", matchSpirit("거신병") === 31);
 check("혹요석 → 40", matchSpirit("혹요석") === 40);
-check("공수자리 → Sagittarius(7)", matchDrone("공수자리") === 7, String(matchDrone("공수자리")));
+check("궁수자리 → Sagittarius(7)", matchDrone("궁수자리") === 7, String(matchDrone("궁수자리")));
 check("구사일생 → Cheating Death(7)", matchPassive("구사일생") === 7, String(matchPassive("구사일생")));
 check("고폭 탄환 → Explosive Shell(20)", matchPassive("고폭 탄환") === 20);
 check("한국어명 30종", Object.keys(KO_SPIRIT_NAME).length === 30, String(Object.keys(KO_SPIRIT_NAME).length));

@@ -196,7 +196,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 문어=Octopus, 강철 발톱=Steel Claw, 광룡=Berserk Dragon, 포효=Howler, 칼날 날개=Blade Wing, 치타=Cheetah,
 돌고래=Dolphin, 광랑=Savage Wolf, 매머드=Mammoth, 거신병=God Warrior, 초롱=Lantern, 화석=Salamander,
 독갈=Venom Scorpion, 무당벌레=Ladybug, 전응=War Eagle, 혹요석=Obsidian, 생동=Stargazer, 단자=Dango, 그루=Guru
-드론: 공수자리=Sagittarius
+드론: 궁수자리=Sagittarius
 드론 패시브: 반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
 구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리 피해 증가=Physical Boost, 에너지 피해 증가=Energy Boost,
 탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined, 폭발 장전 실험형=Experimental Quick Reload,

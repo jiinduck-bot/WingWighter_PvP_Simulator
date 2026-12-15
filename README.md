@@ -264,7 +264,7 @@ SR 파랑 / R 초록)·스킬명·스킬 수치를 `wfdb.json` 의 값과 소수
 | 광룡 | Berserk Dragon | 유저 사용명 · 방어 역장 |
 | 무당벌레 | Ladybug | 유저 사용명 · 비상 리페어 |
 
-드론 이름·패시브 이름도 영상에서 확인된 것만 넣었습니다: 공수자리=Sagittarius,
+드론 이름·패시브 이름도 영상에서 확인된 것만 넣었습니다: 궁수자리=Sagittarius,
 반사 데미지 향상=Reflect Boost, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
 구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 물리/에너지 피해 증가=Physical/Energy Boost,
 탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined,

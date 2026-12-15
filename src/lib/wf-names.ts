@@ -57,7 +57,7 @@ export const KO_SENTINEL_NAME: Record<string, string> = {
 
 /** 드론 — 영상에서 확인된 것 */
 export const KO_DRONE_NAME: Record<string, string> = {
-  Sagittarius: "공수자리", // SR · 연소 · 액티브 6급 260%
+  Sagittarius: "궁수자리", // SR · 연소 · 액티브 6급 260%
 };
 
 /** 드론 패시브 23계열 중 영상에서 확인된 이름 */
