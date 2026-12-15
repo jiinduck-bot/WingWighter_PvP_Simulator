@@ -156,9 +156,13 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
       const read = SHEET_KEYS.filter((k) => found[k] !== null).length;
       const conf = success.meta.confidence === "high" ? "높음" : success.meta.confidence === "low" ? "낮음" : "보통";
       const extra = videoFrames > 0 ? ` · 영상에서 ${videoFrames}장 추출` : "";
+      /* 숨은 변수(기혼·센티넬·드론)는 스탯과 따로 세어 알려 준다 */
+      const h = found.hidden;
+      const hiddenCount = h ? h.spirits.length + (h.sentinelLabel ? 1 : 0) + h.drones.length : 0;
+      const hiddenNote = hiddenCount > 0 ? ` · 숨은 변수 ${hiddenCount}건(기혼·센티넬·드론) 자동 입력` : "";
       setNote({
         tone: videoError && videoFrames === 0 ? "warn" : "good",
-        text: `${success.images}장에서 ${SHEET_KEYS.length}개 중 ${read}개를 읽었어요${extra} · 신뢰도 ${conf}${
+        text: `${success.images}장에서 ${SHEET_KEYS.length}개 중 ${read}개를 읽었어요${extra} · 신뢰도 ${conf}${hiddenNote}${
           success.meta.notes ? ` · ${success.meta.notes}` : ""
         }${videoError ? ` · ${videoError}` : ""}`,
       });
