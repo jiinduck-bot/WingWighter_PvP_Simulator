@@ -8,13 +8,13 @@
  *   남는 장수는 스크롤 구간에 누적 이동량 비례로 배분해 상·중·하를 등간격으로 덮는다.
  *   (v5.2 이전: 시간 균등 12구간에서 움직임 최소 장면만 골라 완만한 스크롤의 하단이 누락됐다.)
  * - 고른 프레임은 폭 800px 이하 JPEG로 인코딩하고, 합계가 Vercel 요청 본문 한도 아래가 되도록
- *   품질(0.78 → 0.65 → …)과 장수(16 → 8 → …)를 자동으로 낮춘다.
+ *   품질(0.78 → 0.65 → …)과 장수(22 → 8 → …)를 자동으로 낮춘다.
  */
 
 /** 스캔 상한 프레임 수 (긴 영상도 0.4~0.8초 간격을 지킨다 — 48초 영상이면 0.8초 간격) */
 export const SCAN_LIMIT = 60;
-/** 기본 선택 프레임 수 (서버 MAX_PARSE_IMAGES=16 과 동일) */
-export const DEFAULT_MAX_FRAMES = 16;
+/** 기본 선택 프레임 수 (서버 MAX_PARSE_IMAGES=22 과 동일) */
+export const DEFAULT_MAX_FRAMES = 22;
 /** 프레임 base64 문자 합계 기본 상한 (Vercel 4.5MB 본문 안전치) */
 export const DEFAULT_TOTAL_CHARS = 4_100_000;
 /** 디코드된 바이트 합계 기본 상한 3.5MB */
@@ -32,7 +32,7 @@ const CUT_MAD = 12;
 const STILL_MAD = 1.2;
 /** 다른 홀드를 "같은 화면 재방문"으로 묶는 기준 (전체 평균 / 블록 상위 4개 평균) */
 const SAME_SCREEN_GRAY = 1.5;
-const SAME_SCREEN_BLOCK = 4;
+const SAME_SCREEN_BLOCK = 5;
 /** 스크롤 후보 중 흐릿한 과도기 프레임을 거르는 이웃 변화 상한 */
 const SHARP_MAD = 8;
 /** 그룹 안에서 추가 프레임을 뽑을 최소 새로움 */
@@ -274,14 +274,16 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
     groups.splice(bj, 1);
   }
 
-  /* 4) 스크롤 구간 누적 이동량 */
+  /* 4) 스크롤 구간 — 시간 폭(화면이 머문 시간)을 장수 배분의 몫으로 본다.
+     누적 gray 변화량으로 배분하면 밝은 행이 적은 구간(어두운 특수 속성 등)에 장수가 덜 가서
+     행을 건너뛰었다. 속성 비교 화면은 한 장에 6줄 안팎만 보이므로 시간 등간격으로 겹치게 덮는다. */
   for (const g of groups) {
     if (!g.scroll) continue;
     const m = g.samples;
     const C: number[] = [0];
     for (let q = 1; q < m.length; q++) C.push(C[q - 1] + dist(m[q], m[q - 1]));
     g.C = C;
-    g.path = C[C.length - 1];
+    g.path = Math.max(0, samples[m[m.length - 1]].at - samples[m[0]].at);
   }
 
   /* 5) 남는 장수를 스크롤 구간에 누적 이동량 비례로 배분 */
@@ -328,17 +330,32 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
       const next = q + 1 < m.length ? dist(m[q], m[q + 1]) : 0;
       return prev <= SHARP_MAD && next <= SHARP_MAD;
     };
-    const targets = Array.from({ length: k }, (_, j) => (C[C.length - 1] * j) / (k - 1));
+    const t0 = samples[m[0]].at;
+    const t1 = samples[m[m.length - 1]].at;
+    const targets = Array.from({ length: k }, (_, j) => t0 + ((t1 - t0) * j) / (k - 1));
     for (const tgt of targets) {
-      let bestQ = 0;
+      let bestQ = -1;
       let bestD = Number.POSITIVE_INFINITY;
       for (let q = 0; q < m.length; q++) {
         if (!sharp(q)) continue;
-        const d = Math.abs(C[q] - tgt);
+        const d = Math.abs(samples[m[q]].at - tgt);
         if (d < bestD) {
           bestD = d;
           bestQ = q;
         }
+      }
+      if (bestQ < 0) {
+        // 흐릿한 과도기뿐이면 시간이 가장 가까운 샘플이라도 쓴다
+        let q2 = 0;
+        let d2 = Number.POSITIVE_INFINITY;
+        for (let q = 0; q < m.length; q++) {
+          const d = Math.abs(samples[m[q]].at - tgt);
+          if (d < d2) {
+            d2 = d;
+            q2 = q;
+          }
+        }
+        bestQ = q2;
       }
       add(m[bestQ]);
     }
@@ -649,7 +666,7 @@ export async function extractVideoFrames(file: File, opts: VideoFrameOptions = {
       emit({ phase: "fit", scanned: samples.length, total: times.length, picked: frames.length });
     }
 
-    // 캔버스 메모리 해제 (모바일에서 16장 × 800px도 부담)
+    // 캔버스 메모리 해제 (모바일에서 22장 × 800px도 부담)
     for (const canvas of picked) {
       canvas.width = 0;
       canvas.height = 0;

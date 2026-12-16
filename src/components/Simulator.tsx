@@ -210,7 +210,7 @@ export default function Simulator() {
               <span className="note">AI 자동 판독</span>
             </div>
             <p className="lead">
-              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. {SHEET_KEYS.length}개 항목을 읽어 채우고, 스샷에 없던 항목은 점선으로 표시합니다. 기혼·센티넬·드론 화면도 함께 올리면 ③ 숨은 변수까지 채워집니다. 동영상(MP4·MOV·WebM)은 스크롤 화면을 놓치지 않게 영상 전체에서 최대 16장을 골라 자동 추출합니다.
+              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. {SHEET_KEYS.length}개 항목을 읽어 채우고, 스샷에 없던 항목은 점선으로 표시합니다. 기혼·센티넬·드론 화면도 함께 올리면 ③ 숨은 변수까지 채워집니다. 동영상(MP4·MOV·WebM)은 스크롤 화면을 놓치지 않게 영상 전체에서 최대 22장을 골라 자동 추출합니다.
             </p>
             <ImageDrop
               target="enemy"
