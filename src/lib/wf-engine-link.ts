@@ -443,7 +443,7 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
         rows.push({
           kind: key === "arc" ? "applied" : "ref",
           label: `${displayName(s.name)} · 최종 피해 감소 +${round2((buff.self[k] ?? v) * 100)}%`,
-          official: `${buff.duration ?? "?"}초 / 주기(업타임 평균 ${pct}%)`,
+          official: `${buff.duration ?? "?"}초 지속 · ${s.cd ?? "?"}초 주기(업타임 평균 ${pct}%)`,
           engine: key === "arc" ? "아크 감소 창(역수합산 풀 · 기본 20%)" : "감소 창 채널 없음",
         });
         continue;

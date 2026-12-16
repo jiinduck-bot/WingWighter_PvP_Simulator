@@ -40,9 +40,9 @@ export default function HiddenVars({ draft, onDraft }: Props) {
             className={`tab${sec === s.key ? " on" : ""}`}
             onClick={() => setSec(s.key)}
             aria-pressed={sec === s.key}
+            title={s.hint}
           >
             {s.label}
-            <small>{s.hint}</small>
           </button>
         ))}
       </div>
