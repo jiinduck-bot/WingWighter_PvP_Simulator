@@ -451,11 +451,13 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
       const field = SENT_RIDER_FIELD[k];
       if (field) {
         adds[field] = round2((adds[field] ?? 0) + pct);
+        const stackTxt = buff.maxStack && buff.maxStack > 1 ? ` · 최대 ${buff.maxStack}중첩(최대 +${round2((buff.self[k] ?? v) * 100)}%)` : "";
+        const durTxt = buff.permanent ? "전투 종료까지" : buff.duration ? `${buff.duration}초` : "";
         rows.push({
           kind: "applied",
           label: `${displayName(s.name)} · ${KO_SENTINEL_ATTR[k] ?? k} +${pct}%`,
-          official: `패시브 · 업타임 평균(최대 ${round2((buff.self[k] ?? v) * 100)}%${buff.maxStack && buff.maxStack > 1 ? ` ×${buff.maxStack}중첩` : ""})`,
-          engine: `${SENT_FIELD_KO[field]} +${pct} (업타임 평균)`,
+          official: `패시브 · ${[durTxt, stackTxt.trim()].filter(Boolean).join(" ")}`.replace(/\s+/g, " ").trim(),
+          engine: `${SENT_FIELD_KO[field]} +${pct}`,
         });
         continue;
       }

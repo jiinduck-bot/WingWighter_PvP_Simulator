@@ -105,8 +105,7 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
               {Object.entries(focus.buff.effective).map(([k, v]) => (
                 <span key={k} className="mini">
                   {KO_SENTINEL_ATTR[k] ?? k} +{round2(v * 100)}%
-                  {focus.buff?.maxStack && focus.buff.maxStack > 1 ? ` ×${focus.buff.maxStack}` : ""}
-                  {focus.buff?.duration ? ` · ${focus.buff.duration}s` : ""}
+                  {focus.buff?.duration ? ` · ${focus.buff.duration}s` : focus.buff?.permanent ? " · 전투 종료까지" : ""}
                   {focus.buff?.uptime !== null && focus.buff?.uptime !== undefined && focus.buff.uptime < 1 ? " (업타임 평균)" : ""}
                 </span>
               ))}
