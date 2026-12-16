@@ -9,12 +9,13 @@
   ],
   "gameVersion": "1.7.820",
   "dataUpdated": "2026-11-20",
-  "fetchedAt": "2026-12-15",
+  "fetchedAt": "2026-12-16",
   "counts": {
    "spirits": 45,
    "drones": 27,
    "passives": 23,
-   "sentinels": 21
+   "sentinels": 21,
+   "sentinelPassives": 18
   },
   "measuredPassivePoints": 20,
   "pvp": {
@@ -33108,6 +33109,7 @@
    "name": "Rendclaw",
    "grade": "SSR",
    "family": "Special",
+   "slots": 4,
    "cd": 2,
    "dam": [
     8.6,
@@ -33143,6 +33145,7 @@
    "name": "Onslaught",
    "grade": "SSR",
    "family": "Draconic",
+   "slots": 4,
    "cd": 4,
    "dam": [
     17.3,
@@ -33178,6 +33181,7 @@
    "name": "Ironhide",
    "grade": "SSR",
    "family": "Insecta",
+   "slots": 4,
    "cd": 4,
    "dam": [
     17.3,
@@ -33213,6 +33217,7 @@
    "name": "Swiftplume",
    "grade": "SSR",
    "family": "Avian",
+   "slots": 4,
    "cd": 4,
    "dam": [
     17.3,
@@ -33248,6 +33253,7 @@
    "name": "Doomblast",
    "grade": "SSR",
    "family": "Wing Plane",
+   "slots": 4,
    "cd": 4,
    "dam": [
     4.8,
@@ -33283,6 +33289,7 @@
    "name": "Celestial Array",
    "grade": "SR",
    "family": "Special",
+   "slots": 3,
    "cd": 4,
    "dam": [
     14.5,
@@ -33314,6 +33321,7 @@
    "name": "Rageflame",
    "grade": "SR",
    "family": "Draconic",
+   "slots": 3,
    "cd": 6,
    "dam": [
     28.8,
@@ -33334,6 +33342,7 @@
    "name": "Bedrock",
    "grade": "SR",
    "family": "Insecta",
+   "slots": 3,
    "cd": 6,
    "dam": [
     17.3,
@@ -33372,6 +33381,7 @@
    "name": "Whirlblade",
    "grade": "SR",
    "family": "Avian",
+   "slots": 3,
    "cd": 6,
    "dam": [
     17.3,
@@ -33409,6 +33419,7 @@
    "name": "Glimshade",
    "grade": "SR",
    "family": "Wing Plane",
+   "slots": 3,
    "cd": 4,
    "dam": [
     14.5,
@@ -33438,6 +33449,7 @@
    "name": "Arcglow",
    "grade": "SR",
    "family": "Special",
+   "slots": 3,
    "cd": 4,
    "dam": [
     3.6,
@@ -33473,6 +33485,7 @@
    "name": "Dragontooth",
    "grade": "R",
    "family": "Draconic",
+   "slots": 2,
    "cd": 6,
    "dam": [
     13,
@@ -33508,6 +33521,7 @@
    "name": "Azurewing",
    "grade": "R",
    "family": "Insecta",
+   "slots": 2,
    "cd": 6,
    "dam": [
     13,
@@ -33543,6 +33557,7 @@
    "name": "Aegis",
    "grade": "R",
    "family": "Avian",
+   "slots": 2,
    "cd": 6,
    "dam": [
     3.3,
@@ -33578,6 +33593,7 @@
    "name": "Shadeguard",
    "grade": "R",
    "family": "Wing Plane",
+   "slots": 2,
    "cd": 6,
    "dam": [
     13,
@@ -33613,6 +33629,7 @@
    "name": "Miragestar",
    "grade": "R",
    "family": "Special",
+   "slots": 2,
    "cd": 6,
    "dam": [
     3.3,
@@ -33648,6 +33665,7 @@
    "name": "Thornspike",
    "grade": "N",
    "family": "Draconic",
+   "slots": 1,
    "cd": 8,
    "dam": [
     13,
@@ -33679,6 +33697,7 @@
    "name": "Savageplate",
    "grade": "N",
    "family": "Insecta",
+   "slots": 1,
    "cd": 2,
    "dam": [
     4.4,
@@ -33699,6 +33718,7 @@
    "name": "Flashstrike",
    "grade": "N",
    "family": "Avian",
+   "slots": 1,
    "cd": 8,
    "dam": [
     13,
@@ -33734,6 +33754,7 @@
    "name": "Stormquill",
    "grade": "G",
    "family": "Wing Plane",
+   "slots": 1,
    "cd": 6,
    "dam": [
     8.65,
@@ -33765,6 +33786,7 @@
    "name": "Gridstar",
    "grade": "G",
    "family": "Special",
+   "slots": 1,
    "cd": 6,
    "dam": [
     3.05,
@@ -33794,6 +33816,854 @@
    },
    "pvp": "only",
    "pvpNote": "원문 표기: Active only in PvP battles"
+  }
+ ],
+ "sentinelPassives": [
+  {
+   "grp": 1,
+   "name": "Attack",
+   "attr": "atk#tgt70",
+   "stat": "atk",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": false,
+   "vals": {
+    "Blue": [
+     50,
+     100,
+     150,
+     200,
+     250,
+     300,
+     350,
+     400,
+     450,
+     500
+    ],
+    "Purple": [
+     75,
+     150,
+     225,
+     300,
+     375,
+     450,
+     525,
+     600,
+     675,
+     750
+    ],
+    "Orange": [
+     100,
+     200,
+     300,
+     400,
+     500,
+     600,
+     700,
+     800,
+     900,
+     1000
+    ]
+   }
+  },
+  {
+   "grp": 2,
+   "name": "HP",
+   "attr": "hpMAX#tgt70",
+   "stat": "hpMAX",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": false,
+   "vals": {
+    "Blue": [
+     200,
+     400,
+     600,
+     800,
+     1000,
+     1200,
+     1400,
+     1600,
+     1800,
+     2000
+    ],
+    "Purple": [
+     300,
+     600,
+     900,
+     1200,
+     1500,
+     1800,
+     2100,
+     2400,
+     2700,
+     3000
+    ],
+    "Orange": [
+     400,
+     800,
+     1200,
+     1600,
+     2000,
+     2400,
+     2800,
+     3200,
+     3600,
+     4000
+    ]
+   }
+  },
+  {
+   "grp": 3,
+   "name": "Crit Damage",
+   "attr": "critDamage#total",
+   "stat": "critDamage",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ],
+    "Purple": [
+     0.04,
+     0.08,
+     0.12,
+     0.16,
+     0.2,
+     0.24,
+     0.28,
+     0.32,
+     0.36,
+     0.4
+    ],
+    "Orange": [
+     0.05,
+     0.1,
+     0.15,
+     0.2,
+     0.25,
+     0.3,
+     0.35,
+     0.4,
+     0.45,
+     0.5
+    ]
+   }
+  },
+  {
+   "grp": 4,
+   "name": "Crit Damage Reduction",
+   "attr": "critDmgRed#total",
+   "stat": "critDmgRed",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ],
+    "Purple": [
+     0.04,
+     0.08,
+     0.12,
+     0.16,
+     0.2,
+     0.24,
+     0.28,
+     0.32,
+     0.36,
+     0.4
+    ],
+    "Orange": [
+     0.05,
+     0.1,
+     0.15,
+     0.2,
+     0.25,
+     0.3,
+     0.35,
+     0.4,
+     0.45,
+     0.5
+    ]
+   }
+  },
+  {
+   "grp": 5,
+   "name": "Electric Enhancement",
+   "attr": "elecUp#fleet",
+   "stat": "elecUp",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.015,
+     0.03,
+     0.045,
+     0.06,
+     0.075,
+     0.09,
+     0.105,
+     0.12,
+     0.135,
+     0.15
+    ],
+    "Purple": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Orange": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ]
+   }
+  },
+  {
+   "grp": 6,
+   "name": "Electric Decrease",
+   "attr": "elecDown#fleet",
+   "stat": "elecDown",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Purple": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ],
+    "Orange": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ]
+   }
+  },
+  {
+   "grp": 7,
+   "name": "Burning Enhancement",
+   "attr": "burnUp#fleet",
+   "stat": "burnUp",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.015,
+     0.03,
+     0.045,
+     0.06,
+     0.075,
+     0.09,
+     0.105,
+     0.12,
+     0.135,
+     0.15
+    ],
+    "Purple": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Orange": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ]
+   }
+  },
+  {
+   "grp": 8,
+   "name": "Burning Decrease",
+   "attr": "burnDown#fleet",
+   "stat": "burnDown",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Purple": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ],
+    "Orange": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ]
+   }
+  },
+  {
+   "grp": 9,
+   "name": "Reflect Enhancement",
+   "attr": "refUp#fleet",
+   "stat": "refUp",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.015,
+     0.03,
+     0.045,
+     0.06,
+     0.075,
+     0.09,
+     0.105,
+     0.12,
+     0.135,
+     0.15
+    ],
+    "Purple": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Orange": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ]
+   }
+  },
+  {
+   "grp": 10,
+   "name": "Reflect Decrease",
+   "attr": "refDown#fleet",
+   "stat": "refDown",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Purple": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ],
+    "Orange": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ]
+   }
+  },
+  {
+   "grp": 11,
+   "name": "Crit Rate",
+   "attr": "crit#total",
+   "stat": "crit",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.015,
+     0.03,
+     0.045,
+     0.06,
+     0.075,
+     0.09,
+     0.105,
+     0.12,
+     0.135,
+     0.15
+    ],
+    "Purple": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Orange": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ]
+   }
+  },
+  {
+   "grp": 12,
+   "name": "Crit Resistance",
+   "attr": "critResist#total",
+   "stat": "critResist",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Purple": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ],
+    "Orange": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ]
+   }
+  },
+  {
+   "grp": 13,
+   "name": "Dodge Rate",
+   "attr": "dodgeProb#total",
+   "stat": "dodgeProb",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.015,
+     0.03,
+     0.045,
+     0.06,
+     0.075,
+     0.09,
+     0.105,
+     0.12,
+     0.135,
+     0.15
+    ],
+    "Purple": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Orange": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ]
+   }
+  },
+  {
+   "grp": 14,
+   "name": "Hit Rate",
+   "attr": "accuracy#total",
+   "stat": "accuracy",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.02,
+     0.04,
+     0.06,
+     0.08,
+     0.1,
+     0.12,
+     0.14,
+     0.16,
+     0.18,
+     0.2
+    ],
+    "Purple": [
+     0.025,
+     0.05,
+     0.075,
+     0.1,
+     0.125,
+     0.15,
+     0.175,
+     0.2,
+     0.225,
+     0.25
+    ],
+    "Orange": [
+     0.03,
+     0.06,
+     0.09,
+     0.12,
+     0.15,
+     0.18,
+     0.21,
+     0.24,
+     0.27,
+     0.3
+    ]
+   }
+  },
+  {
+   "grp": 15,
+   "name": "Sentinel Enhancement",
+   "attr": "guardUp#fleet",
+   "stat": "guardUp",
+   "side": "self",
+   "pvpOnly": false,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.045,
+     0.09,
+     0.135,
+     0.18,
+     0.225,
+     0.27,
+     0.315,
+     0.36,
+     0.405,
+     0.45
+    ],
+    "Purple": [
+     0.06,
+     0.12,
+     0.18,
+     0.24,
+     0.3,
+     0.36,
+     0.42,
+     0.48,
+     0.54,
+     0.6
+    ],
+    "Orange": [
+     0.075,
+     0.15,
+     0.225,
+     0.3,
+     0.375,
+     0.45,
+     0.525,
+     0.6,
+     0.675,
+     0.75
+    ]
+   }
+  },
+  {
+   "grp": 16,
+   "name": "Sentinel Decrease",
+   "attr": "guardDown#fleet",
+   "stat": "guardDown",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.045,
+     0.09,
+     0.135,
+     0.18,
+     0.225,
+     0.27,
+     0.315,
+     0.36,
+     0.405,
+     0.45
+    ],
+    "Purple": [
+     0.06,
+     0.12,
+     0.18,
+     0.24,
+     0.3,
+     0.36,
+     0.42,
+     0.48,
+     0.54,
+     0.6
+    ],
+    "Orange": [
+     0.075,
+     0.15,
+     0.225,
+     0.3,
+     0.375,
+     0.45,
+     0.525,
+     0.6,
+     0.675,
+     0.75
+    ]
+   }
+  },
+  {
+   "grp": 17,
+   "name": "Healing Enhancement",
+   "attr": "cureUp#fleet",
+   "stat": "cureUp",
+   "side": "self",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.06,
+     0.12,
+     0.18,
+     0.24,
+     0.3,
+     0.36,
+     0.42,
+     0.48,
+     0.54,
+     0.6
+    ],
+    "Purple": [
+     0.08,
+     0.16,
+     0.24,
+     0.32,
+     0.4,
+     0.48,
+     0.56,
+     0.64,
+     0.72,
+     0.8
+    ],
+    "Orange": [
+     0.1,
+     0.2,
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7,
+     0.8,
+     0.9,
+     1
+    ]
+   }
+  },
+  {
+   "grp": 18,
+   "name": "Healing Decrease",
+   "attr": "cureDown#fleet",
+   "stat": "cureDown",
+   "side": "anti",
+   "pvpOnly": true,
+   "pct": true,
+   "vals": {
+    "Blue": [
+     0.06,
+     0.12,
+     0.18,
+     0.24,
+     0.3,
+     0.36,
+     0.42,
+     0.48,
+     0.54,
+     0.6
+    ],
+    "Purple": [
+     0.08,
+     0.16,
+     0.24,
+     0.32,
+     0.4,
+     0.48,
+     0.56,
+     0.64,
+     0.72,
+     0.8
+    ],
+    "Orange": [
+     0.1,
+     0.2,
+     0.3,
+     0.4,
+     0.5,
+     0.6,
+     0.7,
+     0.8,
+     0.9,
+     1
+    ]
+   }
   }
  ]
 }

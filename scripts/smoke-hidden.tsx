@@ -25,7 +25,15 @@ function check(name: string, fn: () => string) {
 const draft = emptyDraft("나");
 draft.spiritPicks = [{ id: 7, level: 13 }, { id: 4, level: 17 }, { id: 19, level: 23 }];
 draft.dronePicks[0] = { id: 8, activeLv: 6, passives: [{ cat: 7, grade: "Orange", level: 4 }, { cat: 4, grade: "Green", level: 7 }] };
-draft.sentinelPick = { id: 11, level: 150 };
+draft.sentinelPick = {
+  id: 11,
+  level: 150,
+  passives: [
+    { grp: 11, grade: "Orange", level: 10 },
+    { grp: 7, grade: "Purple", level: 5 },
+    { grp: 1, grade: "Blue", level: 1 },
+  ],
+};
 draft.sentinel = "arc";
 draft.cdSlots = [35, 7.5, 0];
 
@@ -35,7 +43,11 @@ console.log("숨은 변수 렌더");
 check("HiddenVars 전체", () => renderToString(React.createElement(HiddenVars, { draft, onDraft: noop })));
 check("기혼 패널 (픽 3)", () => renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
 check("드론 패널 (패시브 2)", () => renderToString(React.createElement(DronePanel, { draft, onDraft: noop })));
-check("센티넬 패널 (아크 라이트)", () => renderToString(React.createElement(SentinelPanel, { draft, onDraft: noop })));
+check("센티넬 패널 (아크 라이트 · 패시브 3칸)", () => {
+  const html = renderToString(React.createElement(SentinelPanel, { draft, onDraft: noop }));
+  if (!html.includes("패시브 스킬") || !html.includes("크리티컬률")) throw new Error("패시브 스킬 슬롯이 렌더되지 않음");
+  return html;
+});
 check(
   "빈 초안 렌더",
   () => renderToString(React.createElement(HiddenVars, { draft: emptyDraft("상대"), onDraft: noop })),

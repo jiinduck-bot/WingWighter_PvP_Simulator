@@ -217,7 +217,32 @@ export const GRADE_COLOR_KO: Record<string, string> = {
   R: "초록",
 };
 
-export type NameKind = "spirit" | "sentinel" | "drone" | "passive";
+/**
+ * 센티넬 패시브 스킬 18계열 — 인게임 속성 화면의 한국어 표기(KO_ATTR_LABEL)와 같은 말.
+ * `wfdb.json`의 `sentinelPassives[].name`(영문)과 1:1.
+ */
+export const KO_SENTINEL_PASSIVE_NAME: Record<string, string> = {
+  Attack: "공격력",
+  HP: "최대 HP",
+  "Crit Damage": "크리티컬 피해",
+  "Crit Damage Reduction": "크리티컬 피해 감소",
+  "Electric Enhancement": "전기 강화",
+  "Electric Decrease": "전기 약화",
+  "Burning Enhancement": "연소 강화",
+  "Burning Decrease": "연소 약화",
+  "Reflect Enhancement": "반사 강화",
+  "Reflect Decrease": "반사 약화",
+  "Crit Rate": "크리티컬률",
+  "Crit Resistance": "크리티컬 저항",
+  "Dodge Rate": "회피율",
+  "Hit Rate": "명중률",
+  "Sentinel Enhancement": "센티넬 강화",
+  "Sentinel Decrease": "센티넬 약화",
+  "Healing Enhancement": "치료 강화",
+  "Healing Decrease": "치료 약화",
+};
+
+export type NameKind = "spirit" | "sentinel" | "drone" | "passive" | "sentinelPassive";
 
 /** 종류 구분 없이 쓰는 평면 사전 (기혼·센티넬·드론) */
 export const KO_NAME: Record<string, string> = {
@@ -241,6 +266,7 @@ export const NAME_DICT: Record<NameKind, Record<string, string>> = {
   sentinel: KO_SENTINEL_NAME,
   drone: KO_DRONE_NAME,
   passive: KO_PASSIVE_NAME,
+  sentinelPassive: KO_SENTINEL_PASSIVE_NAME,
 };
 
 /** 영문 이름 → 한국어 이름 */
@@ -263,6 +289,7 @@ export const NAME_TOTALS: Record<NameKind, number> = {
   sentinel: 21,
   drone: 27,
   passive: 23,
+  sentinelPassive: 18,
 };
 
 /** 확인된 한국어명 개수 (보고·UI 표기용) */
@@ -272,5 +299,6 @@ export function koCoverage(): Record<NameKind, number> {
     sentinel: Object.keys(KO_SENTINEL_NAME).length,
     drone: Object.keys(KO_DRONE_NAME).length,
     passive: Object.keys(KO_PASSIVE_NAME).length,
+    sentinelPassive: Object.keys(KO_SENTINEL_PASSIVE_NAME).length,
   };
 }

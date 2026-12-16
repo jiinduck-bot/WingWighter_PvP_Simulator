@@ -8,7 +8,7 @@
  * 못 맞추면 null 을 돌려주고 UI 가 "직접 선택"으로 안내한다(추측해서 채우지 않는다).
  */
 
-import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SPIRIT_BY_ID, WF } from "./wf-db";
+import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVES, SPIRIT_BY_ID, WF } from "./wf-db";
 import { NAME_DICT, type NameKind } from "./wf-names";
 
 const norm = (s: string): string =>
@@ -22,6 +22,7 @@ const KO_TO_EN: Record<NameKind, Map<string, string>> = {
   sentinel: new Map(Object.entries(NAME_DICT.sentinel).map(([en, ko]) => [norm(ko), en])),
   drone: new Map(Object.entries(NAME_DICT.drone).map(([en, ko]) => [norm(ko), en])),
   passive: new Map(Object.entries(NAME_DICT.passive).map(([en, ko]) => [norm(ko), en])),
+  sentinelPassive: new Map(Object.entries(NAME_DICT.sentinelPassive).map(([en, ko]) => [norm(ko), en])),
 };
 
 function matchByName<T>(
@@ -67,6 +68,12 @@ export function matchSentinel(label: string | null | undefined): number | null {
 export function matchPassive(label: string | null | undefined): number | null {
   const hit = matchByName(label, WF.passives, (p) => p.name, "passive");
   return hit ? hit.cat : null;
+}
+
+/** 센티넬 패시브 스킬 이름 → grp (18계열) */
+export function matchSentinelPassive(label: string | null | undefined): number | null {
+  const hit = matchByName(label, SENTINEL_PASSIVES, (p) => p.name, "sentinelPassive");
+  return hit ? hit.grp : null;
 }
 
 /** 표시용 — id → 이름 */

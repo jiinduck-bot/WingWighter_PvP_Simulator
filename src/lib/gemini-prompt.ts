@@ -179,10 +179,24 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 센티넬은 21종입니다. 이름을 적을 때는 **화면에 적힌 한글 그대로** 쓰세요(영문으로 바꾸지 마세요).
 앱이 21종 한글 이름으로 알아서 맞춥니다.
 
+### 센티넬 패시브 스킬 (아이콘 등급·레벨)
+센티넬 상세 화면의 패시브 스킬 슬롯(등급별 G 1 · N 1 · R 2 · SR 3 · SSR 4칸)을 읽어
+hidden.sentinelPassives 에 넣으세요.
+- label: 패시브 이름. 아이콘 설명·툴팁에 적힌 이름 그대로(한국어면 한국어). 18계열:
+  공격력=Attack, 최대 HP=HP, 크리티컬 피해=Crit Damage, 크리티컬 피해 감소=Crit Damage Reduction,
+  전기 강화=Electric Enhancement, 전기 약화=Electric Decrease, 연소 강화=Burning Enhancement, 연소 약화=Burning Decrease,
+  반사 강화=Reflect Enhancement, 반사 약화=Reflect Decrease, 크리티컬률=Crit Rate, 크리티컬 저항=Crit Resistance,
+  회피율=Dodge Rate, 명중률=Hit Rate, 센티넬 강화=Sentinel Enhancement, 센티넬 약화=Sentinel Decrease,
+  치료 강화=Healing Enhancement, 치료 약화=Healing Decrease
+- grade: **아이콘 테두리 색**으로 판단 — 파랑=Blue, 보라=Purple, 주황·금색=Orange.
+  센티넬 패시브에는 초록(Green) 등급이 없습니다. 색이 분명하지 않으면 null.
+- level: **아이콘 아래(또는 모서리)에 보이는 숫자** 1~10(드론 패시브의 1~7과 다릅니다).
+- 숫자가 안 보이면 level 은 null, 색이 불분명하면 grade 는 null — 추측 금지.
+
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
 - 기혼(정령) 목록·장착 화면 → 이름과 Lv.(0~60)
-- 센티넬 화면 → 이름과 Lv.(1~150)
+- 센티넬 화면 → 이름과 Lv.(1~150) + 위의 패시브 스킬 슬롯(이름·등급·Lv.1~10)
 - 드론 상세·패시브 화면 → 드론 이름, 레벨(1~200), 성급(1~35), 액티브 스킬 Lv.(1~8), 패시브 5칸의 이름·등급·Lv.(1~7),
   그리고 화면에 숫자가 보이면 개별 atk/hp(공격·HP)
 - 드론 탭(슬롯 3기 + 도감 줄) → 3기 '공격'·'HP' 합계를 droneTotals 에 적으세요(없으면 둘 다 null)
@@ -240,6 +254,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 - 드론 상세 화면은 '액티브 스킬 (N급)' 의 N 이 액티브 레벨(1~8)입니다.
 - 패시브 아이콘 아래 숫자가 그 패시브의 레벨(1~7)이고, 아이콘 테두리 색이 등급입니다
   (초록=Green, 파랑=Blue, 보라=Purple, 주황/금색=Orange). 빨간 ! 표시는 그 드론에 적용되지 않는 패시브입니다.
+- 센티넬 패시브 스킬은 레벨 1~10, 등급은 파랑(Blue)·보라(Purple)·주황(Orange)만 있습니다(초록 없음).
 
 ## 출력 (JSON만, 다른 텍스트 금지)
 {
@@ -257,6 +272,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
      "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null,
      "hidden": {"spirits": [{"label": string, "level": number|null}],
                 "sentinelLabel": string|null, "sentinelLevel": number|null,
+                "sentinelPassives": [{"label": string, "grade": "Blue"|"Purple"|"Orange"|null, "level": number|null}],
                 "drones": [{"label": string, "element": string|null, "level": number|null, "star": number|null,
                             "activeLv": number|null, "atk": number|null, "hp": number|null,
                             "passives": [{"label": string, "grade": "Green"|"Blue"|"Purple"|"Orange"|null, "level": number|null}]}],
@@ -345,6 +361,7 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
     spirits?: unknown;
     sentinelLabel?: unknown;
     sentinelLevel?: unknown;
+    sentinelPassives?: unknown;
     drones?: unknown;
     droneTotals?: unknown;
   };
@@ -399,10 +416,27 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
   const t = (o.droneTotals && typeof o.droneTotals === "object" ? o.droneTotals : {}) as { atk?: unknown; hp?: unknown };
   const droneTotals = { atk: optInt(t.atk, 0, 1e12), hp: optInt(t.hp, 0, 1e12) };
 
+  /* 센티넬 패시브 스킬 슬롯 — 최대 4칸(SSR), 등급은 Blue/Purple/Orange, 레벨 1~10 */
+  const sentinelPassives: ParsedHiddenPassive[] = [];
+  if (Array.isArray(o.sentinelPassives)) {
+    for (const y of o.sentinelPassives.slice(0, 4)) {
+      const p = y as { label?: unknown; grade?: unknown; level?: unknown };
+      const plabel = str(p?.label, 30);
+      if (!plabel) continue;
+      const g = pickGrade(p?.grade);
+      sentinelPassives.push({
+        label: plabel,
+        grade: g === "Blue" || g === "Purple" || g === "Orange" ? g : null,
+        level: optInt(p?.level, 1, 10),
+      });
+    }
+  }
+
   return {
     spirits,
     sentinelLabel: str(o.sentinelLabel, 30),
     sentinelLevel: optInt(o.sentinelLevel, 1, 150),
+    sentinelPassives,
     drones,
     droneTotals: droneTotals.atk === null && droneTotals.hp === null ? null : droneTotals,
   };

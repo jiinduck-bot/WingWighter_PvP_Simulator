@@ -54,6 +54,15 @@ async function main() {
             pvpUp: 40,
             atkTypeLabel: "물리",
             sentinelLabel: "천공의 기기",
+            hidden: {
+              sentinelLabel: "천공의 기기",
+              sentinelLevel: 80,
+              sentinelPassives: [
+                { label: "크리티컬률", grade: "주황", level: 10 },
+                { label: "전기 강화", grade: "Green", level: 7 },
+                { label: "치료 약화", grade: "Blue", level: 11 },
+              ],
+            },
           },
         ],
         confidence: "high",
@@ -102,6 +111,17 @@ async function main() {
     check("닉네임 공백 정리", stats?.enemy?.name === "༒상대༒", String(stats?.enemy?.name));
     check("센티넬 sky 매핑", stats?.enemy?.sentinel === "sky", String(stats?.enemy?.sentinel));
     check("공격 속성 phys", stats?.enemy?.atkType === "phys", String(stats?.enemy?.atkType));
+    const h = (stats?.enemy as { hidden?: { sentinelPassives?: { label: string; grade: string | null; level: number | null }[] } })
+      ?.hidden;
+    check(
+      "센티넬 패시브 3칸 추출·정리 (주황→Orange, Green→null, Lv.11→null)",
+      h?.sentinelPassives?.length === 3 &&
+        h.sentinelPassives[0].grade === "Orange" && h.sentinelPassives[0].level === 10 &&
+        h.sentinelPassives[1].grade === null &&
+        h.sentinelPassives[2].level === null,
+      JSON.stringify(h?.sentinelPassives),
+    );
+    check("프롬프트에 센티넬 패시브 슬롯 지시", receivedPrompt.includes("sentinelPassives") && receivedPrompt.includes("센티넬 패시브 스킬"));
     check("프롬프트에 프레임 병합 지시", receivedPrompt.includes("동영상 프레임") && receivedPrompt.includes("최대 12장"));
     check("프롬프트에 군단 태그 제거 지시", receivedPrompt.includes("대괄호"));
     check(

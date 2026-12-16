@@ -228,8 +228,28 @@ async function main() {
     };
   });
 
+  /* ── 센티넬 패시브 18계열 (패시브 스킬 슬롯) ─────────────────
+     2026-12-16: `sentinel_skills.families` 의 수치 표(등급 Blue/Purple/Orange × 1~10레벨)를 그대로 쓴다.
+     `sentinel_passives` 의 문자열 표는 주황 10레벨이 `1`(100%의 % 누락)로 잘려 있어 수치 표를 정본으로 둔다.
+     pct = 퍼센트(0.03 = 3%), 평면 스탯은 atk·hpMAX 만 1 단위 그대로. */
+  const sentinelPassives = (WF.sentinel_skills?.families || []).map((f) => ({
+    grp: f.grp,
+    name: f.name,
+    attr: f.attr,
+    stat: f.stat,
+    side: f.side ?? "self",
+    pvpOnly: Boolean(f.pvpOnly),
+    pct: f.stat !== "atk" && f.stat !== "hpMAX",
+    vals: {
+      Blue: f.vals?.Blue || [],
+      Purple: f.vals?.Purple || [],
+      Orange: f.vals?.Orange || [],
+    },
+  }));
+
   /* ── 센티넬 21 ─────────────────────────────────────────────── */
   const skills = new Map((WF.sentinel_skills?.sentinels || []).map((s) => [s.id, s]));
+  const slotByGrade = WF.sentinel_skills?.meta?.slots || { G: 1, N: 1, R: 2, SR: 3, SSR: 4 };
   const sentinels = (WF.sentinels || []).map((s) => {
     const sk = skills.get(s.id) || {};
     const desc = sk.descL5 || s.skillDesc || "";
@@ -238,6 +258,8 @@ async function main() {
       name: s.name,
       grade: s.grade,
       family: sk.family ?? s.typeName ?? "",
+      /** 패시브 스킬 슬롯 수 — 등급별 G1 · N1 · R2 · SR3 · SSR4 */
+      slots: sk.slots ?? slotByGrade[s.grade] ?? 1,
       cd: sk.cd ?? null,
       /** 스킬 1~5단계의 피해(또는 회복) %-of-ATK */
       dam: sk.dam ?? [],
@@ -267,7 +289,13 @@ async function main() {
     gameVersion: WF.meta?.baselineVersion ?? null,
     dataUpdated: WF.meta?.dataUpdated ?? null,
     fetchedAt: new Date().toISOString().slice(0, 10),
-    counts: { spirits: spirits.length, drones: drones.length, passives: passives.length, sentinels: sentinels.length },
+    counts: {
+      spirits: spirits.length,
+      drones: drones.length,
+      passives: passives.length,
+      sentinels: sentinels.length,
+      sentinelPassives: sentinelPassives.length,
+    },
     measuredPassivePoints: MEASURED.length,
     pvp: {
       channels: WF.pvp?.deadStats?.total ?? null,
@@ -278,11 +306,11 @@ async function main() {
   };
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, JSON.stringify({ meta, spirits, drones, passives, sentinels }, null, 1) + "\n");
+  fs.writeFileSync(OUT, JSON.stringify({ meta, spirits, drones, passives, sentinels, sentinelPassives }, null, 1) + "\n");
   const kb = (fs.statSync(OUT).size / 1024).toFixed(1);
   console.log(`wrote ${path.relative(ROOT, OUT)} — ${kb}KB`);
   console.log(
-    `기혼 ${spirits.length} · 드론 ${drones.length} · 패시브 ${passives.length} · 센티넬 ${sentinels.length}`,
+    `기혼 ${spirits.length} · 드론 ${drones.length} · 패시브 ${passives.length} · 센티넬 ${sentinels.length} · 센티넬 패시브 ${sentinelPassives.length}`,
   );
   console.log(
     "PvP 미적용:",

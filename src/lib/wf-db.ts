@@ -19,7 +19,7 @@ export interface WfMeta {
   gameVersion: string | null;
   dataUpdated: string | null;
   fetchedAt: string;
-  counts: { spirits: number; drones: number; passives: number; sentinels: number };
+  counts: { spirits: number; drones: number; passives: number; sentinels: number; sentinelPassives?: number };
   pvp: { channels: number | null; live: number | null; dead: number | null; constants: Record<string, unknown> | null };
   measuredPassivePoints?: number;
 }
@@ -88,6 +88,8 @@ export interface WfSentinel {
   name: string;
   grade: string;
   family: string;
+  /** 패시브 스킬 슬롯 수 — G1 · N1 · R2 · SR3 · SSR4 */
+  slots: number;
   cd: number | null;
   dam: number[];
   isHeal: boolean;
@@ -113,6 +115,23 @@ export interface WfDb {
   drones: WfDrone[];
   passives: WfPassive[];
   sentinels: WfSentinel[];
+  /** 센티넬 패시브 스킬 18계열 — 등급 Blue/Purple/Orange × 1~10레벨 */
+  sentinelPassives?: WfSentinelPassive[];
+}
+
+/** 센티넬 패시브 등급 — 드론 패시브와 달리 초록(Green)은 없다 */
+export type SentinelPassiveGrade = "Blue" | "Purple" | "Orange";
+
+export interface WfSentinelPassive {
+  grp: number;
+  name: string;
+  attr: string;
+  stat: string;
+  side: string;
+  pvpOnly: boolean;
+  /** true 면 vals 가 비율(0.03 = 3%), false 면 평면 수치(atk·HP) */
+  pct: boolean;
+  vals: Partial<Record<SentinelPassiveGrade, number[]>>;
 }
 
 export const WF: WfDb = raw as unknown as WfDb;
@@ -125,6 +144,35 @@ export const SPIRIT_BY_ID = new Map(WF.spirits.map((s) => [s.id, s]));
 export const DRONE_BY_ID = new Map(WF.drones.map((d) => [d.id, d]));
 export const PASSIVE_BY_CAT = new Map(WF.passives.map((p) => [p.cat, p]));
 export const SENTINEL_BY_ID = new Map(WF.sentinels.map((s) => [s.id, s]));
+export const SENTINEL_PASSIVES: WfSentinelPassive[] = WF.sentinelPassives ?? [];
+export const SENTINEL_PASSIVE_BY_GRP = new Map(SENTINEL_PASSIVES.map((p) => [p.grp, p]));
+export const SENTINEL_PASSIVE_GRADES: SentinelPassiveGrade[] = ["Blue", "Purple", "Orange"];
+
+/** 센티넬 패시브 한 칸의 값 — 등급·레벨(1~10)의 공개 데이터 수치 */
+export function sentinelPassiveVal(
+  p: WfSentinelPassive,
+  grade: SentinelPassiveGrade,
+  level: number,
+): number | null {
+  const arr = p.vals[grade];
+  if (!arr || arr.length === 0) return null;
+  const v = arr[Math.max(0, Math.min(arr.length - 1, Math.round(level) - 1))];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** `+50%` / `+200` 같은 표기용 문장 */
+export function sentinelPassiveText(p: WfSentinelPassive, grade: SentinelPassiveGrade, level: number): string {
+  const v = sentinelPassiveVal(p, grade, level);
+  if (v === null) return "—";
+  return p.pct ? `+${round2(v * 100)}%` : `+${round2(v)}`;
+}
+
+/** 센티넬 패시브 등급 한국어 (파랑·보라·주황) */
+export const SENTINEL_PASSIVE_GRADE_KO: Record<SentinelPassiveGrade, string> = {
+  Blue: "파랑",
+  Purple: "보라",
+  Orange: "주황",
+};
 
 export const PASSIVE_GRADES: PassiveGrade[] = ["Green", "Blue", "Purple", "Orange"];
 

@@ -6,10 +6,20 @@ import {
   officialSpiritPatch,
   sentinelApply,
   type DronePick,
+  type SentinelPassivePick,
   type SentinelPick,
   type SpiritPick,
 } from "./wf-engine-link";
-import { DRONE_BY_ID, PASSIVE_BY_CAT, SPIRIT_BY_ID, SENTINEL_BY_ID, displayName, round2 } from "./wf-db";
+import {
+  DRONE_BY_ID,
+  PASSIVE_BY_CAT,
+  SENTINEL_BY_ID,
+  SENTINEL_PASSIVE_BY_GRP,
+  SPIRIT_BY_ID,
+  displayName,
+  round2,
+} from "./wf-db";
+import type { SentinelPassiveGrade } from "./wf-db";
 import { DRONE_STAR_MAX, droneStat, droneTotals, starActiveLv } from "./drone-stats";
 
 export interface Draft {
@@ -256,7 +266,12 @@ export function sentinelEffects(d: Draft): { label: string; value: string }[] {
   if (!d.sentinelPick?.id) return [];
   const s = SENTINEL_BY_ID.get(d.sentinelPick.id);
   if (!s) return [];
-  return [{ label: displayName(s.name), value: `Lv.${d.sentinelPick.level} · 엔진 ${d.sentinel}` }];
+  return [
+    {
+      label: displayName(s.name),
+      value: `Lv.${d.sentinelPick.level} · 패시브 ${d.sentinelPick.passives?.length ?? 0}/${s.slots ?? 0}`,
+    },
+  ];
 }
 
 export function isReady(d: Draft): boolean {
@@ -324,11 +339,29 @@ function parseDronePicks(input: unknown): DronePick[] {
 }
 
 function parseSentinelPick(input: unknown): SentinelPick | null {
-  const o = input as { id?: unknown; level?: unknown } | null | undefined;
+  const o = input as { id?: unknown; level?: unknown; passives?: unknown } | null | undefined;
   if (!o || o.id === null || o.id === undefined) return null;
   const id = Number(o.id);
   if (!SENTINEL_BY_ID.has(id)) return null;
-  return { id, level: Math.round(clampNum(o.level, 1, 150, 1)) };
+  const s = SENTINEL_BY_ID.get(id)!;
+  const slots = s.slots ?? 0;
+  const passives: SentinelPassivePick[] = [];
+  if (Array.isArray(o.passives)) {
+    for (const x of o.passives) {
+      if (passives.length >= slots) break;
+      const q = x as { grp?: unknown; grade?: unknown; level?: unknown };
+      const grp = Number(q?.grp);
+      const grade = String(q?.grade ?? "");
+      if (!SENTINEL_PASSIVE_BY_GRP.has(grp)) continue;
+      if (!["Blue", "Purple", "Orange"].includes(grade)) continue;
+      passives.push({
+        grp,
+        grade: grade as SentinelPassiveGrade,
+        level: Math.round(clampNum(q?.level, 1, 10, 1)),
+      });
+    }
+  }
+  return { id, level: Math.round(clampNum(o.level, 1, 150, 1)), passives };
 }
 
 function normalize(input: unknown): Draft {

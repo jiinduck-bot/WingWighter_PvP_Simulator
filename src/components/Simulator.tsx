@@ -19,8 +19,8 @@ import {
   type Draft,
 } from "@/lib/draft";
 import type { ParsedSide, ParseSuccess } from "@/lib/parse-types";
-import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "@/lib/wf-match";
-import { engineKeyOfSentinel, type SpiritPick } from "@/lib/wf-engine-link";
+import { matchDrone, matchPassive, matchSentinel, matchSentinelPassive, matchSpirit } from "@/lib/wf-match";
+import { engineKeyOfSentinel, type SentinelPassivePick, type SpiritPick } from "@/lib/wf-engine-link";
 
 /** 스샷·영상에서 함께 읽힌 기혼·센티넬·드론을 숨은 변수에 채운다 */
 function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
@@ -46,7 +46,22 @@ function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
   if (h.sentinelLabel) {
     const id = matchSentinel(h.sentinelLabel);
     if (id) {
-      draft.sentinelPick = { id, level: h.sentinelLevel ?? 150 };
+      const passives: SentinelPassivePick[] = [];
+      for (const p of h.sentinelPassives ?? []) {
+        const grp = matchSentinelPassive(p.label);
+        if (!grp) {
+          notes.push(`센티넬 패시브 '${p.label}' — 공식 목록에 없는 이름`);
+          continue;
+        }
+        if (!p.grade || p.grade === "Green" || !p.level) {
+          notes.push(
+            `센티넬 패시브 '${p.label}' ${p.grade && p.grade !== "Green" ? "레벨" : "등급"} 미확인 — 직접 골라 주세요`,
+          );
+          continue;
+        }
+        passives.push({ grp, grade: p.grade, level: p.level });
+      }
+      draft.sentinelPick = { id, level: h.sentinelLevel ?? 150, passives };
       draft.sentinel = engineKeyOfSentinel(id);
     } else {
       notes.push(`센티넬 '${h.sentinelLabel}' — 공식 목록에 없는 이름`);
