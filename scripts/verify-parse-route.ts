@@ -27,7 +27,7 @@ function check(name: string, cond: boolean, detail = "") {
 
 const FRAME = `data:image/jpeg;base64,${"A".repeat(600)}`;
 
-type MockReply = { status: number; message?: string; body?: unknown };
+type MockReply = { status: number; message?: string; body?: unknown; delayMs?: number };
 type ModelCall = { model: string; at: number; generationConfig: Record<string, unknown> };
 type Script = Record<string, (attempt: number) => MockReply | null>;
 
@@ -86,8 +86,13 @@ async function main() {
         const payload = scripted.body
           ? scripted.body
           : { error: { code: scripted.status, message: scripted.message ?? "scripted failure", status: "FAILED" } };
-        res.writeHead(scripted.status, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(payload));
+        const send = () => {
+          if (res.writableEnded) return;
+          res.writeHead(scripted.status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(payload));
+        };
+        if (scripted.delayMs) setTimeout(send, scripted.delayMs).unref();
+        else send();
         return;
       }
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -248,7 +253,31 @@ async function main() {
     check("2.5 계열은 temperature 전송", typeof cfg.temperature === "number", String(cfg.temperature));
   }
 
-  console.log("\n[8] 모든 후보가 혼잡하면 503 busy + 한글 안내");
+  console.log("\n[8] 예비 모델이 응답 없이 매달리면 14초 상한으로 끊고 다음 후보로");
+  {
+    useScript({
+      "gemini-3.5-flash-lite": () => ({ status: 503, message: "high demand" }),
+      /* 30초 뒤에야 응답 — 14초 상한에 걸려야 한다 */
+      "gemini-3.5-flash": () => ({ status: 200, body: geminiSuccess(), delayMs: 30_000 }),
+      "gemini-2.5-flash-lite": () => null,
+    });
+    const t0 = Date.now();
+    const { status, json } = await call([FRAME]);
+    const elapsed = Date.now() - t0;
+    const order = modelCalls.map((c) => c.model);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(
+      `예비 1번 상한 후 다음 후보로 (${order.join(" → ")})`,
+      JSON.stringify(order) === JSON.stringify(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]),
+      order.join(","),
+    );
+    check(`응답 model=gemini-2.5-flash-lite (${String(json.model)})`, json.model === "gemini-2.5-flash-lite", String(json.model));
+    check(`매달리지 않고 14~20초 안에 끊었다 (${elapsed}ms)`, elapsed >= 13_000 && elapsed < 21_000, String(elapsed));
+    const tried = (json.triedModels ?? []) as string[];
+    check(`triedModels 에 timeout 기록 (${tried.join(",")})`, tried.includes("gemini-3.5-flash:timeout"), JSON.stringify(tried));
+  }
+
+  console.log("\n[9] 모든 후보가 혼잡하면 503 busy + 한글 안내");
   {
     const congested = () => ({ status: 503, message: "The model is overloaded. Please try again later." });
     useScript({
@@ -269,7 +298,7 @@ async function main() {
     check(`후보 4개 모두 시도 (${tried.length})`, tried.length === 4, JSON.stringify(tried));
   }
 
-  console.log("\n[9] GET 은 기본 모델과 폴백 후보 목록을 알려 준다");
+  console.log("\n[10] GET 은 기본 모델과 폴백 후보 목록을 알려 준다");
   {
     const res = await route.GET();
     const json = (await res.json()) as { model?: string; models?: string[]; maxImages?: number };

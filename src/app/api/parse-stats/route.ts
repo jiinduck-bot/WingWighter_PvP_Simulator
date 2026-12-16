@@ -21,6 +21,14 @@ const FALLBACK_DELAY_MS = 600;
 const OVERALL_BUDGET_MS = 55_000;
 /** 후보를 하나 더 시도할 최소 잔여 예산 */
 const MIN_ATTEMPT_MS = 8_000;
+/** 1차 시도 상한 — 장수가 많은 판독을 고려 */
+const PRIMARY_TIMEOUT_MS = 45_000;
+/**
+ * 예비 모델 1회 상한.
+ * 예비 모델이 응답 없이 매달리면(혼잡·지연) 전체 시간을 다 써서 뒤 후보를 못 부르므로,
+ * 짧게 끊고 다음 후보로 넘어간다. 정상 판독은 보통 몇 초 안에 끝난다.
+ */
+const FALLBACK_TIMEOUT_MS = 14_000;
 /** 혼잡 응답 판별 (상태코드가 429/5xx여도 메시지로 한 번 더 확인) */
 const CONGESTION_RE = /high demand|overloaded|currently experiencing|try again later|resource exhausted|temporarily unavailable/i;
 const BUSY_MESSAGE = "Google AI 무료 서버가 일시적으로 혼잡합니다. 10~20초 뒤 다시 눌러 주세요.";
@@ -293,7 +301,8 @@ export async function POST(req: Request) {
       if (OVERALL_BUDGET_MS - (Date.now() - started) < MIN_ATTEMPT_MS + FALLBACK_DELAY_MS) break;
       await sleep(FALLBACK_DELAY_MS);
     }
-    const timeoutMs = Math.min(GEMINI_TIMEOUT_MS, Math.max(MIN_ATTEMPT_MS, OVERALL_BUDGET_MS - (Date.now() - started)));
+    const cap = i === 0 ? PRIMARY_TIMEOUT_MS : FALLBACK_TIMEOUT_MS;
+    const timeoutMs = Math.max(MIN_ATTEMPT_MS, Math.min(cap, OVERALL_BUDGET_MS - (Date.now() - started)));
 
     let result: Awaited<ReturnType<typeof callGemini>>;
     try {
