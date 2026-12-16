@@ -4,7 +4,7 @@ import type { AtkType, SentinelKey } from "./sim-engine";
 export type Confidence = "high" | "medium" | "low";
 
 /** 한 번에 판독할 수 있는 최대 장수 (스크린샷 + 동영상 추출 프레임 합계) */
-export const MAX_PARSE_IMAGES = 12;
+export const MAX_PARSE_IMAGES = 16;
 
 /** 스샷·영상에서 함께 읽는 숨은 변수 (스탯 화면에 없는 값) */
 export interface ParsedHiddenSpirit {
@@ -61,6 +61,12 @@ export interface ParsedSide {
   wingAs: number | null;
   missileAs: number | null;
   reflectUp: number | null;
+  mainCritDmg: number | null;
+  wingCritDmg: number | null;
+  missileCritDmg: number | null;
+  mainCritDmgRes: number | null;
+  wingCritDmgRes: number | null;
+  missileCritDmgRes: number | null;
   acc: number | null;
   dodge: number | null;
   crit: number | null;

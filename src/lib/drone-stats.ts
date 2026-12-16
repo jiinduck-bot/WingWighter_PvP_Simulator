@@ -58,6 +58,49 @@ export function droneStat(grade: string, level: number, star: number): { atk: nu
   return { atk: Math.round(atk * k), hp: Math.round(hp * k) };
 }
 
+/**
+ * 화면에 찍힌 표시 공격/HP 와 등급·레벨로 성급(1~35)을 역산한다.
+ *
+ * 표시값 = round(레벨 기본값 × (1 + 성급 statPct/100)) 이므로, 레벨 기본치 대비 비율이 곧 성급 배율이다.
+ * 예: 궁수자리 SR Lv.102 기본 공격 1,880 · 표시 7,144 → 7144 / 1880 = 3.80 → 29성(+280%).
+ * 화면에 성급 숫자가 없어 별 개수(최대 5개)만으로 5성(+40%)이라 잡히던 오인식을 바로잡는다.
+ * 표시 공격·HP 가 없으면 null(추정하지 않는다). 가장 가까운 성급과의 오차가 3%를 넘으면 null.
+ */
+export function inferDroneStar(
+  grade: string,
+  level: number,
+  shownAtk: number | null | undefined,
+  shownHp: number | null | undefined,
+): number | null {
+  const hasAtk = typeof shownAtk === "number" && Number.isFinite(shownAtk) && shownAtk > 0;
+  const hasHp = typeof shownHp === "number" && Number.isFinite(shownHp) && shownHp > 0;
+  if (!hasAtk && !hasHp) return null;
+  let best: number | null = null;
+  let bestErr = Number.POSITIVE_INFINITY;
+  for (let star = 1; star <= DRONE_STAR_MAX; star++) {
+    const s = droneStat(grade, level, star);
+    if (!s) return null;
+    let err = 0;
+    let n = 0;
+    if (hasAtk && s.atk > 0) {
+      err += Math.abs(s.atk - (shownAtk as number)) / (shownAtk as number);
+      n++;
+    }
+    if (hasHp && s.hp > 0) {
+      err += Math.abs(s.hp - (shownHp as number)) / (shownHp as number);
+      n++;
+    }
+    if (!n) continue;
+    err /= n;
+    if (err < bestErr) {
+      bestErr = err;
+      best = star;
+    }
+  }
+  if (best === null || bestErr > 0.03) return null;
+  return best;
+}
+
 /** 여러 드론의 합산 — 드론 탭에 찍히는 `공격`·`HP`(= 게임이 말하는 드론 DPS) */
 export function droneTotals(
   picks: { grade: string; level: number; star: number }[],

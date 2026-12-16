@@ -36,6 +36,12 @@ export const NUM_KEYS = [
   "burnUp",
   "burnDown",
   "reflectUp",
+  "mainCritDmg",
+  "wingCritDmg",
+  "missileCritDmg",
+  "mainCritDmgRes",
+  "wingCritDmgRes",
+  "missileCritDmgRes",
 ] as const;
 
 export type NumKey = (typeof NUM_KEYS)[number];
@@ -75,10 +81,16 @@ export const BOUNDS: Record<NumKey, [number, number]> = {
   sentDown: [-200, 3000],
   burnUp: [-200, 3000],
   burnDown: [-200, 3000],
+  mainCritDmg: [0, 3000],
+  wingCritDmg: [0, 3000],
+  missileCritDmg: [0, 3000],
+  mainCritDmgRes: [0, 3000],
+  wingCritDmgRes: [0, 3000],
+  missileCritDmgRes: [0, 3000],
 };
 
 export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fighter)'의 PvP 스탯 화면을 읽는 판독기입니다.
-첨부된 이미지는 사용자가 고른 스크린샷 또는 비교 동영상에서 자동 추출한 프레임이며, 최대 12장입니다.
+첨부된 이미지는 사용자가 고른 스크린샷 또는 비교 동영상에서 자동 추출한 프레임이며, 최대 16장입니다.
 각 장은 상대(또는 본인)의 '속성 정보'·'속성 비교'·'전투 기록' 화면이고, 스크롤되어 항목이 장마다 나뉠 수 있습니다.
 모든 장을 합쳐 한 사람당 JSON 객체 1개로 병합하세요. 장수만큼 players를 만들지 마세요.
 
@@ -144,10 +156,17 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 | burnUp | 연소 강화 | % |
 | burnDown | 연소 약화 | % |
 | reflectUp | 반사 강화 | % |
+| mainCritDmg | 메인건 크리티컬 데미지 (= 메인건 크리티컬 피해) | % |
+| wingCritDmg | 윙건 크리티컬 데미지 (= 윙건 크리티컬 피해) | % |
+| missileCritDmg | 미사일 크리티컬 데미지 (= 미사일 크리티컬 피해) | % |
+| mainCritDmgRes | 메인건 크리티컬 데미지 감소 (= 메인건 크리티컬 피해 감소) | % |
+| wingCritDmgRes | 윙건 크리티컬 데미지 감소 (= 윙건 크리티컬 피해 감소) | % |
+| missileCritDmgRes | 미사일 크리티컬 데미지 감소 (= 미사일 크리티컬 피해 감소) | % |
 
 ## 절대 하지 말 것
-- '메인건 / 윙건 / 미사일 크리티컬률·크리티컬 저항·크리티컬 데미지·크리티컬 데미지 감소'처럼 무기별로 나뉜 행은 위 항목에 쓰지 마세요. (예: '메인건 크리티컬 데미지 84.00%'는 critDmg가 아닙니다.)
-- 단, 무기별 '피해 증가'(mainDmgUp·wingDmgUp·missileDmgUp)와 '공격 속도'(mainAs·wingAs·missileAs), '메인건 공격·윙건 공격·미사일 공격' 수치는 반대로 반드시 위 표대로 읽으세요. 이 값들이 있으면 시뮬레이터가 1발 피해를 직접 계산합니다.
+- '메인건/윙건/미사일 크리티컬률'과 '메인/윙건/미사일 크리티컬 저항'은 위 항목에 쓰지 마세요. (예: '메인건 크리티컬률 38.40%'는 crit이 아닙니다.) 단, 무기별 '크리티컬 데미지'와 '크리티컬 데미지 감소'는 아래처럼 반드시 각각의 항목(mainCritDmg·wingCritDmg·missileCritDmg·mainCritDmgRes·wingCritDmgRes·missileCritDmgRes)으로 읽으세요. 이 6개는 critDmg·critDmgRes(전체 크리티컬 피해/감소)와 다른 값입니다.
+  예: '메인건 크리티컬 데미지 84.00%' → mainCritDmg 84, '윙건 크리티컬 데미지 감소 29.60%' → wingCritDmgRes 29.6
+- 무기별 '피해 증가'(mainDmgUp·wingDmgUp·missileDmgUp)와 '공격 속도'(mainAs·wingAs·missileAs), '메인건 공격·윙건 공격·미사일 공격' 수치는 반대로 반드시 위 표대로 읽으세요. 이 값들이 있으면 시뮬레이터가 1발 피해를 직접 계산합니다.
 - '전기 강화/약화', '반사 약화'는 쓰지 마세요. ('반사 강화'는 위 표대로 reflectUp에 읽습니다.)
 - '모든 적에 대한 데미지 증가'(0.00% 같은 행)는 dmgUp(최종 피해 증가)이 아닙니다. 쓰지 마세요.
 - 무기별로 받는 피해 감소 행('메인건에서 받은 데미지 감소', '윙건에서 받은 데미지 감소', '미사일에서 받은 데미지 감소')은 쓰지 마세요.
@@ -181,19 +200,27 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
-- 기혼(정령) 목록·장착 화면 → 이름과 Lv.(0~60)
+- 기혼(정령): 화면 위쪽에 **장착 중인 3기**가 나란히 보이고, '상세 정보' 팝업은 한 기씩 '이름 + LV.n'을 보여 줍니다.
+  여러 장에서 읽은 **장착 3기 전부**를 hidden.spirits 에 넣으세요(최대 3). '기혼 목록(45/45)' 그리드의 다른 기혼(미장착)은 넣지 마세요.
+  상세 정보 팝업이 여러 장이면 각 장의 이름·LV을 모두 모으세요. 같은 기혼이 여러 장에 나오면 한 번만.
 - 센티넬 화면 → 이름과 Lv.(1~150)
-- 드론 상세·패시브 화면 → 드론 이름, 레벨(1~200), 성급(1~35), 액티브 스킬 Lv.(1~8), 패시브 5칸의 이름·등급·Lv.(1~7),
-  그리고 화면에 숫자가 보이면 개별 atk/hp(공격·HP)
+- 드론 탭·업그레이드 화면: 카드 3기(레프드 윙·디펜더·라이트 윙 같은 슬롯) 중 **선택된 카드 1기**의 이름·레벨·설명과
+  '드론 패시브 스킬' 아이콘 5개가 보입니다. 선택이 바뀐 장면이 여러 장 있으면 **드론 3기 각각**의 이름·레벨·성급·액티브·패시브 5칸을
+  hidden.drones 에 넣으세요(최대 3). 같은 드론을 두 번 넣지 마세요 — 이름이 같으면 한 객체로 합치세요.
+- 드론 각 객체: 드론 이름, 레벨(1~200), 성급(1~35), 액티브 스킬 Lv.(1~8), 패시브 5칸의 이름·등급·Lv.(1~7),
+  화면에 숫자가 보이면 개별 atk/hp(공격·HP — '7144 + 76'처럼 '+' 뒤 수치는 빼고 앞 숫자만)
 - 드론 탭(슬롯 3기 + 도감 줄) → 3기 '공격'·'HP' 합계를 droneTotals 에 적으세요(없으면 둘 다 null)
 
 규칙:
 - 이름은 화면에 적힌 **그대로**(한국어면 한국어) 적고 영문으로 바꾸지 마세요. 직접 번역하지 마세요.
 - 숫자가 없거나 흐리면 null. 추측 금지.
-- 패시브 등급은 **툴팁 아이콘 테두리 색**으로 판단하세요: 초록=Green, 파랑=Blue, 보라=Purple, 주황·금색=Orange.
-  색이 분명하지 않으면 null 로 두세요(추측 금지).
+- 패시브 5칸은 **한 칸도 빠뜨리지 말고** 각각 label·grade·level 을 채우세요.
+  - level: 아이콘 왼쪽 아래 검은 원 안의 숫자(1~7).
+  - grade: 원형 아이콘 **테두리 고리 색** — 초록=Green, 파랑=Blue, 보라=Purple, 주황·금색=Orange.
+    색이 분명하지 않으면 null 로 두세요(추측 금지).
+  - label: 아이콘 그림(효과)을 아래 패시브 목록의 효과 설명과 대조해 가장 맞는 계열 이름을 쓰세요. 그래도 모르겠으면 null 대신 읽히는 느낌의 계열을 적되, 목록에 없는 새 이름을 만들지 마세요.
 - 스탯 화면의 행(공격력·피해 증가 등)을 이 칸에 넣지 마세요. 기혼 스킬 이름(예: '열에너지 난류')은 기혼에만.
-- 같은 것이 여러 장에 보이면 한 번만.
+- 같은 것이 여러 장에 보이면 한 번만 — 같은 기혼·같은 드론·같은 패시브를 반복해서 넣지 마세요.
 
 ## 드론 레벨·성급 (개별 공격/HP)
 드론 상세 화면에는 Lv.n(1~200)과 별이 보입니다. 성급은 1~35성입니다.
@@ -220,14 +247,18 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 사냥꾼=Hunter, 사절=Courier, 척후=Scout, 초병=Sentry, 수비수=Guard, 기사=Knight, 검투사=Gladiator,
 레인져=Ranger, 닌자=Ninja
 (드론 이름은 모두 '~자리'로 끝나는 별자리 이름이거나 '키클롭스·히드라' 같은 판타지 이름입니다. 2글자 이름도 있습니다.)
-드론 패시브(23계열 전부): 스킬 데미지 향상=Skill Boost, 반사 데미지 향상=Reflect Boost, 연소 데미지 향상=Burning Boost,
-쿨타임 감축=Cooldown Cut, 드론 데미지 향상=Drone Damage Boost, 드론에 받은 데미지 감소=Resistance Boost,
-구사일생=Cheating Death, 보스에게 데미지 증가=Overload Strike, 일반 공격 데미지 증가=Normal Attack Boost,
-물리 피해 증가=Physical Boost, 에너지 피해 증가=Energy Boost, 정밀 타격=Precision Strike,
-약점 정위=Spot Weakness, 광폭 타격=Raging Assault, 폭발 장전=Quick Reload, 탄환 증폭=Giant Bullet,
-탄도 개량=Trajectory Refined, 탄환 증폭 실험형=Experimental Trajectory Refined,
-폭발 장전 실험형=Experimental Quick Reload, 고폭 탄환=Explosive Shell, 철갑탄=Armor Piercer,
-추적탄=Tracking Bomb, 방해 사격=Jamming Shot
+드론 패시브(23계열 전부, 괄호는 효과 설명 — 아이콘 그림 판단에 쓰세요):
+스킬 데미지 향상=Skill Boost (드론 스킬 직접 피해 +%), 반사 데미지 향상=Reflect Boost (드론 반사 피해 +%),
+연소 데미지 향상=Burning Boost (드론 연소 피해 +%, 연소 드론 전용), 쿨타임 감축=Cooldown Cut (드론 스킬 쿨타임 −%),
+드론 데미지 향상=Drone Damage Boost (드론 피해 +%), 드론에 받은 데미지 감소=Resistance Boost (드론이 받는 피해 −%),
+구사일생=Cheating Death (치명타 피해로 죽을 때 확률로 사망 회피·최대 HP 30% 회복), 보스에게 데미지 증가=Overload Strike (보스에 주는 피해 +%),
+일반 공격 데미지 증가=Normal Attack Boost (드론 일반 공격 피해 +%), 물리 피해 증가=Physical Boost (물리 피해 +%),
+에너지 피해 증가=Energy Boost (에너지 피해 +%), 정밀 타격=Precision Strike (드론 일반 공격 명중률 +),
+약점 정위=Spot Weakness (드론 일반 공격 크리티컬률 +), 광폭 타격=Raging Assault (드론 일반 공격 크리티컬 데미지 +%),
+폭발 장전=Quick Reload (드론 일반 공격 속도 +), 탄환 증폭=Giant Bullet (일반 공격 탄환 크기 +),
+탄도 개량=Trajectory Refined (드론 일반 공격 탄도/사거리), 탄환 증폭 실험형=Experimental Trajectory Refined (전투 시작 5초 이내 탄도 +1),
+폭발 장전 실험형=Experimental Quick Reload (전투 시작 5초 후 공격 속도 +), 고폭 탄환=Explosive Shell (일반 공격이 폭발탄),
+철갑탄=Armor Piercer (일반 공격 관통), 추적탄=Tracking Bomb (명중 후 도탄), 방해 사격=Jamming Shot (명중 시 목표 이동속도 −20%)
 (‘탄환 증폭’과 ‘탄환 증폭 실험형’, ‘폭발 장전’과 ‘폭발 장전 실험형’은 서로 다른 패시브입니다. ‘실험형’이 붙은 쪽이 실험형입니다.)
 센티넬(21종 전부): 갈퀴 발톱=Rendclaw, 기습=Onslaught, 헤비 갑옷=Ironhide, 신속한 깃털=Swiftplume,
 격노의 살육=Doomblast, 천공의 기기=Celestial Array, 분노의 화염=Rageflame, 반석=Bedrock,
@@ -250,6 +281,8 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
      "mainAtk": number|null, "wingAtk": number|null, "missileAtk": number|null,
      "mainDmgUp": number|null, "wingDmgUp": number|null, "missileDmgUp": number|null,
      "mainAs": number|null, "wingAs": number|null, "missileAs": number|null, "reflectUp": number|null,
+     "mainCritDmg": number|null, "wingCritDmg": number|null, "missileCritDmg": number|null,
+     "mainCritDmgRes": number|null, "wingCritDmgRes": number|null, "missileCritDmgRes": number|null,
      "crit": number|null, "critRes": number|null, "critDmg": number|null, "critDmgRes": number|null,
      "dmgUp": number|null, "dmgRed": number|null, "pvpUp": number|null, "pvpDown": number|null, "allDmgDown": number|null, "healUp": number|null, "healDown": number|null,
      "sentUp": number|null, "sentDown": number|null, "burnUp": number|null, "burnDown": number|null,
@@ -339,7 +372,15 @@ function optInt(v: unknown, lo: number, hi: number): number | null {
   return r < lo || r > hi ? null : r;
 }
 
-/** 숨은 변수(기혼·센티넬·드론) 응답 정리 — 범위를 벗어난 값은 버린다 */
+/** 같은 이름 판정용 키 — 공백·대소문자·가운뎃점 차이를 무시한다 */
+function nameKey(label: string): string {
+  return label.replace(/\s+/g, "").replace(/[·・\-]/g, "").toLowerCase();
+}
+
+/** 숨은 변수(기혼·센티넬·드론) 응답 정리 — 범위를 벗어난 값은 버리고, 같은 이름은 하나로 합친다.
+ *
+ * 모델이 여러 프레임에 걸쳐 같은 기혼·드론을 반복 출력하면(예: 같은 드론 3개 × 패시브 5개 = 경고 15줄)
+ * 슬롯이 같은 이름으로 채워지고 경고가 폭주했다. 이름 기준으로 합치고 빈 필드만 채운다(최대 기혼 3·드론 3·패시브 5). */
 export function sanitizeHidden(raw: unknown): ParsedHidden {
   const o = (raw && typeof raw === "object" ? raw : {}) as {
     spirits?: unknown;
@@ -350,18 +391,29 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
   };
 
   const spirits: ParsedHiddenSpirit[] = [];
+  const spiritAt = new Map<string, number>();
   if (Array.isArray(o.spirits)) {
-    for (const x of o.spirits.slice(0, 3)) {
+    for (const x of o.spirits.slice(0, 12)) {
       const it = x as { label?: unknown; level?: unknown };
       const label = str(it?.label, 30);
       if (!label) continue;
-      spirits.push({ label, level: optInt(it?.level, 0, 60) });
+      const key = nameKey(label);
+      const level = optInt(it?.level, 0, 60);
+      const hit = spiritAt.get(key);
+      if (hit !== undefined) {
+        if (spirits[hit].level === null && level !== null) spirits[hit].level = level;
+        continue;
+      }
+      if (spirits.length >= 3) continue;
+      spiritAt.set(key, spirits.length);
+      spirits.push({ label, level });
     }
   }
 
   const drones: ParsedHiddenDrone[] = [];
+  const droneAt = new Map<string, number>();
   if (Array.isArray(o.drones)) {
-    for (const x of o.drones.slice(0, 3)) {
+    for (const x of o.drones.slice(0, 12)) {
       const it = x as {
         label?: unknown;
         element?: unknown;
@@ -374,16 +426,8 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
       };
       const label = str(it?.label, 30);
       if (!label) continue;
-      const passives: ParsedHiddenPassive[] = [];
-      if (Array.isArray(it?.passives)) {
-        for (const y of it.passives.slice(0, 5)) {
-          const p = y as { label?: unknown; grade?: unknown; level?: unknown };
-          const plabel = str(p?.label, 30);
-          if (!plabel) continue;
-          passives.push({ label: plabel, grade: pickGrade(p?.grade), level: optInt(p?.level, 1, 7) });
-        }
-      }
-      drones.push({
+      const key = nameKey(label);
+      const patch: ParsedHiddenDrone = {
         label,
         element: str(it?.element, 12),
         activeLv: optInt(it?.activeLv, 1, 8),
@@ -391,8 +435,52 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
         star: optInt(it?.star, 1, 35),
         atk: optInt(it?.atk, 0, 1e9),
         hp: optInt(it?.hp, 0, 1e9),
-        passives,
-      });
+        passives: [],
+      };
+      if (Array.isArray(it?.passives)) {
+        const seen = new Set<string>();
+        for (const y of it.passives.slice(0, 12)) {
+          const p = y as { label?: unknown; grade?: unknown; level?: unknown };
+          const plabel = str(p?.label, 30);
+          if (!plabel) continue;
+          const pk = nameKey(plabel);
+          const grade = pickGrade(p?.grade);
+          const level = optInt(p?.level, 1, 7);
+          const prev = patch.passives.find((q) => nameKey(q.label) === pk);
+          if (prev) {
+            if (!prev.grade && grade) prev.grade = grade;
+            if (prev.level === null && level !== null) prev.level = level;
+            continue;
+          }
+          if (seen.has(pk) || patch.passives.length >= 5) continue;
+          seen.add(pk);
+          patch.passives.push({ label: plabel, grade, level });
+        }
+      }
+      const hit = droneAt.get(key);
+      if (hit !== undefined) {
+        const cur = drones[hit];
+        if (!cur.element && patch.element) cur.element = patch.element;
+        if (cur.activeLv === null && patch.activeLv !== null) cur.activeLv = patch.activeLv;
+        if (cur.level === null && patch.level !== null) cur.level = patch.level;
+        if (cur.star === null && patch.star !== null) cur.star = patch.star;
+        if (cur.atk === null && patch.atk !== null) cur.atk = patch.atk;
+        if (cur.hp === null && patch.hp !== null) cur.hp = patch.hp;
+        for (const np of patch.passives) {
+          const pk = nameKey(np.label);
+          const prev = cur.passives.find((q) => nameKey(q.label) === pk);
+          if (prev) {
+            if (!prev.grade && np.grade) prev.grade = np.grade;
+            if (prev.level === null && np.level !== null) prev.level = np.level;
+          } else if (cur.passives.length < 5) {
+            cur.passives.push(np);
+          }
+        }
+        continue;
+      }
+      if (drones.length >= 3) continue;
+      droneAt.set(key, drones.length);
+      drones.push(patch);
     }
   }
 

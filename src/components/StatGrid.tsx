@@ -13,7 +13,7 @@ interface Props {
 
 const SHEET = FIELDS.filter((f) => f.sheet && f.group !== "weapon");
 /** 무기 정밀 입력에서 뺀 칸 — 엔진 필드는 그대로 두고 화면에서만 감춘다 */
-const HIDDEN_WEAPON: FieldKey[] = ["fighterOnly", "fighterDmg", "fighterGap"];
+const HIDDEN_WEAPON: FieldKey[] = ["fighterOnly", "fighterDmg", "fighterGap", "critStack"];
 const WEAPON = FIELDS.filter((f) => f.group === "weapon" && !HIDDEN_WEAPON.includes(f.key));
 
 const ATK_OPTIONS: { key: AtkType; label: string; hint: string }[] = [

@@ -33,7 +33,8 @@ import {
 } from "../src/lib/wf-engine-link";
 import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "../src/lib/wf-match";
 import { KO_DRONE_NAME, KO_PASSIVE_NAME, KO_SENTINEL_NAME, KO_SPIRIT_NAME, NAME_TOTALS } from "../src/lib/wf-names";
-import { DRONE_GRADES, DRONE_STATS, droneStat, starActiveLv, starStatPct } from "../src/lib/drone-stats";
+import { DRONE_GRADES, DRONE_STATS, droneStat, inferDroneStar, starActiveLv, starStatPct } from "../src/lib/drone-stats";
+import { applyHidden } from "../src/lib/hidden-apply";
 import { dronePickTotals } from "../src/lib/draft";
 import { sentinelApply } from "../src/lib/wf-engine-link";
 import { matchup, reduceS } from "../src/lib/sim-engine";
@@ -354,6 +355,70 @@ const pool = 1 / (1 + reduceS(18.7) + reduceS(39.5));
 check("아크+실드 역수합산 0.531 (실측 0.5186 인접)", Math.abs(pool - 0.5311) < 5e-4, String(pool));
 const measured = 1 / (1 + (1 / 0.7822 - 1) + (1 / 0.6051 - 1));
 check("실측 쌍 0.7822·0.6051 → 0.5179 (실측 0.5186)", Math.abs(measured - 0.5186) < 0.001, String(measured));
+
+console.log("14. 드론 성급 역산 · 숨은 변수 중복 합치기 (2026-12-16 실영상 18857·18860)");
+check("궁수자리 SR Lv.102 공격 7,144 → 29성(+280%)", inferDroneStar("SR", 102, 7144, 42864) === 29, String(inferDroneStar("SR", 102, 7144, 42864)));
+check("화로자리 SR Lv.200 공격 20,160 → 31성(+300%)", inferDroneStar("SR", 200, 20160, 120960) === 31, String(inferDroneStar("SR", 200, 20160, 120960)));
+check("거문고자리 SR Lv.82 공격 5,141 → 25성(+240%)", inferDroneStar("SR", 82, 5141, 30845) === 25, String(inferDroneStar("SR", 82, 5141, 30845)));
+check("공격만 있어도 역산(HP 없음) → 29성", inferDroneStar("SR", 102, 7144, null) === 29, String(inferDroneStar("SR", 102, 7144, null)));
+check("HP만 있어도 역산 → 29성", inferDroneStar("SR", 102, null, 42864) === 29, String(inferDroneStar("SR", 102, null, 42864)));
+check("표시 공격·HP 없으면 추정하지 않는다(null)", inferDroneStar("SR", 102, null, null) === null, String(inferDroneStar("SR", 102, null, null)));
+check("세 드론 역산 합 = 드론 탭 총공격 32,445", 7144 + 20160 + 5141 === 32445);
+
+{
+  const base = emptyDraft("빨뚜");
+  /* 실영상 18857: 같은 드론이 프레임마다 반복 + 별 5개를 5성으로 잘못 읽음 + 패시브 등급 비어 있음 */
+  const side = {
+    hidden: {
+      spirits: [
+        { label: "수령", level: 18 },
+        { label: "광룡", level: 24 },
+        { label: "무당벌레", level: 34 },
+      ],
+      sentinelLabel: "아크 라이트",
+      sentinelLevel: 150,
+      drones: [
+        {
+          label: "궁수자리",
+          element: "연소",
+          activeLv: 6,
+          level: 102,
+          star: 5,
+          atk: 7144,
+          hp: 42864,
+          passives: [
+            { label: "일반 공격 데미지 증가", grade: null, level: 6 },
+            { label: "방해 사격", grade: null, level: 6 },
+          ],
+        },
+        {
+          label: "궁수자리",
+          element: "연소",
+          activeLv: 6,
+          level: 102,
+          star: 5,
+          passives: [{ label: "일반 공격 데미지 증가", grade: "Green", level: 6 }],
+        },
+        { label: "화로자리", element: "연소", activeLv: 7, level: 200, star: 5, atk: 20160, hp: 120960, passives: [] },
+      ],
+      droneTotals: { atk: 32445, hp: 194669 },
+    },
+  } as unknown as import("../src/lib/parse-types").ParsedSide;
+  const res = applyHidden(base, side);
+  const dp = res.draft.dronePicks;
+  check("드론 중복 이름 합치기 — 2기만 슬롯에", Boolean(dp[0].id) && Boolean(dp[1].id) && !dp[2].id, JSON.stringify(dp.map((p) => p.id)));
+  check("궁수자리 성급 5성→역산 29성", dp[0].star === 29, String(dp[0].star));
+  check("화로자리 Lv.200 역산 31성", dp[1].star === 31, String(dp[1].star));
+  check("기혼 3기 모두 입력 (수령·광룡·무당벌레)", res.draft.spiritPicks.length === 3, JSON.stringify(res.draft.spiritPicks));
+  check("기혼 레벨 유지 18·24·34", JSON.stringify(res.draft.spiritPicks.map((p) => p.level)) === JSON.stringify([18, 24, 34]), JSON.stringify(res.draft.spiritPicks));
+  check(
+    "패시브 등급 경고는 중복 없이 한 줄 요약",
+    res.notes.length === 1 && res.notes[0].includes("등급 미확인") && res.notes[0].includes("방해 사격"),
+    JSON.stringify(res.notes),
+  );
+  check("등급이 있던 프레임의 값이 합쳐져 패시브 1개 적용", dp[0].passives.length === 1 && dp[0].passives[0].grade === "Green", JSON.stringify(dp[0].passives));
+  check("드론 탭 총공격·HP 저장", res.draft.fields.droneAtkTotal === "32445" && res.draft.fields.droneHpTotal === "194669");
+}
 
 console.log("");
 if (failed) {

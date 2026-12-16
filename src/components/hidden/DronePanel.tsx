@@ -19,7 +19,7 @@ import {
   round2,
 } from "@/lib/wf-db";
 import { KO_PASSIVE_NAME } from "@/lib/wf-names";
-import { DRONE_STAR_MAX, droneStat, starActiveLv, starStatPct } from "@/lib/drone-stats";
+import { DRONE_STAR_MAX, droneStat, inferDroneStar, starActiveLv, starStatPct } from "@/lib/drone-stats";
 import { CD_QUICKS, type FieldKey } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
 import { DataTable, PvpBadge } from "./DataTable";
@@ -106,6 +106,8 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
         const p = picks[slot] ?? emptyDronePick();
         const d = p.id ? DRONE_BY_ID.get(p.id) : null;
         const calc = dronePickStat(p);
+        /* 표시 공격/HP 가 함께 있으면 등급·레벨로 성급을 역산한다 (별 5개=5성 오인식 방지) */
+        const inferred = d ? inferDroneStar(d.grade, p.level ?? 1, p.shownAtk, p.shownHp) : null;
         return (
           <div key={slot} className={`slotbox${focusSlot === slot ? " on" : ""}`} onClick={() => setFocusSlot(slot)}>
             <div className="slothead">
@@ -145,7 +147,11 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                     <LevelInput
                       label={`드론 ${slot + 1} 레벨`}
                       value={p.level ?? 1}
-                      onCommit={(n) => setPick(slot, { level: n })}
+                      onCommit={(n) => {
+                        const inf = d ? inferDroneStar(d.grade, n, p.shownAtk, p.shownHp) : null;
+                        if (inf !== null) setPick(slot, { level: n, star: inf, activeLv: starActiveLv(inf) });
+                        else setPick(slot, { level: n });
+                      }}
                     />
                   </label>
                   <label className="fld">
@@ -189,6 +195,11 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                       <span className="mini">
                         {d.grade} Lv.{p.level ?? 1} · {p.star ?? 1}성(+{starStatPct(p.star ?? 1)}%)
                       </span>
+                      {inferred !== null && inferred !== (p.star ?? 1) && (
+                        <button type="button" className="btn sm" onClick={() => setStar(slot, inferred)}>
+                          표시 공격 기준 {inferred}성(+{starStatPct(inferred)}%)로 맞추기
+                        </button>
+                      )}
                     </>
                   ) : (
                     <span className="mini">등급·레벨·성급으로 계산할 수 없음</span>

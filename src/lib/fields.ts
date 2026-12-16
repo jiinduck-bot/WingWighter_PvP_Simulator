@@ -121,12 +121,12 @@ export const FIELDS: FieldDef[] = [
   { key: "fighterGap", label: "전투기 주기", short: "전투기주기", sheet: false, unit: "s", group: "weapon" },
   /* 2026-12-16 확정 크리 배율 — 무기별 크리티컬 피해 / 피해 감소(무기 상세 화면) */
   { key: "critStack", label: "와랑 중첩 (크리 +0.105/중첩)", short: "와랑", sheet: false, advanced: true, int: true, group: "weapon" },
-  { key: "mainCritDmg", label: "메인건 크리티컬 피해", short: "메인크피", sheet: false, unit: "%", group: "weapon" },
-  { key: "wingCritDmg", label: "윙건 크리티컬 피해", short: "윙크피", sheet: false, unit: "%", group: "weapon" },
-  { key: "missileCritDmg", label: "미사일 크리티컬 피해", short: "미사일크피", sheet: false, unit: "%", group: "weapon" },
-  { key: "mainCritDmgRes", label: "메인건 크리 피해 감소", short: "메인크피감", sheet: false, unit: "%", group: "weapon" },
-  { key: "wingCritDmgRes", label: "윙건 크리 피해 감소", short: "윙크피감", sheet: false, unit: "%", group: "weapon" },
-  { key: "missileCritDmgRes", label: "미사일 크리 피해 감소", short: "미사일크피감", sheet: false, unit: "%", group: "weapon" },
+  { key: "mainCritDmg", label: "메인건 크리티컬 피해", short: "메인크피", sheet: true, unit: "%", group: "weapon" },
+  { key: "wingCritDmg", label: "윙건 크리티컬 피해", short: "윙크피", sheet: true, unit: "%", group: "weapon" },
+  { key: "missileCritDmg", label: "미사일 크리티컬 피해", short: "미사일크피", sheet: true, unit: "%", group: "weapon" },
+  { key: "mainCritDmgRes", label: "메인건 크리 피해 감소", short: "메인크피감", sheet: true, unit: "%", group: "weapon" },
+  { key: "wingCritDmgRes", label: "윙건 크리 피해 감소", short: "윙크피감", sheet: true, unit: "%", group: "weapon" },
+  { key: "missileCritDmgRes", label: "미사일 크리 피해 감소", short: "미사일크피감", sheet: true, unit: "%", group: "weapon" },
   /* 드론 탭에 찍히는 합계(공격 = 게임이 말하는 드론 DPS). 레벨·성급을 알면 계산값이 이 자리를 대신한다 */
   { key: "droneAtkTotal", label: "드론 총공격 (탭 합계)", short: "드론총공", sheet: false, int: true },
   { key: "droneHpTotal", label: "드론 총 HP (탭 합계)", short: "드론총HP", sheet: false, int: true },
@@ -156,12 +156,6 @@ export type SheetKey = Exclude<
   | "fighterGap"
   | "allDmgUp"
   | "critStack"
-  | "mainCritDmg"
-  | "wingCritDmg"
-  | "missileCritDmg"
-  | "mainCritDmgRes"
-  | "wingCritDmgRes"
-  | "missileCritDmgRes"
   | "droneAtkTotal"
   | "droneHpTotal"
 >;

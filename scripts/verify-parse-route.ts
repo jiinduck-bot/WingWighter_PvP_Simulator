@@ -4,8 +4,8 @@
  *   npx tsx scripts/verify-parse-route.ts
  *
  * 확인하는 것:
- *  - 12장(스크린샷+동영상 프레임)까지 받아 Gemini 페이로드에 그대로 넣는지
- *  - 13장째는 잘라내는지(MAX_IMAGES = 12)
+ *  - 16장(스크린샷+동영상 프레임)까지 받아 Gemini 페이로드에 그대로 넣는지
+ *  - 17장째는 잘라내는지(MAX_IMAGES = 16)
  *  - Gemini JSON 응답을 ParsedSide로 정리·병합하는지
  *  - 키가 없을 때 503 missing_api_key로 안내하는지
  *  - 기본 모델이 503(혼잡)·429 면 짧은 지연 후 예비 모델로 폴백하는지
@@ -141,13 +141,13 @@ async function main() {
     modelCalls = [];
   };
 
-  console.log("\n[1] 12장을 그대로 판독에 넣는다");
+  console.log("\n[1] 16장을 그대로 판독에 넣는다");
   {
     useScript({});
-    const { status, json } = await call(Array.from({ length: 12 }, () => FRAME));
+    const { status, json } = await call(Array.from({ length: 16 }, () => FRAME));
     check(`HTTP 200 (${status})`, status === 200, String(status));
-    check(`Gemini에 12장 전달 (${receivedImages})`, receivedImages === 12, String(receivedImages));
-    check(`응답 images=12 (${json.images})`, json.images === 12, String(json.images));
+    check(`Gemini에 16장 전달 (${receivedImages})`, receivedImages === 16, String(receivedImages));
+    check(`응답 images=16 (${json.images})`, json.images === 16, String(json.images));
     const meta = json.meta as { confidence?: string; screens?: string[] } | undefined;
     check("신뢰도 high", meta?.confidence === "high", String(meta?.confidence));
     check("화면 목록 2개", (meta?.screens ?? []).length === 2, JSON.stringify(meta?.screens));
@@ -156,7 +156,7 @@ async function main() {
     check("닉네임 공백 정리", stats?.enemy?.name === "༒상대༒", String(stats?.enemy?.name));
     check("센티넬 sky 매핑", stats?.enemy?.sentinel === "sky", String(stats?.enemy?.sentinel));
     check("공격 속성 phys", stats?.enemy?.atkType === "phys", String(stats?.enemy?.atkType));
-    check("프롬프트에 프레임 병합 지시", receivedPrompt.includes("동영상 프레임") && receivedPrompt.includes("최대 12장"));
+    check("프롬프트에 프레임 병합 지시", receivedPrompt.includes("동영상 프레임") && receivedPrompt.includes("최대 16장"));
     check("프롬프트에 군단 태그 제거 지시", receivedPrompt.includes("대괄호"));
     check(
       `모델 경로가 gemini-3.5-flash-lite:generateContent (${receivedUrl})`,
@@ -184,13 +184,13 @@ async function main() {
     );
   }
 
-  console.log("\n[2] 13장째는 잘라낸다");
+  console.log("\n[2] 17장째는 잘라낸다");
   {
     useScript({});
-    const { status, json } = await call(Array.from({ length: 13 }, () => FRAME));
+    const { status, json } = await call(Array.from({ length: 17 }, () => FRAME));
     check(`HTTP 200 (${status})`, status === 200, String(status));
-    check(`Gemini에 12장만 (${receivedImages})`, receivedImages === 12, String(receivedImages));
-    check(`응답 images=12 (${json.images})`, json.images === 12, String(json.images));
+    check(`Gemini에 16장만 (${receivedImages})`, receivedImages === 16, String(receivedImages));
+    check(`응답 images=16 (${json.images})`, json.images === 16, String(json.images));
   }
 
   console.log("\n[3] 잘못된 본문은 400");
@@ -353,7 +353,7 @@ async function main() {
         ]),
       JSON.stringify(json.models),
     );
-    check(`maxImages=12 (${json.maxImages})`, json.maxImages === 12, String(json.maxImages));
+    check(`maxImages=16 (${json.maxImages})`, json.maxImages === 16, String(json.maxImages));
   }
 
   console.log("\n[11] ?probe=1 은 키에 열린 모델 목록으로 후보 가용성을 알려 준다");
@@ -380,6 +380,91 @@ async function main() {
       `available 목록에 generateContent 가능 3종 (${(json.available ?? []).join(",")})`,
       (json.available ?? []).length === 3,
       JSON.stringify(json.available),
+    );
+  }
+
+  console.log("\n[12] 무기별 크리티컬 피해 6항목 · 숨은 변수 중복 이름 합치기");
+  {
+    /* 실제 영상(18857·18860)에서 나온 형태: 같은 드론·기혼이 프레임마다 반복되고 패시브 등급이 비어 있다 */
+    const dupAnswer = {
+      players: [
+        {
+          position: "right",
+          name: "비도",
+          cp: 61_996_460,
+          hp: 1_344_616,
+          critDmg: 249.8,
+          critDmgRes: 38.5,
+          mainCritDmg: 84,
+          wingCritDmg: 82,
+          missileCritDmg: 86,
+          mainCritDmgRes: 29.6,
+          wingCritDmgRes: 29.6,
+          missileCritDmgRes: 31.4,
+          hidden: {
+            spirits: [
+              { label: "수령", level: 21 },
+              { label: "수령", level: 21 },
+              { label: "무당벌레", level: 35 },
+            ],
+            drones: [
+              {
+                label: "궁수자리",
+                level: 197,
+                star: 5,
+                passives: [{ label: "일반 공격 데미지 증가", grade: null, level: 7 }],
+              },
+              {
+                label: "궁수자리",
+                level: 197,
+                star: 5,
+                passives: [
+                  { label: "일반 공격 데미지 증가", grade: "Blue", level: 7 },
+                  { label: "쿨타임 감축", grade: "Green", level: 4 },
+                ],
+              },
+              { label: "궁수자리", level: 197 },
+              { label: "거문고자리", level: 125 },
+            ],
+          },
+        },
+      ],
+      confidence: "medium",
+      screens: ["속성 비교"],
+      notes: "",
+    };
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(dupAnswer) }] }, finishReason: "STOP" }] },
+      }),
+    });
+    const { status, json } = await call([FRAME]);
+    const enemy = (json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy ?? {};
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(`mainCritDmg 84 (${String(enemy.mainCritDmg)})`, enemy.mainCritDmg === 84, String(enemy.mainCritDmg));
+    check(`wingCritDmg 82 (${String(enemy.wingCritDmg)})`, enemy.wingCritDmg === 82, String(enemy.wingCritDmg));
+    check(`missileCritDmg 86 (${String(enemy.missileCritDmg)})`, enemy.missileCritDmg === 86, String(enemy.missileCritDmg));
+    check(`mainCritDmgRes 29.6 (${String(enemy.mainCritDmgRes)})`, enemy.mainCritDmgRes === 29.6, String(enemy.mainCritDmgRes));
+    check(`wingCritDmgRes 29.6 (${String(enemy.wingCritDmgRes)})`, enemy.wingCritDmgRes === 29.6, String(enemy.wingCritDmgRes));
+    check(`missileCritDmgRes 31.4 (${String(enemy.missileCritDmgRes)})`, enemy.missileCritDmgRes === 31.4, String(enemy.missileCritDmgRes));
+    check(`전체 critDmg 는 그대로 249.8 (${String(enemy.critDmg)})`, enemy.critDmg === 249.8, String(enemy.critDmg));
+    const hidden = enemy.hidden as {
+      spirits?: { label: string; level: number | null }[];
+      drones?: { label: string; passives: { label: string; grade: string | null; level: number | null }[] }[];
+    };
+    check(`기혼 중복 제거 2기 (${hidden.spirits?.length})`, hidden.spirits?.length === 2, JSON.stringify(hidden.spirits));
+    check(`드론 중복 제거 2기 (${hidden.drones?.length})`, hidden.drones?.length === 2, JSON.stringify(hidden.drones));
+    const arch = hidden.drones?.[0];
+    check(
+      `궁수자리 패시브 합치기 2개 (${arch?.passives.length})`,
+      arch?.passives.length === 2,
+      JSON.stringify(arch?.passives),
+    );
+    check(
+      `빈 등급은 뒤 프레임 등급으로 채움 (${arch?.passives[0]?.grade})`,
+      arch?.passives[0]?.grade === "Blue",
+      JSON.stringify(arch?.passives[0]),
     );
   }
 
