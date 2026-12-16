@@ -200,8 +200,8 @@ async function main() {
     const chars = res.frames.reduce((n, s) => n + s.length, 0);
     check(`축소 발생 (${res.picked}장 · q${res.quality})`, res.truncated);
     check(`문자 합계 ${chars.toLocaleString()} ≤ 4.1M`, chars <= 4_100_000, String(chars));
-    check("장수를 8장으로 줄임", res.picked === 8, String(res.picked));
-    check("품질 0.62", res.quality === 0.62, String(res.quality));
+    check(`장수를 9장으로 줄임 (${res.picked}장)`, res.picked === 9, String(res.picked));
+    check(`품질 0.5 (${res.quality})`, res.quality === 0.5, String(res.quality));
   }
 
   console.log("\n[4] maxFrames 옵션을 지킨다");

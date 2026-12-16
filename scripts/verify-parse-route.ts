@@ -4,8 +4,8 @@
  *   npx tsx scripts/verify-parse-route.ts
  *
  * 확인하는 것:
- *  - 22장(스크린샷+동영상 프레임)까지 받아 Gemini 페이로드에 그대로 넣는지
- *  - 23장째는 잘라내는지(MAX_IMAGES = 22)
+ *  - 26장(스크린샷+동영상 프레임)까지 받아 Gemini 페이로드에 그대로 넣는지
+ *  - 27장째는 잘라내는지(MAX_IMAGES = 26)
  *  - Gemini JSON 응답을 ParsedSide로 정리·병합하는지
  *  - 키가 없을 때 503 missing_api_key로 안내하는지
  *  - 기본 모델이 503(혼잡)·429 면 짧은 지연 후 예비 모델로 폴백하는지
@@ -141,13 +141,13 @@ async function main() {
     modelCalls = [];
   };
 
-  console.log("\n[1] 22장을 그대로 판독에 넣는다");
+  console.log("\n[1] 26장을 그대로 판독에 넣는다");
   {
     useScript({});
-    const { status, json } = await call(Array.from({ length: 22 }, () => FRAME));
+    const { status, json } = await call(Array.from({ length: 26 }, () => FRAME));
     check(`HTTP 200 (${status})`, status === 200, String(status));
-    check(`Gemini에 22장 전달 (${receivedImages})`, receivedImages === 22, String(receivedImages));
-    check(`응답 images=22 (${json.images})`, json.images === 22, String(json.images));
+    check(`Gemini에 26장 전달 (${receivedImages})`, receivedImages === 26, String(receivedImages));
+    check(`응답 images=26 (${json.images})`, json.images === 26, String(json.images));
     const meta = json.meta as { confidence?: string; screens?: string[] } | undefined;
     check("신뢰도 high", meta?.confidence === "high", String(meta?.confidence));
     check("화면 목록 2개", (meta?.screens ?? []).length === 2, JSON.stringify(meta?.screens));
@@ -156,7 +156,7 @@ async function main() {
     check("닉네임 공백 정리", stats?.enemy?.name === "༒상대༒", String(stats?.enemy?.name));
     check("센티넬 sky 매핑", stats?.enemy?.sentinel === "sky", String(stats?.enemy?.sentinel));
     check("공격 속성 phys", stats?.enemy?.atkType === "phys", String(stats?.enemy?.atkType));
-    check("프롬프트에 프레임 병합 지시", receivedPrompt.includes("동영상 프레임") && receivedPrompt.includes("최대 22장"));
+    check("프롬프트에 프레임 병합 지시", receivedPrompt.includes("동영상 프레임") && receivedPrompt.includes("최대 26장"));
     check("프롬프트에 군단 태그 제거 지시", receivedPrompt.includes("대괄호"));
     check(
       `모델 경로가 gemini-3.5-flash-lite:generateContent (${receivedUrl})`,
@@ -184,13 +184,13 @@ async function main() {
     );
   }
 
-  console.log("\n[2] 23장째는 잘라낸다");
+  console.log("\n[2] 27장째는 잘라낸다");
   {
     useScript({});
-    const { status, json } = await call(Array.from({ length: 23 }, () => FRAME));
+    const { status, json } = await call(Array.from({ length: 27 }, () => FRAME));
     check(`HTTP 200 (${status})`, status === 200, String(status));
-    check(`Gemini에 22장만 (${receivedImages})`, receivedImages === 22, String(receivedImages));
-    check(`응답 images=22 (${json.images})`, json.images === 22, String(json.images));
+    check(`Gemini에 26장만 (${receivedImages})`, receivedImages === 26, String(receivedImages));
+    check(`응답 images=26 (${json.images})`, json.images === 26, String(json.images));
   }
 
   console.log("\n[3] 잘못된 본문은 400");
@@ -353,7 +353,7 @@ async function main() {
         ]),
       JSON.stringify(json.models),
     );
-    check(`maxImages=22 (${json.maxImages})`, json.maxImages === 22, String(json.maxImages));
+    check(`maxImages=26 (${json.maxImages})`, json.maxImages === 26, String(json.maxImages));
   }
 
   console.log("\n[11] ?probe=1 은 키에 열린 모델 목록으로 후보 가용성을 알려 준다");

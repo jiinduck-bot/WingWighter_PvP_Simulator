@@ -8,13 +8,13 @@
  *   남는 장수는 스크롤 구간에 누적 이동량 비례로 배분해 상·중·하를 등간격으로 덮는다.
  *   (v5.2 이전: 시간 균등 12구간에서 움직임 최소 장면만 골라 완만한 스크롤의 하단이 누락됐다.)
  * - 고른 프레임은 폭 800px 이하 JPEG로 인코딩하고, 합계가 Vercel 요청 본문 한도 아래가 되도록
- *   품질(0.78 → 0.65 → …)과 장수(22 → 8 → …)를 자동으로 낮춘다.
+ *   품질(0.78 → 0.65 → …)과 장수(26 → …)를 자동으로 낮춘다.
  */
 
 /** 스캔 상한 프레임 수 (긴 영상도 0.4~0.8초 간격을 지킨다 — 48초 영상이면 0.8초 간격) */
 export const SCAN_LIMIT = 60;
-/** 기본 선택 프레임 수 (서버 MAX_PARSE_IMAGES=22 과 동일) */
-export const DEFAULT_MAX_FRAMES = 22;
+/** 기본 선택 프레임 수 (서버 MAX_PARSE_IMAGES=26 과 동일) */
+export const DEFAULT_MAX_FRAMES = 26;
 /** 프레임 base64 문자 합계 기본 상한 (Vercel 4.5MB 본문 안전치) */
 export const DEFAULT_TOTAL_CHARS = 4_100_000;
 /** 디코드된 바이트 합계 기본 상한 3.5MB */
@@ -640,33 +640,31 @@ export async function extractVideoFrames(file: File, opts: VideoFrameOptions = {
     let truncated = false;
     emit({ phase: "fit", scanned: samples.length, total: times.length, picked: frames.length });
 
-    // Vercel 4.5MB 본문 한도 안으로: 품질 → 장수 순서로 낮춘다.
-    for (let guard = 0; guard < 8; guard++) {
+    // Vercel 4.5MB 본문 한도 안으로: 품질을 먼저 낮추고(0.78 → 0.65 → 0.62), 그래도 넘치면
+    // 예산에 맞는 장수만큼만 양 끝을 살려 균등하게 남긴다(한 번에 8장으로 뚝 떨어뜨리지 않는다).
+    for (let guard = 0; guard < 12; guard++) {
       const chars = totalChars(frames);
       const bytes = estimateBytes(chars);
       if (chars <= maxTotalChars && bytes <= maxTotalBytes) break;
 
-      if (quality > 0.65) {
-        quality = 0.65;
-      } else if (selected.length > 8) {
-        selected = evenlyPick(selected, 8);
-        quality = 0.62;
-      } else if (quality > 0.55) {
-        quality = 0.55;
-      } else if (selected.length > 4) {
-        selected = evenlyPick(selected, 4);
-        quality = 0.5;
+      truncated = true;
+      if (quality > 0.62) {
+        quality = Math.max(0.62, Math.round((quality - 0.13) * 100) / 100);
+      } else if (selected.length > 1) {
+        const ratio = Math.min(0.9, (maxTotalChars / Math.max(1, chars)) * 0.96);
+        const keep = Math.max(1, Math.min(selected.length - 1, Math.floor(selected.length * ratio)));
+        selected = evenlyPick(selected, keep);
+        if (quality > 0.5) quality = 0.5;
       } else if (quality > 0.4) {
         quality = 0.4;
       } else {
         break;
       }
       frames = selected.map((canvas) => canvas.toDataURL("image/jpeg", quality));
-      truncated = true;
       emit({ phase: "fit", scanned: samples.length, total: times.length, picked: frames.length });
     }
 
-    // 캔버스 메모리 해제 (모바일에서 22장 × 800px도 부담)
+    // 캔버스 메모리 해제 (모바일에서 26장 × 800px도 부담)
     for (const canvas of picked) {
       canvas.width = 0;
       canvas.height = 0;
