@@ -23,6 +23,7 @@ import { DRONE_STAR_MAX, droneStat, starActiveLv, starColorKo, starStatPct } fro
 import { CD_QUICKS, type FieldKey } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
 import { DataTable, PvpBadge } from "./DataTable";
+import LevelInput from "./LevelInput";
 
 /** 패시브 계열 표시명 — 인게임 이름이 확인된 것은 `한국어 (English)` */
 function passiveName(cat: number, en: string): string {
@@ -141,16 +142,10 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                 <div className="grid3" style={{ marginTop: 6 }}>
                   <label className="fld">
                     <span className="fld-label">레벨</span>
-                    <input
-                      className="fld-input"
-                      type="text"
-                      inputMode="numeric"
-                      value={String(p.level ?? 1)}
-                      onChange={(e) => {
-                        const n = Number(String(e.target.value).replace(/[^0-9]/g, ""));
-                        setPick(slot, { level: Math.max(1, Math.min(200, Number.isFinite(n) && n > 0 ? n : 1)) });
-                      }}
-                      aria-label={`드론 ${slot + 1} 레벨`}
+                    <LevelInput
+                      label={`드론 ${slot + 1} 레벨`}
+                      value={p.level ?? 1}
+                      onCommit={(n) => setPick(slot, { level: n })}
                     />
                   </label>
                   <label className="fld">

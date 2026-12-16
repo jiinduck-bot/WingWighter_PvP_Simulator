@@ -5,6 +5,7 @@ import { engineKeyOfSentinel, sentinelApply, sentinelSkillLevel } from "@/lib/wf
 import { KO_SENTINEL_RIDER, SENTINEL_BY_ID, WF, displayName, round2 } from "@/lib/wf-db";
 import { KO_SENTINEL_ATTR } from "@/lib/wf-names";
 import { DataTable } from "./DataTable";
+import LevelInput from "./LevelInput";
 
 /**
  * 센티넬 21종 — 고르기만 하면 공개 데이터의 액티브·패시브가 그대로 엔진에 들어간다.
@@ -57,19 +58,15 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
         <div className="row" style={{ gap: 8, marginTop: 7 }}>
           <label className="numfield" style={{ flex: 1 }}>
             센티넬 Lv.
-            <input
-              className="fld-input"
-              type="number"
+            <LevelInput
+              label="센티넬 레벨"
+              value={pick.level}
               min={1}
               max={150}
-              value={pick.level}
-              onChange={(e) =>
-                onDraft({
-                  ...draft,
-                  sentinelPick: { id: pick.id as number, level: Math.max(1, Math.min(150, Math.round(Number(e.target.value)))) },
-                })
+              digits={3}
+              onCommit={(n) =>
+                onDraft({ ...draft, sentinelPick: { id: pick.id as number, level: n } })
               }
-              aria-label="센티넬 레벨"
             />
           </label>
           <span className="mini">스킬 {skillLv}단계 (Lv.{apply?.active.gate ?? 1} 해제)</span>
