@@ -14,7 +14,7 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
  * - 계정에서 못 쓰는 모델(400/403/404)은 그 자리에서 건너뛰고 다음 후보로 간다.
  * - 환경변수 GEMINI_FALLBACK_MODELS(쉼표 구분)로 앞쪽에 끼워 넣을 수 있다.
  */
-const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+const FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
 /** 혼잡 후 다음 모델을 부르기 전 짧은 지연 (연속 스파이크 회피) */
 const FALLBACK_DELAY_MS = 600;
 /** 요청 전체 예산 — Vercel maxDuration(60초) 안쪽 */

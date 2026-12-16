@@ -75,6 +75,7 @@ async function main() {
           JSON.stringify({
             models: [
               { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent", "countTokens"] },
+              { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
               { name: "models/gemini-3.5-flash", supportedGenerationMethods: ["generateContent"] },
               { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["countTokens"] },
             ],
@@ -222,14 +223,26 @@ async function main() {
     const elapsed = Date.now() - t0;
     const order = modelCalls.map((c) => c.model);
     check(`HTTP 200 (${status})`, status === 200, String(status));
-    check(`1차 모델 → 예비 모델 순서 (${order.join(" → ")})`, order[0] === "gemini-3.5-flash-lite" && order[1] === "gemini-3.5-flash", order.join(","));
-    check(`응답 model=gemini-3.5-flash (${json.model})`, json.model === "gemini-3.5-flash", String(json.model));
+    check(
+      `1차 모델 → 예비 모델 순서 (${order.join(" → ")})`,
+      order[0] === "gemini-3.5-flash-lite" && order[1] === "gemini-flash-lite-latest",
+      order.join(","),
+    );
+    check(
+      `응답 model=gemini-flash-lite-latest (${json.model})`,
+      json.model === "gemini-flash-lite-latest",
+      String(json.model),
+    );
     check("fallback=true 표시", json.fallback === true, String(json.fallback));
     const tried = (json.triedModels ?? []) as string[];
     check(`triedModels 에 503 기록 (${tried.join(",")})`, tried[0] === "gemini-3.5-flash-lite:503", JSON.stringify(tried));
     check(`폴백 전 600ms 이상 대기 (${elapsed}ms)`, modelCalls[1].at - modelCalls[0].at >= 550, String(modelCalls[1].at - modelCalls[0].at));
-    const fbThinking = modelCalls[1].generationConfig.thinkingConfig as Record<string, unknown> | undefined;
-    check("폴백 모델도 thinkingLevel=MINIMAL(3.5 계열)", fbThinking?.thinkingLevel === "MINIMAL", JSON.stringify(fbThinking));
+    const aliasThinking = modelCalls[1].generationConfig.thinkingConfig;
+    check(
+      "별칭(-latest)은 thinking 설정 없이(해석된 계열 불명) temperature 만",
+      aliasThinking === undefined && typeof modelCalls[1].generationConfig.temperature === "number",
+      JSON.stringify(modelCalls[1].generationConfig),
+    );
     check("폴백 모델도 판독 결과 정상", (json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy?.cp === 60_557_464);
   }
 
@@ -240,31 +253,36 @@ async function main() {
     });
     const { status, json } = await call([FRAME]);
     check(`HTTP 200 (${status})`, status === 200, String(status));
-    check(`예비 모델로 폴백 (${String(json.model)})`, json.model === "gemini-3.5-flash", String(json.model));
+    check(
+      `예비 모델로 폴백 (${String(json.model)})`,
+      json.model === "gemini-flash-lite-latest",
+      String(json.model),
+    );
     check("fallback=true", json.fallback === true, String(json.fallback));
   }
 
-  console.log("\n[7] 400/403/404(계정 미제공)는 즉시 다음 후보로 — 2.5 계열 thinking 분기");
+  console.log("\n[7] 400/403/404(계정 미제공)는 즉시 다음 후보로 — 3.8 계열 thinking 분기");
   {
     useScript({
       "gemini-3.5-flash-lite": () => ({ status: 404, message: "models/gemini-3.5-flash-lite is not found for API version v1beta" }),
-      "gemini-3.5-flash": () => ({ status: 400, message: "Model not available for this API key" }),
-      "gemini-2.5-flash-lite": () => null,
+      "gemini-flash-lite-latest": () => ({ status: 400, message: "Model not available for this API key" }),
+      "gemini-3.8-flash": () => null,
     });
     const { status, json } = await call([FRAME]);
     const order = modelCalls.map((c) => c.model);
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(
-      `404 → 400 → 2.5-flash-lite 순서 (${order.join(" → ")})`,
-      JSON.stringify(order) === JSON.stringify(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]),
+      `404 → 400 → 3.8-flash 순서 (${order.join(" → ")})`,
+      JSON.stringify(order) ===
+        JSON.stringify(["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"]),
       order.join(","),
     );
-    check(`응답 model=gemini-2.5-flash-lite (${String(json.model)})`, json.model === "gemini-2.5-flash-lite", String(json.model));
+    check(`응답 model=gemini-3.8-flash (${String(json.model)})`, json.model === "gemini-3.8-flash", String(json.model));
     const cfg = modelCalls[2].generationConfig;
     const thinking = cfg.thinkingConfig as Record<string, unknown> | undefined;
-    check("2.5 계열은 thinkingBudget=0", thinking?.thinkingBudget === 0, JSON.stringify(thinking));
-    check("2.5 계열은 thinkingLevel 미사용", thinking !== undefined && !("thinkingLevel" in thinking), JSON.stringify(thinking));
-    check("2.5 계열은 temperature 전송", typeof cfg.temperature === "number", String(cfg.temperature));
+    check("3.8 계열은 thinkingLevel=MINIMAL", thinking?.thinkingLevel === "MINIMAL", JSON.stringify(thinking));
+    check("3.8 계열은 thinkingBudget 미사용", thinking !== undefined && !("thinkingBudget" in thinking), JSON.stringify(thinking));
+    check("3.8 계열은 temperature 미전송", !("temperature" in cfg), JSON.stringify(cfg));
   }
 
   console.log("\n[8] 예비 모델이 응답 없이 매달리면 14초 상한으로 끊고 다음 후보로");
@@ -272,8 +290,8 @@ async function main() {
     useScript({
       "gemini-3.5-flash-lite": () => ({ status: 503, message: "high demand" }),
       /* 30초 뒤에야 응답 — 14초 상한에 걸려야 한다 */
-      "gemini-3.5-flash": () => ({ status: 200, body: geminiSuccess(), delayMs: 30_000 }),
-      "gemini-2.5-flash-lite": () => null,
+      "gemini-flash-lite-latest": () => ({ status: 200, body: geminiSuccess(), delayMs: 30_000 }),
+      "gemini-3.8-flash": () => null,
     });
     const t0 = Date.now();
     const { status, json } = await call([FRAME]);
@@ -282,13 +300,18 @@ async function main() {
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(
       `예비 1번 상한 후 다음 후보로 (${order.join(" → ")})`,
-      JSON.stringify(order) === JSON.stringify(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]),
+      JSON.stringify(order) ===
+        JSON.stringify(["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"]),
       order.join(","),
     );
-    check(`응답 model=gemini-2.5-flash-lite (${String(json.model)})`, json.model === "gemini-2.5-flash-lite", String(json.model));
+    check(`응답 model=gemini-3.8-flash (${String(json.model)})`, json.model === "gemini-3.8-flash", String(json.model));
     check(`매달리지 않고 14~20초 안에 끊었다 (${elapsed}ms)`, elapsed >= 13_000 && elapsed < 21_000, String(elapsed));
     const tried = (json.triedModels ?? []) as string[];
-    check(`triedModels 에 timeout 기록 (${tried.join(",")})`, tried.includes("gemini-3.5-flash:timeout"), JSON.stringify(tried));
+    check(
+      `triedModels 에 timeout 기록 (${tried.join(",")})`,
+      tried.includes("gemini-flash-lite-latest:timeout"),
+      JSON.stringify(tried),
+    );
   }
 
   console.log("\n[9] 모든 후보가 혼잡하면 503 busy + 한글 안내");
@@ -296,9 +319,10 @@ async function main() {
     const congested = () => ({ status: 503, message: "The model is overloaded. Please try again later." });
     useScript({
       "gemini-3.5-flash-lite": congested,
+      "gemini-flash-lite-latest": congested,
+      "gemini-3.8-flash": congested,
       "gemini-3.5-flash": congested,
       "gemini-2.5-flash-lite": congested,
-      "gemini-2.5-flash": congested,
     });
     const { status, json } = await call([FRAME]);
     check(`HTTP 503 (${status})`, status === 503, String(status));
@@ -309,7 +333,7 @@ async function main() {
       String(json.message),
     );
     const tried = (json.triedModels ?? []) as string[];
-    check(`후보 4개 모두 시도 (${tried.length})`, tried.length === 4, JSON.stringify(tried));
+    check(`후보 5개 모두 시도 (${tried.length})`, tried.length === 5, JSON.stringify(tried));
   }
 
   console.log("\n[10] GET 은 기본 모델과 폴백 후보 목록을 알려 준다");
@@ -318,9 +342,15 @@ async function main() {
     const json = (await res.json()) as { model?: string; models?: string[]; maxImages?: number };
     check(`model=gemini-3.5-flash-lite (${String(json.model)})`, json.model === "gemini-3.5-flash-lite", String(json.model));
     check(
-      `models 후보 4개 (${(json.models ?? []).join(",")})`,
+      `models 후보 5개 (${(json.models ?? []).join(",")})`,
       JSON.stringify(json.models) ===
-        JSON.stringify(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"]),
+        JSON.stringify([
+          "gemini-3.5-flash-lite",
+          "gemini-flash-lite-latest",
+          "gemini-3.8-flash",
+          "gemini-3.5-flash",
+          "gemini-2.5-flash-lite",
+        ]),
       JSON.stringify(json.models),
     );
     check(`maxImages=12 (${json.maxImages})`, json.maxImages === 12, String(json.maxImages));
@@ -337,16 +367,20 @@ async function main() {
     const avail = json.candidateAvailability ?? [];
     check(`probe ok (${json.ok})`, json.ok === true, String(json.ok));
     check(
-      `3.5-flash-lite 사용 가능 (${JSON.stringify(avail[0])})`,
-      avail.find((a) => a.model === "gemini-3.5-flash-lite")?.available === true,
-      JSON.stringify(avail[0]),
+      `3.8-flash 사용 가능 (${JSON.stringify(avail.find((a) => a.model === "gemini-3.8-flash"))})`,
+      avail.find((a) => a.model === "gemini-3.8-flash")?.available === true,
+      JSON.stringify(avail),
     );
     check(
-      `2.5-flash-lite 는 generateContent 미지원으로 불가 (${JSON.stringify(avail[2])})`,
+      `2.5-flash-lite 는 generateContent 미지원으로 불가 (${JSON.stringify(avail.find((a) => a.model === "gemini-2.5-flash-lite"))})`,
       avail.find((a) => a.model === "gemini-2.5-flash-lite")?.available === false,
-      JSON.stringify(avail[2]),
+      JSON.stringify(avail),
     );
-    check(`available 목록에 3.5 계열 2종 (${(json.available ?? []).join(",")})`, (json.available ?? []).length === 2, JSON.stringify(json.available));
+    check(
+      `available 목록에 generateContent 가능 3종 (${(json.available ?? []).join(",")})`,
+      (json.available ?? []).length === 3,
+      JSON.stringify(json.available),
+    );
   }
 
   mock.close();
