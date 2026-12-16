@@ -1,4 +1,5 @@
 import type { ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName } from "./parse-types";
+import { VIEW_KEYS, type ViewKey } from "./fields";
 import type { SentinelKey } from "./sim-engine";
 
 /** 스탯 화면에서 읽어 오는 항목 */
@@ -89,6 +90,46 @@ export const BOUNDS: Record<NumKey, [number, number]> = {
   missileCritDmgRes: [0, 3000],
 };
 
+/**
+ * 인게임 '속성 정보' 창의 참고 행(PvP 미반영) 28개.
+ * `fields.ts`의 창 순서를 그대로 쓴다 — 화면·프롬프트·저장이 모두 이 순서다.
+ */
+export const VIEW_NUM_KEYS: readonly ViewKey[] = VIEW_KEYS;
+
+export type ViewNumKey = ViewKey;
+
+/** 참고 행은 화면 표시용이므로 범위만 느슨하게 지킨다(벗어나면 버린다) */
+export const VIEW_BOUNDS: Record<ViewKey, [number, number]> = {
+  viewElecUp: [-200, 5000],
+  viewElecDown: [-200, 5000],
+  viewReflectDown: [-200, 5000],
+  viewAllDmgUp: [-200, 3000],
+  viewAirDmgUp: [-200, 5000],
+  viewAirDmgDown: [-200, 5000],
+  viewGroundDmgUp: [-200, 5000],
+  viewGroundDmgDown: [-200, 5000],
+  viewBossDmgUp: [-200, 5000],
+  viewBossDmgDown: [-200, 5000],
+  viewMissileTakenDown: [-200, 3000],
+  viewEliteDmgUp: [-200, 5000],
+  viewEliteDmgDown: [-200, 5000],
+  viewNormalDmgUp: [-200, 5000],
+  viewNormalDmgDown: [-200, 5000],
+  viewMainTakenDown: [-200, 3000],
+  viewWingTakenDown: [-200, 3000],
+  viewMainCritRate: [-200, 3000],
+  viewMainCritRes: [-200, 3000],
+  viewWingCritRate: [-200, 3000],
+  viewWingCritRes: [-200, 3000],
+  viewMissileCritRate: [-200, 3000],
+  viewMissileCritRes: [-200, 3000],
+  viewAirAtk: [0, 100_000_000],
+  viewGroundAtk: [0, 100_000_000],
+  viewBossAtk: [0, 100_000_000],
+  viewEliteAtk: [0, 100_000_000],
+  viewNormalAtk: [0, 100_000_000],
+};
+
 export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fighter)'의 PvP 스탯 화면을 읽는 판독기입니다.
 첨부된 이미지는 사용자가 고른 스크린샷 또는 비교 동영상에서 자동 추출한 프레임이며, 최대 26장입니다.
 각 장은 상대(또는 본인)의 '속성 정보'·'속성 비교'·'전투 기록' 화면이고, 스크롤되어 항목이 장마다 나뉠 수 있습니다.
@@ -126,59 +167,115 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 - 화면 위/모서리의 효과·버프 표시와 재화(예: '연소_연약', '연소 강화 +', 별·다이아 숫자)는 닉네임이 아닙니다. 닉네임은 프로필·전투 기록·비교 화면에 이름으로 적혀 있을 때만 쓰고, 없으면 null로 두세요.
 - 같은 플레이어가 여러 장에 나오면 중복은 무시하고 가장 선명한 값을 씁니다.
 
-## 항목 매핑 (표의 표기와 화면 표기가 달라도 같은 항목이면 읽습니다)
+## 인게임 '속성 정보' 창의 행 순서 (2026-12-16 스샷 4장으로 확정)
+'속성 정보' 창은 항상 이 순서로 나옵니다. 위→아래로 순서대로 읽고, **행 이름**으로 값을 옮기세요.
+[헤더]      닉네임 · 전투력 · 공격 속성(물리/에너지)
+[기본 속성]  메인건 공격 → 윙건 공격 → 미사일 공격 → HP
+[전투 속성]  크리티컬률 → 회피율 → 전기 강화 → 연소 강화 → 반사 강화
+[전투 저항]  크리티컬 저항 → 명중률 → 전기 약화 → 연소 약화 → 반사 약화
+[특수 속성]  (52행, 순서 고정)
+  물리 방어 격파 → 물리 방어 → 에너지 방어 격파 → 에너지 방어 → 최종 피해 증가 → 최종 피해 감소 →
+  센티넬 강화 → 센티넬 약화 → 치료 강화 → 치료 약화 → 모든 적 대한 데미지 증가 → 모든 적에서 받은 데미지 감소 →
+  PVP 데미지 → PVP 데미지 감소 → 대공 데미지 증가 → 공중 적에서 받은 데미지 감소 → 대지/대해 데미지 증가 →
+  지면/해면 적에서 받은 데미지 감소 → 보스에 대한 데미지 증가 → 보스에서 받은 데미지 감소 → 미사일에서 받은 데미지 감소 →
+  엘리트 적에 대한 데미지 증가 → 엘리트 적에서 받은 데미지 감소 → 일반 적에 대한 데미지 증가 → 일반 적에서 받은 데미지 감소 →
+  메인건 데미지 증가 → 메인건에서 받은 데미지 감소 → 윙건 데미지 증가 → 윙건에서 받은 데미지 감소 → 미사일 데미지 증가 →
+  메인건 공격 속도 → 윙건 공격 속도 → 미사일 공격 속도 → 크리티컬 피해 → 크리티컬 피해 감소 →
+  메인건 크리티컬률 → 메인 크리티컬 저항 → 윙건 크리티컬률 → 윙건 크리티컬 저항 → 미사일 크리티컬률 → 미사일 크리티컬 저항 →
+  메인건 크리티컬 데미지 → 메인건 크리티컬 데미지 감소 → 윙건 크리티컬 데미지 → 윙건 크리티컬 데미지 감소 →
+  미사일 크리티컬 데미지 → 미사일 크리티컬 데미지 감소 → 대공 공격 → 대지/대해 공격 → 보스에 대한 공격 →
+  엘리트 적에 대한 공격 → 일반 적에 대한 공격
+'속성 비교' 화면은 이 중 일부 행만 좌우로 보여 줍니다. 행 이름이 보이면 그 순서 안에서 몇 번째 줄인지로 정렬을 확인하세요.
+
+## ① PvP 계산 항목 (39개 — 최우선, 정확도가 승률을 바꿉니다)
+표의 표기와 화면 표기가 달라도 같은 항목이면 읽습니다. 이 39개를 **먼저 전부** 채우세요.
 | 필드 | 화면 표기 | 형식 |
 | cp | 전투력 / 상대편 전투력 (헤더) | 정수 |
+| mainAtk | 메인건 공격 / 메인건 공격력 | 정수 |
+| wingAtk | 윙건 공격 / 윙건 공격력 | 정수 |
+| missileAtk | 미사일 공격 / 미사일 공격력 | 정수 |
 | hp | HP / 최대 HP | 정수 |
+| crit | 크리티컬률 | % |
+| dodge | 회피율 | % |
+| burnUp | 연소 강화 | % |
+| reflectUp | 반사 강화 | % |
+| critRes | 크리티컬 저항 | % |
+| acc | 명중률 | % |
+| burnDown | 연소 약화 | % |
 | physBreak | 물리 방어 격파 | 정수 |
 | physDef | 물리 방어 | 정수 |
 | engBreak | 에너지 방어 격파 | 정수 |
 | engDef | 에너지 방어 | 정수 |
-| mainAtk | 메인건 공격 / 메인건 공격력 | 정수 |
-| wingAtk | 윙건 공격 / 윙건 공격력 | 정수 |
-| missileAtk | 미사일 공격 / 미사일 공격력 | 정수 |
+| dmgUp | 최종 피해 증가 | % |
+| dmgRed | 최종 피해 감소 | % |
+| sentUp | 센티넬 강화 | % |
+| sentDown | 센티넬 약화 | % |
+| healUp | 치료 강화 / 치유 강화 | % |
+| healDown | 치료 약화 / 치유 약화 | % |
+| allDmgDown | 모든 적에서 받은 데미지 감소 (= 모든 적 피해 감소) | % |
+| pvpUp | PVP 데미지 | % |
+| pvpDown | PVP 데미지 감소 (= PVP 피해 감소) | % |
 | mainDmgUp | 메인건 데미지 증가 (= 메인건 피해 증가) | % |
 | wingDmgUp | 윙건 데미지 증가 (= 윙건 피해 증가) | % |
 | missileDmgUp | 미사일 데미지 증가 (= 미사일 피해 증가) | % |
 | mainAs | 메인건 공격 속도 | % |
 | wingAs | 윙건 공격 속도 | % |
 | missileAs | 미사일 공격 속도 | % |
-| acc | 명중률 | % |
-| dodge | 회피율 | % |
-| crit | 크리티컬률 | % |
-| critRes | 크리티컬 저항 | % |
 | critDmg | 크리티컬 피해 | % |
 | critDmgRes | 크리티컬 피해 감소 | % |
-| dmgUp | 최종 피해 증가 | % |
-| dmgRed | 최종 피해 감소 | % |
-| pvpUp | PVP 데미지 | % |
-| pvpDown | PVP 데미지 감소 (= PVP 피해 감소) | % |
-| allDmgDown | 모든 적에서 받은 데미지 감소 (= 모든 적 피해 감소) | % |
-| healUp | 치료 강화 / 치유 강화 | % |
-| healDown | 치료 약화 / 치유 약화 | % |
-| sentUp | 센티넬 강화 | % |
-| sentDown | 센티넬 약화 | % |
-| burnUp | 연소 강화 | % |
-| burnDown | 연소 약화 | % |
-| reflectUp | 반사 강화 | % |
 | mainCritDmg | 메인건 크리티컬 데미지 (= 메인건 크리티컬 피해) | % |
-| wingCritDmg | 윙건 크리티컬 데미지 (= 윙건 크리티컬 피해) | % |
-| missileCritDmg | 미사일 크리티컬 데미지 (= 미사일 크리티컬 피해) | % |
 | mainCritDmgRes | 메인건 크리티컬 데미지 감소 (= 메인건 크리티컬 피해 감소) | % |
+| wingCritDmg | 윙건 크리티컬 데미지 (= 윙건 크리티컬 피해) | % |
 | wingCritDmgRes | 윙건 크리티컬 데미지 감소 (= 윙건 크리티컬 피해 감소) | % |
+| missileCritDmg | 미사일 크리티컬 데미지 (= 미사일 크리티컬 피해) | % |
 | missileCritDmgRes | 미사일 크리티컬 데미지 감소 (= 미사일 크리티컬 피해 감소) | % |
 
+## ② 참고 항목 (28개 — view 객체에 적고, 계산에는 쓰지 않습니다)
+앱은 이 값들을 인게임 창과 같은 자리에 그대로 보여 주기만 합니다.
+**①을 다 채운 뒤에** 읽으세요. ②가 확실치 않으면 null로 두고, ①의 정확도를 절대 깎지 마세요.
+| 필드 | 화면 표기 | 형식 |
+| viewElecUp | 전기 강화 (전투 속성) | % |
+| viewElecDown | 전기 약화 (전투 저항) | % |
+| viewReflectDown | 반사 약화 (전투 저항) | % |
+| viewAllDmgUp | 모든 적 대한 데미지 증가 | % |
+| viewAirDmgUp | 대공 데미지 증가 | % |
+| viewAirDmgDown | 공중 적에서 받은 데미지 감소 | % |
+| viewGroundDmgUp | 대지/대해 데미지 증가 | % |
+| viewGroundDmgDown | 지면/해면 적에서 받은 데미지 감소 | % |
+| viewBossDmgUp | 보스에 대한 데미지 증가 | % |
+| viewBossDmgDown | 보스에서 받은 데미지 감소 | % |
+| viewMissileTakenDown | 미사일에서 받은 데미지 감소 | % |
+| viewEliteDmgUp | 엘리트 적에 대한 데미지 증가 | % |
+| viewEliteDmgDown | 엘리트 적에서 받은 데미지 감소 | % |
+| viewNormalDmgUp | 일반 적에 대한 데미지 증가 | % |
+| viewNormalDmgDown | 일반 적에서 받은 데미지 감소 | % |
+| viewMainTakenDown | 메인건에서 받은 데미지 감소 | % |
+| viewWingTakenDown | 윙건에서 받은 데미지 감소 | % |
+| viewMainCritRate | 메인건 크리티컬률 | % |
+| viewMainCritRes | 메인 크리티컬 저항 | % |
+| viewWingCritRate | 윙건 크리티컬률 | % |
+| viewWingCritRes | 윙건 크리티컬 저항 | % |
+| viewMissileCritRate | 미사일 크리티컬률 | % |
+| viewMissileCritRes | 미사일 크리티컬 저항 | % |
+| viewAirAtk | 대공 공격 | 정수 |
+| viewGroundAtk | 대지/대해 공격 (0인 경우가 많음) | 정수 |
+| viewBossAtk | 보스에 대한 공격 | 정수 |
+| viewEliteAtk | 엘리트 적에 대한 공격 | 정수 |
+| viewNormalAtk | 일반 적에 대한 공격 | 정수 |
+
 ## 절대 하지 말 것
-- '메인건/윙건/미사일 크리티컬률'과 '메인/윙건/미사일 크리티컬 저항'은 위 항목에 쓰지 마세요. (예: '메인건 크리티컬률 38.40%'는 crit이 아닙니다.) 단, 무기별 '크리티컬 데미지'와 '크리티컬 데미지 감소'는 아래처럼 반드시 각각의 항목(mainCritDmg·wingCritDmg·missileCritDmg·mainCritDmgRes·wingCritDmgRes·missileCritDmgRes)으로 읽으세요. 이 6개는 critDmg·critDmgRes(전체 크리티컬 피해/감소)와 다른 값입니다.
+- ②의 값은 ①의 어느 필드에도 넣지 마세요. ①의 값도 ②에 넣지 마세요. 행 이름이 다르면 다른 값입니다.
+- '메인건/윙건/미사일 크리티컬률'과 '메인/윙건/미사일 크리티컬 저항'은 ②의 viewMainCritRate·viewMainCritRes·viewWingCritRate·viewWingCritRes·viewMissileCritRate·viewMissileCritRes 에만 적으세요. (예: '메인건 크리티컬률 38.40%'는 crit이 아닙니다.)
+  단, 무기별 '크리티컬 데미지'와 '크리티컬 데미지 감소'는 ①의 mainCritDmg·wingCritDmg·missileCritDmg·mainCritDmgRes·wingCritDmgRes·missileCritDmgRes 로 반드시 읽으세요. 이 6개는 critDmg·critDmgRes(전체 크리티컬 피해/감소)와 다른 값입니다.
   예: '메인건 크리티컬 데미지 84.00%' → mainCritDmg 84, '윙건 크리티컬 데미지 감소 29.60%' → wingCritDmgRes 29.6
-- 무기별 '피해 증가'(mainDmgUp·wingDmgUp·missileDmgUp)와 '공격 속도'(mainAs·wingAs·missileAs), '메인건 공격·윙건 공격·미사일 공격' 수치는 반대로 반드시 위 표대로 읽으세요. 이 값들이 있으면 시뮬레이터가 1발 피해를 직접 계산합니다.
-- '전기 강화/약화', '반사 약화'는 쓰지 마세요. ('반사 강화'는 위 표대로 reflectUp에 읽습니다.)
-- '모든 적에 대한 데미지 증가'(0.00% 같은 행)는 dmgUp(최종 피해 증가)이 아닙니다. 쓰지 마세요.
-- 무기별로 받는 피해 감소 행('메인건에서 받은 데미지 감소', '윙건에서 받은 데미지 감소', '미사일에서 받은 데미지 감소')은 쓰지 마세요.
-- 대상별 행('대공 데미지 증가', '공중 적에서 받은 데미지 감소', '대지/대해 데미지 증가', '지면/해면 적에서 받은 데미지 감소', '보스에 대한 데미지 증가', '보스에서 받은 데미지 감소', '엘리트 적에 대한/에서 받은 데미지 증가·감소', '일반 적에 대한/에서 받은 데미지 증가·감소')은 쓰지 마세요.
-- 공격력 행('대공 공격', '대지/대해 공격', '보스에 대한 공격', '엘리트 적에 대한 공격', '일반 적에 대한 공격')은 mainAtk·wingAtk·missileAtk가 아닙니다. 쓰지 마세요.
-- '물리 방어 격파 / 물리 방어 / 에너지 방어 격파 / 에너지 방어' 네 줄은 반드시 위 표의 physBreak·physDef·engBreak·engDef로 읽으세요. 이 넷은 상대의 공격 속성에 따라 피해를 바꿉니다. 단 '물리 강화/약화'처럼 다른 이름의 행은 쓰지 마세요.
-- 단, 비교창 하단의 'PVP 데미지', 'PVP 데미지 감소', '모든 적에서 받은 데미지 감소'는 반드시 읽어 pvpUp·pvpDown·allDmgDown에 넣으세요. 이 셋은 승률을 크게 바꿉니다.
+- 무기별 '데미지 증가'(mainDmgUp·wingDmgUp·missileDmgUp)와 '공격 속도'(mainAs·wingAs·missileAs), '메인건 공격·윙건 공격·미사일 공격' 수치는 반드시 ① 표대로 읽으세요. 이 값들이 있으면 시뮬레이터가 1발 피해를 직접 계산합니다.
+- '전기 강화'·'전기 약화'·'반사 약화'는 ②의 viewElecUp·viewElecDown·viewReflectDown 에만. ('반사 강화'는 ①의 reflectUp 입니다.)
+- '모든 적 대한 데미지 증가'(0.00% 같은 행)는 ②의 viewAllDmgUp 에만. dmgUp(최종 피해 증가)이 아닙니다.
+- 무기별로 받는 피해 감소 행('메인건에서 받은 데미지 감소', '윙건에서 받은 데미지 감소', '미사일에서 받은 데미지 감소')은 ②의 viewMainTakenDown·viewWingTakenDown·viewMissileTakenDown 에만.
+- 대상별 행('대공 데미지 증가', '공중 적에서 받은 데미지 감소', '대지/대해 데미지 증가', '지면/해면 적에서 받은 데미지 감소', '보스에 대한 데미지 증가', '보스에서 받은 데미지 감소', '엘리트 적에 대한/에서 받은 데미지 증가·감소', '일반 적에 대한/에서 받은 데미지 증가·감소')은 ②의 해당 view 필드에만.
+- 공격력 행('대공 공격', '대지/대해 공격', '보스에 대한 공격', '엘리트 적에 대한 공격', '일반 적에 대한 공격')은 ②의 viewAirAtk·viewGroundAtk·viewBossAtk·viewEliteAtk·viewNormalAtk 에만. mainAtk·wingAtk·missileAtk가 아닙니다.
+- '물리 방어 격파 / 물리 방어 / 에너지 방어 격파 / 에너지 방어' 네 줄은 반드시 ①의 physBreak·physDef·engBreak·engDef로 읽으세요. 이 넷은 상대의 공격 속성에 따라 피해를 바꿉니다. 단 '물리 강화/약화'처럼 다른 이름의 행은 쓰지 마세요.
+- 'PVP 데미지', 'PVP 데미지 감소', '모든 적에서 받은 데미지 감소'는 반드시 읽어 ①의 pvpUp·pvpDown·allDmgDown에 넣으세요. 이 셋은 승률을 크게 바꿉니다.
 - '데미지 데이터'·'전투 데이터' 탭의 피해량 숫자(예: 미사일 125455)는 스탯이 아닙니다. 다만 그 화면 위쪽의 닉네임과 '전투력'은 사용합니다.
 - 상단 재화(예: 97.07M, 2054), 레벨, 별 개수, 남은 시간은 무시하세요.
 - 화면에 없는 값은 절대 추측하지 말고 null로 두세요.
@@ -301,6 +398,18 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
      "sentUp": number|null, "sentDown": number|null, "burnUp": number|null, "burnDown": number|null,
      "atkType": "phys"|"energy"|null,
      "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null,
+     "view": {"viewElecUp": number|null, "viewElecDown": number|null, "viewReflectDown": number|null,
+              "viewAllDmgUp": number|null, "viewAirDmgUp": number|null, "viewAirDmgDown": number|null,
+              "viewGroundDmgUp": number|null, "viewGroundDmgDown": number|null,
+              "viewBossDmgUp": number|null, "viewBossDmgDown": number|null, "viewMissileTakenDown": number|null,
+              "viewEliteDmgUp": number|null, "viewEliteDmgDown": number|null,
+              "viewNormalDmgUp": number|null, "viewNormalDmgDown": number|null,
+              "viewMainTakenDown": number|null, "viewWingTakenDown": number|null,
+              "viewMainCritRate": number|null, "viewMainCritRes": number|null,
+              "viewWingCritRate": number|null, "viewWingCritRes": number|null,
+              "viewMissileCritRate": number|null, "viewMissileCritRes": number|null,
+              "viewAirAtk": number|null, "viewGroundAtk": number|null, "viewBossAtk": number|null,
+              "viewEliteAtk": number|null, "viewNormalAtk": number|null},
      "hidden": {"spirits": [{"label": string, "level": number|null}],
                 "sentinelLabel": string|null, "sentinelLevel": number|null,
                 "drones": [{"label": string, "element": string|null, "level": number|null, "star": number|null,
@@ -355,7 +464,33 @@ export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
   atkTypeLabel?: unknown;
   sentinel?: unknown;
   sentinelLabel?: unknown;
+  view?: unknown;
   hidden?: unknown;
+}
+
+/** 참고 행은 정수로 찍히는 공격력만 정수로 맞춘다 */
+const VIEW_INT_KEYS = new Set<ViewKey>([
+  "viewAirAtk",
+  "viewGroundAtk",
+  "viewBossAtk",
+  "viewEliteAtk",
+  "viewNormalAtk",
+]);
+
+/**
+ * 인게임 '속성 정보' 창의 참고 행 정리 — 모든 ViewKey 를 null 또는 숫자로 채운다.
+ * 계산에는 쓰지 않고 화면 표시·저장에만 쓴다.
+ */
+export function sanitizeView(raw: unknown): Record<ViewKey, number | null> {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const out = {} as Record<ViewKey, number | null>;
+  for (const k of VIEW_KEYS) {
+    const [lo, hi] = VIEW_BOUNDS[k];
+    let v = num(o[k], lo, hi);
+    if (v !== null && VIEW_INT_KEYS.has(k)) v = Math.round(v);
+    out[k] = v;
+  }
+  return out;
 }
 
 const GRADE_MAP: Record<string, PassiveGradeName> = {
@@ -533,6 +668,7 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   }
   out.sentinel = pickSentinel(out.sentinelLabel, src.sentinel);
   out.atkType = pickAtkType(src.atkType, src.atkTypeLabel);
+  out.view = sanitizeView(src.view);
   out.hidden = sanitizeHidden(src.hidden);
   return out;
 }

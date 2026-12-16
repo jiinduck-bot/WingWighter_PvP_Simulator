@@ -111,6 +111,8 @@ function toSide(p: SanitizedPlayer): ParsedSide {
     atkType: p.atkType,
     sentinel: p.sentinel,
     sentinelLabel: p.sentinelLabel,
+    /* 인게임 '속성 정보' 창의 참고 행(PvP 미반영) — 표시·저장용으로 같이 넘긴다 */
+    view: p.view ?? null,
     hidden: p.hidden,
   };
 }

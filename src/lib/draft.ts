@@ -55,8 +55,10 @@ export function emptyDraft(name = ""): Draft {
 export function draftFromRaw(raw: RawSide, fallbackName = ""): Draft {
   const d = emptyDraft(raw.name ?? fallbackName);
   d.atkType = raw.atkType === "energy" ? "energy" : "phys";
+  /* 참고 행(PvP 미반영)은 RawSide에 없다 — 게임 값이 아닌 한 비워 둔다 */
+  const raws = raw as Record<string, unknown>;
   for (const f of FIELDS) {
-    const v = raw[f.key];
+    const v = raws[f.key];
     d.fields[f.key] = v === undefined || v === null || v === "" ? "" : String(v);
   }
   const sentinel = raw.sentinel as SentinelKey | undefined;
@@ -84,6 +86,8 @@ export function draftToRaw(d: Draft): RawSide {
   };
 
   for (const f of FIELDS) {
+    /* 인게임 창의 참고 행(PvP 미반영)은 표시·저장만 한다 — 엔진 입력에 절대 넣지 않는다 */
+    if (f.ref) continue;
     const raw = (d.fields[f.key] ?? "").trim();
     if (raw === "") continue;
     const n = Number(raw.replace(/,/g, ""));

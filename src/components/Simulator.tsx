@@ -8,7 +8,7 @@ import ResultView from "./ResultView";
 import FeedbackModal, { type FeedbackSnapshot } from "./FeedbackModal";
 import Mark from "./Mark";
 import { matchup, whatIfs } from "@/lib/sim-engine";
-import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
+import { SHEET_KEYS, VIEW_KEYS, WINDOW_KEYS, type FieldKey } from "@/lib/fields";
 import {
   draftToRaw,
   emptyDronePick,
@@ -35,6 +35,11 @@ function mergeParsed(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
   const next: Draft = { ...base, fields: { ...base.fields } };
   for (const k of SHEET_KEYS) {
     const v = side[k];
+    if (v !== null && v !== undefined) next.fields[k] = String(v);
+  }
+  /* 인게임 창의 참고 행(PvP 미반영) — 채우기만 하고 엔진에는 넣지 않는다 */
+  for (const k of VIEW_KEYS) {
+    const v = side.view?.[k];
     if (v !== null && v !== undefined) next.fields[k] = String(v);
   }
   if (side.name) next.name = side.name;
@@ -176,7 +181,11 @@ export default function Simulator() {
               <span className="note">이 기기에 저장</span>
             </div>
             <p className="lead">
-              내 ‘속성 정보’ 스샷 2~3장 또는 비교 동영상 1개를 올리면 스탯 {SHEET_KEYS.length}개 항목을 자동으로 채웁니다(무기 공격력·공속·무기별 크리티컬 피해·반사 강화 포함). 기혼·센티넬·드론 화면이 함께 있으면 그 이름·레벨도 ③ 숨은 변수에 채워집니다. 동영상은 원본을 보내지 않고 브라우저에서 화면을 고르게 훑어 장면만 뽑아 읽습니다. 한 번만 채우면 다음부터는 ②부터 시작해요.
+              내 ‘속성 정보’ 스샷 2~3장 또는 비교 동영상 1개를 올리면 PvP 계상 {SHEET_KEYS.length}개 항목과 참고{" "}
+              {VIEW_KEYS.length}행을 인게임 ‘속성 정보’ 창과 같은 순서로 채웁니다({WINDOW_KEYS.length}행 1:1). 참고 행은{" "}
+              <b>PvP 미반영</b>으로 표시되고 승률 계산에는 들어가지 않습니다. 기혼·센티넬·드론 화면이 함께 있으면 그
+              이름·레벨도 ③ 숨은 변수에 채워집니다. 동영상은 원본을 보내지 않고 브라우저에서 화면을 고르게 훑어 장면만
+              뽑아 읽습니다. 한 번만 채우면 다음부터는 ②부터 시작해요.
             </p>
             <ImageDrop
               target="me"
@@ -210,7 +219,10 @@ export default function Simulator() {
               <span className="note">AI 자동 판독</span>
             </div>
             <p className="lead">
-              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. {SHEET_KEYS.length}개 항목을 읽어 채우고, 스샷에 없던 항목은 점선으로 표시합니다. 기혼·센티넬·드론 화면도 함께 올리면 ③ 숨은 변수까지 채워집니다. 동영상(MP4·MOV·WebM)은 스크롤 화면을 놓치지 않게 영상 전체에서 최대 22장을 골라 자동 추출합니다.
+              상대 스탯 스샷 2~3장 또는 비교 동영상 1개를 고르세요. PvP 계상 {SHEET_KEYS.length}개 항목과 참고{" "}
+              {VIEW_KEYS.length}행을 인게임 창 순서대로 읽어 채우고, 스샷에 없던 PvP 항목은 점선으로 표시합니다. 기혼·센티넬·드론
+              화면도 함께 올리면 ③ 숨은 변수까지 채워집니다. 동영상(MP4·MOV·WebM)은 스크롤 화면을 놓치지 않게 영상
+              전체에서 최대 26장을 골라 자동 추출합니다.
             </p>
             <ImageDrop
               target="enemy"

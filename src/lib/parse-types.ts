@@ -1,4 +1,4 @@
-import type { FieldKey } from "./fields";
+import type { FieldKey, ViewKey } from "./fields";
 import type { AtkType, SentinelKey } from "./sim-engine";
 
 export type Confidence = "high" | "medium" | "low";
@@ -87,6 +87,11 @@ export interface ParsedSide {
   atkType: AtkType | null;
   sentinel: SentinelKey;
   sentinelLabel: string | null;
+  /**
+   * 인게임 '속성 정보' 창의 참고 행(PvP 미반영) 값 — 표시·저장만 한다.
+   * 판독하지 못한 행은 null.
+   */
+  view?: Record<ViewKey, number | null> | null;
   /** 기혼·센티넬·드론 화면이 함께 있으면 채워진다(없으면 빈 값) */
   hidden?: ParsedHidden;
 }

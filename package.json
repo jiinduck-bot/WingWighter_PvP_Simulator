@@ -14,6 +14,7 @@
     "verify:video": "tsx scripts/verify-video-frames.ts && tsx scripts/verify-video-mock.ts",
     "verify:parse": "tsx scripts/verify-parse-route.ts",
     "verify:wfdb": "tsx scripts/verify-wfdb.ts",
+    "verify:sheet": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/verify-sheet-order.tsx",
     "verify:ui": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/smoke-hidden.tsx"
   },
   "dependencies": {
