@@ -120,7 +120,7 @@ export const FIELDS: FieldDef[] = [
   { key: "fighterDmg", label: "전투기 1발 피해", short: "전투기1발", sheet: false, int: true, group: "weapon" },
   { key: "fighterGap", label: "전투기 주기", short: "전투기주기", sheet: false, unit: "s", group: "weapon" },
   /* 2026-12-16 확정 크리 배율 — 무기별 크리티컬 피해 / 피해 감소(무기 상세 화면) */
-  { key: "critStack", label: "와랑 중첩 (크리 +0.105/중첩)", short: "와랑", sheet: false, advanced: true, int: true },
+  { key: "critStack", label: "와랑 중첩 (크리 +0.105/중첩)", short: "와랑", sheet: false, advanced: true, int: true, group: "weapon" },
   { key: "mainCritDmg", label: "메인건 크리티컬 피해", short: "메인크피", sheet: false, unit: "%", group: "weapon" },
   { key: "wingCritDmg", label: "윙건 크리티컬 피해", short: "윙크피", sheet: false, unit: "%", group: "weapon" },
   { key: "missileCritDmg", label: "미사일 크리티컬 피해", short: "미사일크피", sheet: false, unit: "%", group: "weapon" },
