@@ -97,6 +97,10 @@ export interface ParseSuccess {
   ok: true;
   model: string;
   images: number;
+  /** 기본 모델이 혼잡해 예비 모델로 판독했는지 */
+  fallback?: boolean;
+  /** 성공 전에 시도했던 모델과 결과(예: "gemini-3.5-flash-lite:503") */
+  triedModels?: string[];
   stats: { self: ParsedSide | null; enemy: ParsedSide | null };
   meta: ParseMeta;
 }
@@ -105,4 +109,6 @@ export interface ApiError {
   ok: false;
   error: string;
   message: string;
+  /** 실패 시도 흔적 — 모델별 상태(예: "gemini-2.5-flash:404") */
+  triedModels?: string[];
 }

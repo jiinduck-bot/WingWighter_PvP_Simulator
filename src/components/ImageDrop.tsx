@@ -140,7 +140,7 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
       if (!res.ok || !data || !data.ok) {
         const err = (data ?? {}) as ApiError;
         setNote({
-          tone: err.error === "missing_api_key" ? "warn" : "bad",
+          tone: err.error === "missing_api_key" || err.error === "busy" ? "warn" : "bad",
           text: err.message || "판독에 실패했어요. 직접 입력해도 같은 계산이 됩니다.",
         });
         return;
@@ -160,9 +160,10 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
       const h = found.hidden;
       const hiddenCount = h ? h.spirits.length + (h.sentinelLabel ? 1 : 0) + h.drones.length : 0;
       const hiddenNote = hiddenCount > 0 ? ` · 숨은 변수 ${hiddenCount}건(기혼·센티넬·드론) 자동 입력` : "";
+      const fallbackNote = success.fallback ? " · AI 혼잡으로 예비 모델로 판독" : "";
       setNote({
         tone: videoError && videoFrames === 0 ? "warn" : "good",
-        text: `${success.images}장에서 ${SHEET_KEYS.length}개 중 ${read}개를 읽었어요${extra} · 신뢰도 ${conf}${hiddenNote}${
+        text: `${success.images}장에서 ${SHEET_KEYS.length}개 중 ${read}개를 읽었어요${extra} · 신뢰도 ${conf}${hiddenNote}${fallbackNote}${
           success.meta.notes ? ` · ${success.meta.notes}` : ""
         }${videoError ? ` · ${videoError}` : ""}`,
       });

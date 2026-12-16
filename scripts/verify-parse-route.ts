@@ -8,6 +8,9 @@
  *  - 13장째는 잘라내는지(MAX_IMAGES = 12)
  *  - Gemini JSON 응답을 ParsedSide로 정리·병합하는지
  *  - 키가 없을 때 503 missing_api_key로 안내하는지
+ *  - 기본 모델이 503(혼잡)·429 면 짧은 지연 후 예비 모델로 폴백하는지
+ *  - 400/403/404(계정 미제공) 모델은 지연 없이 건너뛰는지, 폴백 모델의 thinking 분기가 맞는지
+ *  - 모든 후보가 혼잡하면 503 busy + 한글 안내를 주는지
  */
 
 import http from "node:http";
@@ -24,17 +27,48 @@ function check(name: string, cond: boolean, detail = "") {
 
 const FRAME = `data:image/jpeg;base64,${"A".repeat(600)}`;
 
+type MockReply = { status: number; message?: string; body?: unknown };
+type ModelCall = { model: string; at: number; generationConfig: Record<string, unknown> };
+type Script = Record<string, (attempt: number) => MockReply | null>;
+
+const ANSWER = {
+  players: [
+    {
+      position: "right",
+      name: "  ༒상대༒  ",
+      cp: 60_557_464,
+      hp: 12_000_000,
+      crit: 181,
+      pvpUp: 40,
+      atkTypeLabel: "물리",
+      sentinelLabel: "천공의 기기",
+    },
+  ],
+  confidence: "high",
+  screens: ["속성 비교", "속성 정보"],
+  notes: "두 화면 병합",
+};
+
+function geminiSuccess() {
+  return {
+    candidates: [{ content: { parts: [{ text: JSON.stringify(ANSWER) }] }, finishReason: "STOP" }],
+  };
+}
+
 async function main() {
   let receivedImages = 0;
   let receivedPrompt = "";
   let receivedUrl = "";
   let receivedGenerationConfig: Record<string, unknown> = {};
+  let script: Script = {};
+  let modelCalls: ModelCall[] = [];
 
   const mock = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       receivedUrl = req.url ?? "";
+      const model = /\/models\/([^:/]+):/.exec(receivedUrl)?.[1] ?? "";
       const json = JSON.parse(body) as {
         contents?: { parts?: { text?: string; inlineData?: unknown }[] }[];
         generationConfig?: Record<string, unknown>;
@@ -43,29 +77,21 @@ async function main() {
       const parts = json.contents?.[0]?.parts ?? [];
       receivedPrompt = parts.find((p) => typeof p.text === "string")?.text ?? "";
       receivedImages = parts.filter((p) => p.inlineData).length;
-      const answer = {
-        players: [
-          {
-            position: "right",
-            name: "  ༒상대༒  ",
-            cp: 60_557_464,
-            hp: 12_000_000,
-            crit: 181,
-            pvpUp: 40,
-            atkTypeLabel: "물리",
-            sentinelLabel: "천공의 기기",
-          },
-        ],
-        confidence: "high",
-        screens: ["속성 비교", "속성 정보"],
-        notes: "두 화면 병합",
-      };
+
+      const attempt = modelCalls.filter((c) => c.model === model).length;
+      modelCalls.push({ model, at: Date.now(), generationConfig: receivedGenerationConfig });
+
+      const scripted = script[model]?.(attempt) ?? null;
+      if (scripted) {
+        const payload = scripted.body
+          ? scripted.body
+          : { error: { code: scripted.status, message: scripted.message ?? "scripted failure", status: "FAILED" } };
+        res.writeHead(scripted.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: "STOP" }],
-        }),
-      );
+      res.end(JSON.stringify(geminiSuccess()));
     });
   });
 
@@ -74,6 +100,8 @@ async function main() {
 
   process.env.GEMINI_API_KEY = "test-key";
   process.env.GEMINI_API_BASE_URL = `http://127.0.0.1:${port}`;
+  delete process.env.GEMINI_MODEL;
+  delete process.env.GEMINI_FALLBACK_MODELS;
 
   const route = await import("../src/app/api/parse-stats/route");
 
@@ -88,8 +116,14 @@ async function main() {
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   };
 
+  const useScript = (next: Script) => {
+    script = next;
+    modelCalls = [];
+  };
+
   console.log("\n[1] 12장을 그대로 판독에 넣는다");
   {
+    useScript({});
     const { status, json } = await call(Array.from({ length: 12 }, () => FRAME));
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(`Gemini에 12장 전달 (${receivedImages})`, receivedImages === 12, String(receivedImages));
@@ -117,6 +151,7 @@ async function main() {
       JSON.stringify(thinking),
     );
     check(`응답 model=gemini-3.5-flash-lite (${json.model})`, json.model === "gemini-3.5-flash-lite", String(json.model));
+    check("폴백 없음(fallback 미표기)", json.fallback === undefined, String(json.fallback));
     check(
       "temperature/topP 는 보내지 않는다(gemini-3 이후 deprecated)",
       !("temperature" in receivedGenerationConfig) && !("topP" in receivedGenerationConfig),
@@ -131,6 +166,7 @@ async function main() {
 
   console.log("\n[2] 13장째는 잘라낸다");
   {
+    useScript({});
     const { status, json } = await call(Array.from({ length: 13 }, () => FRAME));
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(`Gemini에 12장만 (${receivedImages})`, receivedImages === 12, String(receivedImages));
@@ -150,6 +186,101 @@ async function main() {
     const { status, json } = await call([FRAME]);
     check(`HTTP 503 (${status})`, status === 503, String(status));
     check("missing_api_key", json.error === "missing_api_key", String(json.error));
+    process.env.GEMINI_API_KEY = "test-key";
+  }
+
+  console.log("\n[5] 기본 모델 503(high demand) → 600ms 뒤 예비 모델로 폴백");
+  {
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 503,
+        message:
+          "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+      }),
+    });
+    const t0 = Date.now();
+    const { status, json } = await call([FRAME]);
+    const elapsed = Date.now() - t0;
+    const order = modelCalls.map((c) => c.model);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(`1차 모델 → 예비 모델 순서 (${order.join(" → ")})`, order[0] === "gemini-3.5-flash-lite" && order[1] === "gemini-3.5-flash", order.join(","));
+    check(`응답 model=gemini-3.5-flash (${json.model})`, json.model === "gemini-3.5-flash", String(json.model));
+    check("fallback=true 표시", json.fallback === true, String(json.fallback));
+    const tried = (json.triedModels ?? []) as string[];
+    check(`triedModels 에 503 기록 (${tried.join(",")})`, tried[0] === "gemini-3.5-flash-lite:503", JSON.stringify(tried));
+    check(`폴백 전 600ms 이상 대기 (${elapsed}ms)`, modelCalls[1].at - modelCalls[0].at >= 550, String(modelCalls[1].at - modelCalls[0].at));
+    const fbThinking = modelCalls[1].generationConfig.thinkingConfig as Record<string, unknown> | undefined;
+    check("폴백 모델도 thinkingLevel=MINIMAL(3.5 계열)", fbThinking?.thinkingLevel === "MINIMAL", JSON.stringify(fbThinking));
+    check("폴백 모델도 판독 결과 정상", (json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy?.cp === 60_557_464);
+  }
+
+  console.log("\n[6] 429(할당량) 도 혼잡으로 보고 폴백");
+  {
+    useScript({
+      "gemini-3.5-flash-lite": () => ({ status: 429, message: "Resource has been exhausted (e.g. check quota)." }),
+    });
+    const { status, json } = await call([FRAME]);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(`예비 모델로 폴백 (${String(json.model)})`, json.model === "gemini-3.5-flash", String(json.model));
+    check("fallback=true", json.fallback === true, String(json.fallback));
+  }
+
+  console.log("\n[7] 400/403/404(계정 미제공)는 즉시 다음 후보로 — 2.5 계열 thinking 분기");
+  {
+    useScript({
+      "gemini-3.5-flash-lite": () => ({ status: 404, message: "models/gemini-3.5-flash-lite is not found for API version v1beta" }),
+      "gemini-3.5-flash": () => ({ status: 400, message: "Model not available for this API key" }),
+      "gemini-2.5-flash-lite": () => null,
+    });
+    const { status, json } = await call([FRAME]);
+    const order = modelCalls.map((c) => c.model);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(
+      `404 → 400 → 2.5-flash-lite 순서 (${order.join(" → ")})`,
+      JSON.stringify(order) === JSON.stringify(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]),
+      order.join(","),
+    );
+    check(`응답 model=gemini-2.5-flash-lite (${String(json.model)})`, json.model === "gemini-2.5-flash-lite", String(json.model));
+    const cfg = modelCalls[2].generationConfig;
+    const thinking = cfg.thinkingConfig as Record<string, unknown> | undefined;
+    check("2.5 계열은 thinkingBudget=0", thinking?.thinkingBudget === 0, JSON.stringify(thinking));
+    check("2.5 계열은 thinkingLevel 미사용", thinking !== undefined && !("thinkingLevel" in thinking), JSON.stringify(thinking));
+    check("2.5 계열은 temperature 전송", typeof cfg.temperature === "number", String(cfg.temperature));
+  }
+
+  console.log("\n[8] 모든 후보가 혼잡하면 503 busy + 한글 안내");
+  {
+    const congested = () => ({ status: 503, message: "The model is overloaded. Please try again later." });
+    useScript({
+      "gemini-3.5-flash-lite": congested,
+      "gemini-3.5-flash": congested,
+      "gemini-2.5-flash-lite": congested,
+      "gemini-2.5-flash": congested,
+    });
+    const { status, json } = await call([FRAME]);
+    check(`HTTP 503 (${status})`, status === 503, String(status));
+    check("error=busy", json.error === "busy", String(json.error));
+    check(
+      `한글 혼잡 안내 (${String(json.message)})`,
+      typeof json.message === "string" && json.message.includes("혼잡") && json.message.includes("10~20초"),
+      String(json.message),
+    );
+    const tried = (json.triedModels ?? []) as string[];
+    check(`후보 4개 모두 시도 (${tried.length})`, tried.length === 4, JSON.stringify(tried));
+  }
+
+  console.log("\n[9] GET 은 기본 모델과 폴백 후보 목록을 알려 준다");
+  {
+    const res = await route.GET();
+    const json = (await res.json()) as { model?: string; models?: string[]; maxImages?: number };
+    check(`model=gemini-3.5-flash-lite (${String(json.model)})`, json.model === "gemini-3.5-flash-lite", String(json.model));
+    check(
+      `models 후보 4개 (${(json.models ?? []).join(",")})`,
+      JSON.stringify(json.models) ===
+        JSON.stringify(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"]),
+      JSON.stringify(json.models),
+    );
+    check(`maxImages=12 (${json.maxImages})`, json.maxImages === 12, String(json.maxImages));
   }
 
   mock.close();

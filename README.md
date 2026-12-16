@@ -38,6 +38,13 @@ cp .env.example .env.local
 
 > 서버 판독 상한은 `src/app/api/parse-stats/route.ts`의 `MAX_IMAGES`(= `MAX_PARSE_IMAGES` 12)와 `MAX_TOTAL_CHARS`(4.2M)입니다. 더 키우려면 Vercel 본문 한도를 함께 보세요.
 
+### 혼잡(503) 자동 폴백
+
+`gemini-3.5-flash-lite` 가 `This model is currently experiencing high demand…`(503)나 429(할당량)를 돌려주면 **600ms 쉬었다가 다음 후보 모델로 자동 재시도**합니다(최대 4개, 전체 55초 예산).
+계정에서 못 쓰는 모델(400/403/404)은 그 자리에서 건너뛰고, 모델 계열별 thinking 설정(3.x = `thinkingLevel: MINIMAL`, 2.5 = `thinkingBudget: 0`)은 후보마다 맞춰 보냅니다.
+전부 혼잡하면 `503 { error: "busy" }` 와 함께 "Google AI 무료 서버가 일시적으로 혼잡합니다. 10~20초 뒤 다시 눌러 주세요." 를 보여 줍니다.
+성공 응답에는 `model`(실제 쓴 모델)과, 폴백이 있었으면 `fallback: true`·`triedModels` 가 함께 실립니다. `GET /api/parse-stats` 로 현재 후보 체인(`models`)을 확인할 수 있습니다.
+
 ## 2. Vercel 배포
 
 1. 이 폴더(`wingfighter-pvp-web/`)를 Git 저장소에 올립니다.
@@ -49,6 +56,7 @@ cp .env.example .env.local
 | --- | --- | --- |
 | `GEMINI_API_KEY` | AI 판독(스샷·동영상 공통)에 필요 | [Google AI Studio](https://aistudio.google.com/apikey) 에서 발급. 없으면 `/api/parse-stats` 가 `503 missing_api_key` 를 돌려주고 UI는 "직접 입력"으로 안내합니다. |
 | `GEMINI_MODEL` | 선택 | 기본 `gemini-3.5-flash-lite`. 구 모델 `gemini-2.5-flash` 는 신규 사용자에게 제공이 종료되어 404/400 이 납니다 — 환경변수에 지정해 두었다면 지우거나 `gemini-3.5-flash-lite` 로 바꾸세요. |
+| `GEMINI_FALLBACK_MODELS` | 선택 | 혼잡(503/429) 때 넘어갈 예비 모델을 앞쪽에 끼워 넣습니다(쉼표 구분). 비우면 기본 체인 `gemini-3.5-flash-lite → gemini-3.5-flash → gemini-2.5-flash-lite → gemini-2.5-flash`. |
 | `SUPABASE_URL` | 제보 저장(선택) | 예: `https://xxxx.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | 제보 저장(선택) | Supabase service_role 키 (서버에서만 사용, 절대 클라이언트 노출 금지) |
 | `SUPABASE_FEEDBACK_TABLE` | 선택 | 기본 `pvp_feedback` |

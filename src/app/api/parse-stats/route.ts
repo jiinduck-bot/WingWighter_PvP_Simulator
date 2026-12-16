@@ -8,6 +8,22 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+/**
+ * 혼잡(503) 때 순서대로 넘어갈 예비 모델.
+ * - 3.5 계열이 혼잡하면 같은 계열 일반형 → 이전 세대 lite → 일반형 순으로 내려간다.
+ * - 계정에서 못 쓰는 모델(400/403/404)은 그 자리에서 건너뛰고 다음 후보로 간다.
+ * - 환경변수 GEMINI_FALLBACK_MODELS(쉼표 구분)로 앞쪽에 끼워 넣을 수 있다.
+ */
+const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+/** 혼잡 후 다음 모델을 부르기 전 짧은 지연 (연속 스파이크 회피) */
+const FALLBACK_DELAY_MS = 600;
+/** 요청 전체 예산 — Vercel maxDuration(60초) 안쪽 */
+const OVERALL_BUDGET_MS = 55_000;
+/** 후보를 하나 더 시도할 최소 잔여 예산 */
+const MIN_ATTEMPT_MS = 8_000;
+/** 혼잡 응답 판별 (상태코드가 429/5xx여도 메시지로 한 번 더 확인) */
+const CONGESTION_RE = /high demand|overloaded|currently experiencing|try again later|resource exhausted|temporarily unavailable/i;
+const BUSY_MESSAGE = "Google AI 무료 서버가 일시적으로 혼잡합니다. 10~20초 뒤 다시 눌러 주세요.";
 /** 스크린샷 + 동영상 추출 프레임 합계 상한 (클라이언트 ImageDrop 과 동일) */
 const MAX_IMAGES = MAX_PARSE_IMAGES;
 const MAX_CHARS_PER_IMAGE = 1_800_000;
@@ -22,11 +38,24 @@ interface Frame {
   data: string;
 }
 
-function fail(status: number, error: string, message: string) {
-  return NextResponse.json({ ok: false, error, message } satisfies ApiError, {
+function fail(status: number, error: string, message: string, triedModels?: string[]) {
+  const body: ApiError = { ok: false, error, message, ...(triedModels?.length ? { triedModels } : {}) };
+  return NextResponse.json(body, {
     status,
     headers: { "Cache-Control": "no-store" },
   });
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** 기본 모델(환경변수 우선) → 예비 모델 순서의 후보 목록. 중복은 제거한다. */
+function candidateModels(): string[] {
+  const primary = (process.env.GEMINI_MODEL || "").trim() || DEFAULT_MODEL;
+  const extra = (process.env.GEMINI_FALLBACK_MODELS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return [...new Set([primary, ...extra, ...FALLBACK_MODELS])].slice(0, 6);
 }
 
 function toSide(p: SanitizedPlayer): ParsedSide {
@@ -135,7 +164,7 @@ function generationConfigFor(model: string): Record<string, unknown> {
   return config;
 }
 
-async function callGemini(apiKey: string, model: string, frames: Frame[]) {
+async function callGemini(apiKey: string, model: string, frames: Frame[], timeoutMs: number = GEMINI_TIMEOUT_MS) {
   const parts: Record<string, unknown>[] = [{ text: SHEET_PROMPT }];
   for (const f of frames) parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
 
@@ -146,7 +175,7 @@ async function callGemini(apiKey: string, model: string, frames: Frame[]) {
 
   const url = `${GEMINI_BASE}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), Math.max(1_000, timeoutMs));
   let response: Response;
   let text: string;
   try {
@@ -196,12 +225,13 @@ async function callGemini(apiKey: string, model: string, frames: Frame[]) {
 }
 
 export async function GET() {
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const models = candidateModels();
   return NextResponse.json(
     {
       ok: true,
       configured: Boolean((process.env.GEMINI_API_KEY || "").trim()),
-      model,
+      model: models[0],
+      models,
       maxImages: MAX_IMAGES,
     },
     { headers: { "Cache-Control": "no-store" } },
@@ -210,7 +240,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const models = candidateModels();
 
   if (!apiKey) {
     return fail(
@@ -251,26 +281,69 @@ export async function POST(req: Request) {
   }
 
   const started = Date.now();
-  let result: Awaited<ReturnType<typeof callGemini>>;
-  try {
-    result = await callGemini(apiKey, model, frames);
-  } catch (e) {
-    const aborted = e instanceof Error && (e.name === "AbortError" || e.message.includes("abort"));
-    return fail(
-      aborted ? 504 : 502,
-      aborted ? "timeout" : "upstream",
-      aborted
-        ? "Gemini 응답이 52초 안에 오지 않았습니다. 장수를 줄여 다시 시도해 주세요."
-        : `Gemini 호출에 실패했습니다: ${e instanceof Error ? e.message : String(e)}`,
-    );
+  const tried: string[] = [];
+  let congested = 0;
+  let lastError: { status: number; code: string; message: string } | null = null;
+  let picked: { text: string; finishReason: string | null; model: string } | null = null;
+
+  /* 앞 모델이 혼잡/미제공이면 다음 후보로 자동 폴백 (전체 55초 예산 안에서) */
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    if (i > 0) {
+      if (OVERALL_BUDGET_MS - (Date.now() - started) < MIN_ATTEMPT_MS + FALLBACK_DELAY_MS) break;
+      await sleep(FALLBACK_DELAY_MS);
+    }
+    const timeoutMs = Math.min(GEMINI_TIMEOUT_MS, Math.max(MIN_ATTEMPT_MS, OVERALL_BUDGET_MS - (Date.now() - started)));
+
+    let result: Awaited<ReturnType<typeof callGemini>>;
+    try {
+      result = await callGemini(apiKey, model, frames, timeoutMs);
+    } catch (e) {
+      const aborted = e instanceof Error && (e.name === "AbortError" || e.message.includes("abort"));
+      tried.push(`${model}:${aborted ? "timeout" : "network"}`);
+      lastError = aborted
+        ? { status: 504, code: "timeout", message: "Gemini 응답이 제한 시간 안에 오지 않았습니다. 장수를 줄여 다시 시도해 주세요." }
+        : { status: 502, code: "upstream", message: `Gemini 호출에 실패했습니다: ${e instanceof Error ? e.message : String(e)}` };
+      continue;
+    }
+
+    if (result.ok) {
+      picked = { text: result.text, finishReason: result.finishReason, model };
+      if (i > 0) console.warn(`[parse-stats] 혼잡 폴백: ${tried.join(" → ")} → ${model} 성공`);
+      break;
+    }
+
+    tried.push(`${model}:${result.status}`);
+    /* 키가 거부되면 다른 모델도 마찬가지이므로 즉시 중단 */
+    if (result.status === 401) return fail(401, "bad_key", `API 키가 거부되었습니다: ${result.message}`);
+    /* 혼잡(503/429·high demand·overloaded) → 짧게 쉬고 다음 후보 */
+    if (result.status === 429 || result.status === 503 || CONGESTION_RE.test(result.message)) {
+      congested++;
+      console.warn(`[parse-stats] ${model} 혼잡(${result.status}): ${result.message}`);
+      lastError = { status: 503, code: "busy", message: BUSY_MESSAGE };
+      continue;
+    }
+    /* 이 계정에서 못 쓰는 모델(400/403/404) → 지연 없이 다음 후보 */
+    if (result.status === 400 || result.status === 403 || result.status === 404) {
+      console.warn(`[parse-stats] ${model} 사용 불가(${result.status}): ${result.message}`);
+      lastError = { status: 502, code: "upstream", message: `이 계정에서 ${model} 모델을 쓸 수 없습니다: ${result.message}` };
+      continue;
+    }
+    /* 그 밖의 업스트림 오류·빈 본문 → 다음 후보도 시도 */
+    console.warn(`[parse-stats] ${model} 실패(${result.status}): ${result.message}`);
+    lastError = { status: 502, code: "upstream", message: result.message };
+    continue;
   }
 
-  if (!result.ok) {
-    if (result.status === 401 || result.status === 403) return fail(401, "bad_key", `API 키가 거부되었습니다: ${result.message}`);
-    if (result.status === 429) return fail(429, "quota", "Gemini 할당량이 초과되었습니다. 잠시 뒤 다시 시도해 주세요.");
-    if (result.status === 400) return fail(400, "upstream", `Gemini 요청이 거부되었습니다: ${result.message}`);
-    return fail(502, "upstream", result.message);
+  if (!picked) {
+    const err = lastError ?? { status: 502, code: "upstream", message: "Gemini 판독에 실패했습니다." };
+    /* 모든 후보가 혼잡이면 (일부 모델 미제공이 섞여도) 혼잡 안내를 대표 문구로 준다 */
+    if (congested > 0 && err.code !== "timeout") return fail(503, "busy", BUSY_MESSAGE, tried);
+    return fail(err.status, err.code, err.message, tried);
   }
+
+  const result = { ok: true as const, text: picked.text, finishReason: picked.finishReason };
+  const model = picked.model;
 
   const parsed = extractJson(result.text) as
     | { players?: unknown; confidence?: unknown; screens?: unknown; notes?: unknown }
@@ -295,6 +368,7 @@ export async function POST(req: Request) {
     ok: true,
     model,
     images: frames.length,
+    ...(tried.length ? { fallback: true, triedModels: tried } : {}),
     stats: sides,
     meta: {
       confidence,
