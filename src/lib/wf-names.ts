@@ -193,6 +193,21 @@ export const KO_ATTR_LABEL: Record<string, string> = {
   "Hit rate": "명중률",
 };
 
+/**
+ * 센티넬 rider(패시브)의 영문 키 → 한국어.
+ * `wfdb.json` 센티넬 `buff` 블록은 기혼 속성 라벨과 철자가 달라(대문자·'Final Damage Decrease') 따로 둔다.
+ */
+export const KO_SENTINEL_ATTR: Record<string, string> = {
+  "Crit Rate": "크리티컬률",
+  "Dodge Rate": "회피율",
+  "Electric Enhancement": "전기 강화",
+  "Reflect Enhancement": "반사 강화",
+  "Burning Enhancement": "연소 강화",
+  "Healing Enhancement": "치료 강화",
+  "Final Damage Decrease": "최종 피해 감소",
+  "Damage Boost": "피해 증가",
+};
+
 /** 등급 색 — 영상에서 확인: UR+ 적색 / UR 금색 / SSR 보라 / SR 파랑 / R 초록 */
 export const GRADE_COLOR_KO: Record<string, string> = {
   "UR+": "적색",

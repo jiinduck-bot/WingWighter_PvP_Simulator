@@ -26,8 +26,8 @@ import {
   spiritSkillRow,
 } from "./wf-db";
 import type { PassiveGrade } from "./wf-db";
-import type { SentinelKey } from "./sim-engine";
-import { koOf } from "./wf-names";
+import { CONST, type SentinelKey, type SentinelMods } from "./sim-engine";
+import { koOf, KO_SENTINEL_ATTR } from "./wf-names";
 
 /** 패시브 계열 표시명 — 인게임 한국어명이 있으면 `한국어 (English)` */
 function passiveLabel(en: string): string {
@@ -53,6 +53,13 @@ export interface DronePick {
   /** 액티브 스킬 레벨 1~8 (★5마다 +1) */
   activeLv: number;
   passives: DronePassivePick[];
+  /** 드론 레벨 1~200 — 개별 공격/HP 를 표에서 계산한다 */
+  level?: number;
+  /** 성급 1~35 (성급당 +10%) */
+  star?: number;
+  /** 화면에 찍힌 개별 공격/HP (있으면 계산값과 나란히 보여 준다) */
+  shownAtk?: number | null;
+  shownHp?: number | null;
 }
 
 export interface SentinelPick {
@@ -88,6 +95,9 @@ const NUM = (tok: string | undefined): number => {
 /** 엔진이 직접 모델링하는 기혼 4종 */
 export const ENGINE_SPIRIT_IDS = [4, 7, 19, 37] as const;
 
+/** 「모든 적에 대한 데미지 증가」를 주는 기혼 — 조건 없이 상시인 34(적영)만 엔진에 넣는다 */
+export const ALL_DMG_UP_SPIRITS = new Set([1, 2, 5, 23, 31, 34]);
+
 export function isEngineSpirit(id: number): boolean {
   return (ENGINE_SPIRIT_IDS as readonly number[]).includes(id);
 }
@@ -107,6 +117,10 @@ export interface OfficialPatch {
   seongsa?: number;
   droneCd?: number;
   cdSlots?: number[];
+  /** 모든 적에 대한 데미지 증가 — 최종 피해 증가와 같은 분자 풀(2026-12-16) */
+  allDmgUp?: number;
+  /** 반사 %(층당) — 초병 등 반격 드론 */
+  reflectPct?: number;
   sentinel?: SentinelKey;
 }
 
@@ -175,6 +189,26 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
         engine: ok
           ? "성사 연소 스택 ON"
           : `연소 드론 ${burnDrones}/3기 — 조건 미충족이면 발동하지 않음(엔진은 연소 강화·약화 차이로 확률 계산)`,
+      });
+    } else if (pick.id === 34) {
+      /* 적영 — 전투 시작부터 영구 「모든 적에 대한 데미지 증가」.
+         2026-12-16 풀 구조 확정: 최종 피해 증가와 **같은 분자 풀**에 가산한다. */
+      const v = NUM(vals[0]);
+      if (v > 0) {
+        patch.allDmgUp = round2((patch.allDmgUp ?? 0) + v);
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 모든 적에 대한 데미지 증가 +${v}%`,
+          official: `스킬 ${skillLv} · 전투 시작부터 전투 종료까지`,
+          engine: "최종 피해 증가와 같은 분자 풀",
+        });
+      }
+    } else if (ALL_DMG_UP_SPIRITS.has(pick.id)) {
+      rows.push({
+        kind: "ref",
+        label: `${displayName(s.name)} · 모든 적에 대한 데미지 증가`,
+        official: `스킬 ${skillLv} · ${s.skillName}`,
+        engine: "조건부(회피·HP 구간·크리 발동) — 업타임 근거가 없어 엔진에 넣지 않음",
       });
     } else {
       rows.push({
@@ -259,56 +293,221 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
   }
   if (cdSlots.some((v) => v > 0)) patch.cdSlots = cdSlots;
 
+  /* 반격 드론 — 공개 rider 값(층당 %)을 반사 채널에 그대로 넣는다.
+     초병 10%/층은 2026-12-16 실측 10.00%로 확인됐고, 나머지는 공개 데이터 값이다. */
+  let refl = 0;
+  picks.forEach((pick) => {
+    if (!pick.id) return;
+    const v = DRONE_REFLECT_PCT[pick.id];
+    if (v && v > refl) refl = v;
+  });
+  if (refl > 0) {
+    patch.reflectPct = refl;
+    const who = picks
+      .filter((p) => p.id && DRONE_REFLECT_PCT[p.id])
+      .map((p) => displayName(DRONE_BY_ID.get(p.id as number)?.name ?? ""))
+      .join(" · ");
+    rows.push({
+      kind: "applied",
+      label: `${who} · 적 드론 스킬 피해의 ${refl}% 반사(최대 3층)`,
+      official: "드론 액티브 rider",
+      engine: `반사 ${refl}% × 층(1~3)`,
+    });
+  }
+
   return { patch, rows };
 }
 
-/** 센티넬 공식 id → 엔진 키. 효과 구조가 일치하는 3종만 연결한다. */
+/** 반격(반사) 드론 — 공개 rider의 층당 반사 % */
+export const DRONE_REFLECT_PCT: Record<number, number> = {
+  4: 17, // 공작자리
+  5: 17, // 극락조자리
+  6: 17, // 두루미자리
+  13: 13, // 나가
+  22: 10, // 초병 — 2026-12-16 실측 10.00%
+};
+
+/* ── 센티넬: 공개 데이터 21종 → 엔진 ─────────────────────────
+   2026-12-16 확정 구조
+     · 액티브: `cd`초마다 공격력의 `dam[스킬단계]`% 회복(회복형) 또는 피해(공격형)
+     · 패시브(rider): `buff.effective`(업타임 평균) 를 엔진 스탯 가산으로 옮긴다
+     · 엔진에 채널이 없는 항목(전기 강화 등)은 숫자를 억지로 넣지 않고 참고로만 보여 준다
+*/
+
+/** 센티넬 rider 영문 키 → 엔진 스탯 필드 */
+const SENT_RIDER_FIELD: Record<string, "crit" | "dodge" | "burnUp" | "reflectUp" | "healUp" | "dmgUp" | "dmgRed"> = {
+  "Crit Rate": "crit",
+  "Dodge Rate": "dodge",
+  "Burning Enhancement": "burnUp",
+  "Reflect Enhancement": "reflectUp",
+  "Healing Enhancement": "healUp",
+  "Damage Boost": "dmgUp",
+};
+
+/** rider 가산이 붙는 스탯의 한국어 표기 */
+const SENT_FIELD_KO: Record<string, string> = {
+  crit: "크리티컬률",
+  dodge: "회피율",
+  burnUp: "연소 강화",
+  reflectUp: "반사 강화",
+  healUp: "치료 강화",
+  dmgUp: "최종 피해 증가",
+  dmgRed: "최종 피해 감소",
+};
+
+/** 실측으로 확정된 센티넬 값 — 공개 데이터 계산보다 우선한다 */
+const SENT_MEASURED: Record<number, SentinelMods> = {
+  // 격노의 살육: 아크 대비 힐 ×1.29 (2026-11-27 실측, 공개 비율 4.8/3.6=1.33)
+  5: { healBase: 1.29 },
+};
+
+export interface SentinelApply {
+  /** 엔진 센티넬 키(감소 창·자체 딜 채널 선택) */
+  key: SentinelKey;
+  /** 엔진 센티넬 정의에 덮어쓸 값 */
+  mods: SentinelMods;
+  /** rider 를 스탯 가산으로 옮긴 값(%) */
+  adds: { crit?: number; dodge?: number; burnUp?: number; reflectUp?: number; healUp?: number; dmgUp?: number; dmgRed?: number };
+  rows: LinkRow[];
+  /** 액티브 스킬 값(표시용) */
+  active: { cd: number; dam: number; isHeal: boolean; skillLv: number; gate: number };
+}
+
+/** 센티넬 공식 id → 엔진 키. 감소 창(아크)·자체 딜(천공)만 전용 채널을 쓴다. */
 export function engineKeyOfSentinel(id: number | null): SentinelKey {
-  if (id === 11) return "arc"; // Arcglow — 4초마다 회복 + 최종 피해 감소 창
-  if (id === 5) return "rage"; // Doomblast — 회복 + 치료 강화 중첩
-  if (id === 6) return "sky"; // Celestial Array — 자체 피해 + 상대 치유 감소
+  if (id === 11) return "arc"; // 아크 라이트 — 4초마다 회복 + 최종 피해 감소 창
+  if (id === 5) return "rage"; // 격노의 살육 — 회복 + 치료 강화
+  if (id === 6) return "sky"; // 천공의 기기 — 자체 피해 + 상대 치유 감소
+  if (id === 20) return "storm"; // 폭풍의 날개 — 힐 없이 피해
   return "other";
 }
 
-export function officialSentinelRows(pick: SentinelPick | null): LinkRow[] {
-  if (!pick || !pick.id) return [];
+/**
+ * 고른 센티넬의 액티브·패시브를 공개 데이터 값 그대로 엔진 입력으로 바꾼다.
+ * 회복형은 아크 기준 회복량 비율(`dam/아크dam`)을 힐 기준으로 쓰고, 공격형은 힐 0.
+ */
+export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
+  if (!pick || !pick.id) return null;
   const s = SENTINEL_BY_ID.get(pick.id);
-  if (!s) return [];
-  const skillLv = sentinelSkillLevel(pick.level);
-  const dam = s.dam[skillLv - 1] ?? s.dam[0] ?? 0;
+  if (!s) return null;
   const key = engineKeyOfSentinel(pick.id);
+  const skillLv = sentinelSkillLevel(pick.level);
+  const gate = [1, 20, 40, 60, 80][skillLv - 1];
+  const dam = round2(s.dam[skillLv - 1] ?? s.dam[0] ?? 0);
+  const arc = SENTINEL_BY_ID.get(11);
+  const arcDam = arc?.dam[skillLv - 1] ?? 3.6;
+
+  const mods: SentinelMods = {};
+  const adds: SentinelApply["adds"] = {};
   const rows: LinkRow[] = [];
-  if (key === "arc") {
-    const drPct = Math.round((s.buff?.effective["Final Damage Decrease"] ?? 0) * 100);
+
+  /* ── 액티브 ── */
+  if (s.isHeal) {
+    const ratio = SENT_MEASURED[pick.id]?.healBase ?? (arcDam > 0 ? round2(dam / arcDam) : 1);
+    mods.healBase = ratio;
     rows.push({
       kind: "applied",
-      label: `${displayName(s.name)} · ${s.cd}초마다 ${s.isHeal ? "회복" : "피해"} ${dam}%`,
-      official: `스킬 ${skillLv} · 최종 피해 감소 ${drPct}% / 2초`,
-      engine: "아크 감소 창(실측 18.7~24.3% 기본 20%)",
-    });
-  } else if (key === "rage") {
-    rows.push({
-      kind: "applied",
-      label: `${displayName(s.name)} · ${s.cd}초마다 회복 ${dam}%`,
-      official: `스킬 ${skillLv} · 치료 강화 중첩 ${s.buff?.maxStack ?? 1}`,
-      engine: "격노 힐 ×1.29 · 치강 +50%",
-    });
-  } else if (key === "sky") {
-    rows.push({
-      kind: "applied",
-      label: `${displayName(s.name)} · ${s.cd}초마다 피해 ${dam}%`,
-      official: `스킬 ${skillLv} · 대상 치료 효과 −50% / 2초`,
-      engine: "천공 자체딜·상대 치유 −28%",
+      label: `${displayName(s.name)} · ${s.cd}초마다 공격력의 ${dam}% 회복`,
+      official: `스킬 ${skillLv}단계(해제 Lv.${gate}) · 아크 대비 회복 ${ratio}`,
+      engine: `센티넬 힐 기준 ×${ratio}`,
     });
   } else {
-    rows.push({
-      kind: "ref",
-      label: `${displayName(s.name)} · ${s.cd ?? "?"}초마다 ${s.isHeal ? "회복" : "피해"} ${dam}%`,
-      official: `스킬 ${skillLv}`,
-      engine: "엔진은 '기타'(힐 ×1.00·감소창 없음)로 계산",
-    });
+    mods.healBase = 0;
+    if (key === "sky") {
+      mods.skill = CONST.SKY_K;
+      mods.healCut = CONST.SKY_HEAL_CUT;
+      rows.push({
+        kind: "applied",
+        label: `${displayName(s.name)} · ${s.cd}초마다 공격력의 ${dam}% 피해`,
+        official: `스킬 ${skillLv}단계(해제 Lv.${gate}) · 대상 치료 효과 −50% / 2초`,
+        engine: `자체 딜 ${CONST.SKY_K}/s · 상대 치유 −${round2(CONST.SKY_HEAL_CUT * 100)}%`,
+      });
+    } else {
+      rows.push({
+        kind: "ref",
+        label: `${displayName(s.name)} · ${s.cd}초마다 공격력의 ${dam}% 피해`,
+        official: `스킬 ${skillLv}단계(해제 Lv.${gate})`,
+        engine: "공격형 자체 딜은 실측 근거가 없어 엔진에 넣지 않음(힐 0으로 계산)",
+      });
+    }
   }
-  return rows;
+
+  /* ── 패시브(rider) ── */
+  const buff = s.buff;
+  if (buff) {
+    for (const [k, v] of Object.entries(buff.effective)) {
+      const pct = round2(v * 100);
+      if (pct === 0) continue;
+      if (k === "Final Damage Decrease") {
+        /* 아크는 창(4초 주기·2.3초)으로 이미 모델링된다 */
+        rows.push({
+          kind: key === "arc" ? "applied" : "ref",
+          label: `${displayName(s.name)} · 최종 피해 감소 +${round2((buff.self[k] ?? v) * 100)}%`,
+          official: `${buff.duration ?? "?"}초 / 주기(업타임 평균 ${pct}%)`,
+          engine: key === "arc" ? "아크 감소 창(역수합산 풀 · 기본 20%)" : "감소 창 채널 없음",
+        });
+        continue;
+      }
+      const field = SENT_RIDER_FIELD[k];
+      if (field) {
+        adds[field] = round2((adds[field] ?? 0) + pct);
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · ${KO_SENTINEL_ATTR[k] ?? k} +${pct}%`,
+          official: `패시브 · 업타임 평균(최대 ${round2((buff.self[k] ?? v) * 100)}%${buff.maxStack && buff.maxStack > 1 ? ` ×${buff.maxStack}중첩` : ""})`,
+          engine: `${SENT_FIELD_KO[field]} +${pct} (업타임 평균)`,
+        });
+        continue;
+      }
+      rows.push({
+        kind: "ref",
+        label: `${displayName(s.name)} · ${KO_SENTINEL_ATTR[k] ?? k} +${pct}%`,
+        official: `패시브 · 업타임 평균`,
+        engine: "엔진 채널 없음(참고)",
+      });
+    }
+    /* 상대에게 거는 디버프 */
+    for (const [k, v] of Object.entries(buff.enemy)) {
+      const pct = round2(v * 100);
+      if (pct === 0) continue;
+      if (k === "Healing Enhancement") {
+        const cut = round2(Math.abs(pct) * (buff.uptime ?? 1));
+        mods.healCut = cut / 100;
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 대상 치료 효과 ${pct}%`,
+          official: `${buff.duration ?? "?"}초 · 업타임 평균 ${cut}%`,
+          engine: `상대 치유 −${cut}%`,
+        });
+        continue;
+      }
+      if (k === "Damage Boost" && pct < 0) {
+        /* 상대 피해 증가를 깎는 디버프 = 내가 그만큼 덜 맞는 것 → 최종 피해 감소로 환산 */
+        const add = round2(Math.abs(pct) * (buff.uptime ?? 1));
+        adds.dmgRed = round2((adds.dmgRed ?? 0) + add);
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 대상 피해 증가 ${pct}%`,
+          official: `${buff.duration ?? "?"}초 · 업타임 평균 ${add}%`,
+          engine: `최종 피해 감소 +${add} (환산)`,
+        });
+        continue;
+      }
+      rows.push({
+        kind: "ref",
+        label: `${displayName(s.name)} · 대상 ${KO_SENTINEL_ATTR[k] ?? k} ${pct}%`,
+        official: `패시브 · 업타임 평균`,
+        engine: "엔진 채널 없음(참고)",
+      });
+    }
+  }
+
+  return { key, mods, adds, rows, active: { cd: s.cd ?? 0, dam, isHeal: s.isHeal, skillLv, gate } };
+}
+
+/** 종전 호출부 호환 — 센티넬 연동 줄만 */
+export function officialSentinelRows(pick: SentinelPick | null): LinkRow[] {
+  return sentinelApply(pick)?.rows ?? [];
 }
 
 /** 엔진 키 → 공식 센티넬 id (역방향, 표시용) */

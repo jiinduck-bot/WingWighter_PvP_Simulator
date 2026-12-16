@@ -44,7 +44,17 @@ export type FieldKey =
   | "arcDr"
   | "fighterOnly"
   | "fighterDmg"
-  | "fighterGap";
+  | "fighterGap"
+  | "allDmgUp"
+  | "critStack"
+  | "mainCritDmg"
+  | "wingCritDmg"
+  | "missileCritDmg"
+  | "mainCritDmgRes"
+  | "wingCritDmgRes"
+  | "missileCritDmgRes"
+  | "droneAtkTotal"
+  | "droneHpTotal";
 
 export interface FieldDef {
   key: FieldKey;
@@ -88,6 +98,8 @@ export const FIELDS: FieldDef[] = [
   { key: "pvpUp", label: "PVP 데미지", short: "PVP데미지", sheet: true, unit: "%" },
   { key: "pvpDown", label: "PVP 피해 감소", short: "PVP피감", sheet: true, unit: "%" },
   { key: "allDmgDown", label: "모든 적 피해 감소", short: "모든적피감", sheet: true, unit: "%" },
+  /** 모든 적에 대한 데미지 증가 — 적영 등 기혼이 이 분자 풀에 합산된다(판독 대상 아님) */
+  { key: "allDmgUp", label: "모든 적에 대한 데미지 증가", short: "모든적피증", sheet: false, advanced: true, unit: "%" },
   { key: "healUp", label: "치료 강화", short: "치강", sheet: true, unit: "%" },
   { key: "healDown", label: "치료 약화", short: "치약", sheet: true, unit: "%" },
   { key: "sentUp", label: "센티넬 강화", short: "센강", sheet: true, unit: "%" },
@@ -107,6 +119,17 @@ export const FIELDS: FieldDef[] = [
   { key: "fighterOnly", label: "무기 미장착 (0/1)", short: "빈슬롯", sheet: false, int: true, group: "weapon" },
   { key: "fighterDmg", label: "전투기 1발 피해", short: "전투기1발", sheet: false, int: true, group: "weapon" },
   { key: "fighterGap", label: "전투기 주기", short: "전투기주기", sheet: false, unit: "s", group: "weapon" },
+  /* 2026-12-16 확정 크리 배율 — 무기별 크리티컬 피해 / 피해 감소(무기 상세 화면) */
+  { key: "critStack", label: "와랑 중첩 (크리 +0.105/중첩)", short: "와랑", sheet: false, advanced: true, int: true },
+  { key: "mainCritDmg", label: "메인건 크리티컬 피해", short: "메인크피", sheet: false, unit: "%", group: "weapon" },
+  { key: "wingCritDmg", label: "윙건 크리티컬 피해", short: "윙크피", sheet: false, unit: "%", group: "weapon" },
+  { key: "missileCritDmg", label: "미사일 크리티컬 피해", short: "미사일크피", sheet: false, unit: "%", group: "weapon" },
+  { key: "mainCritDmgRes", label: "메인건 크리 피해 감소", short: "메인크피감", sheet: false, unit: "%", group: "weapon" },
+  { key: "wingCritDmgRes", label: "윙건 크리 피해 감소", short: "윙크피감", sheet: false, unit: "%", group: "weapon" },
+  { key: "missileCritDmgRes", label: "미사일 크리 피해 감소", short: "미사일크피감", sheet: false, unit: "%", group: "weapon" },
+  /* 드론 탭에 찍히는 합계(공격 = 게임이 말하는 드론 DPS). 레벨·성급을 알면 계산값이 이 자리를 대신한다 */
+  { key: "droneAtkTotal", label: "드론 총공격 (탭 합계)", short: "드론총공", sheet: false, int: true },
+  { key: "droneHpTotal", label: "드론 총 HP (탭 합계)", short: "드론총HP", sheet: false, int: true },
 ];
 
 export const FIELD_MAP: Record<FieldKey, FieldDef> = FIELDS.reduce(
@@ -131,6 +154,16 @@ export type SheetKey = Exclude<
   | "fighterOnly"
   | "fighterDmg"
   | "fighterGap"
+  | "allDmgUp"
+  | "critStack"
+  | "mainCritDmg"
+  | "wingCritDmg"
+  | "missileCritDmg"
+  | "mainCritDmgRes"
+  | "wingCritDmgRes"
+  | "missileCritDmgRes"
+  | "droneAtkTotal"
+  | "droneHpTotal"
 >;
 
 export const SHEET_FIELDS = FIELDS.filter((f) => f.sheet) as (FieldDef & { key: SheetKey })[];

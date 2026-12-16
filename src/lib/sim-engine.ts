@@ -42,8 +42,13 @@ export const CONST = {
   K_ATK: 4014,
   /** 12/13 실측6: 전투력 +32% 상대가 실제 딜은 -40% → CP 지수 하향 */
   ATK_EXP: 0.72,
-  /** 치명타 실효 계수 — 실측 보정 */
+  /** 치명타 실효 계수 — 실측 보정(크리 기대값 = 1 + 크리율 × 크리배율 × 이 계수).
+     2026-12-16 확정: 크리 1타 배율 자체는 `(크리티컬 피해 + 무기별 크리 데미지 − 상대 크리티컬 피해 감소
+     − 상대 무기별 크리 데미지 감소)/100 + 0.105 × 와랑중첩` 이다(실측 2.571+0.105n = 2.676, 오차 0.00%).
+     이 상수는 그 배율에 걸리는 «실효 크리 가중»으로 남긴다 — 배율만 정확식으로 바꾸고 기대값은 종전과 같다. */
   CRIT_EFF: 0.206,
+  /** 와랑(크리 중첩) 1중첩당 크리 배율 +0.105 — 실측 2.571 → 2.676(n=1) */
+  CRIT_STACK: 0.105,
   /** 전투력(백만)^0.5 당 센티넬 기준 회복/s */
   K_HEAL: 750,
   /** 구사일생 발동 회복 = 최대HP 30% */
@@ -171,6 +176,31 @@ export interface SentinelDef {
   healCut: number;
 }
 
+/**
+ * 공개 데이터(wfdb.json)에서 계산한 센티넬 실값 — 고른 센티넬의 액티브·패시브를 그대로 엔진에 넘긴다.
+ * 값이 없으면 종전 `SENTINELS` 기본값을 쓴다(프리셋 12/12 보존).
+ */
+export interface SentinelMods {
+  healBase?: number;
+  healUp?: number;
+  dmgBoost?: number;
+  skill?: number;
+  healCut?: number;
+  dr?: number;
+}
+
+/** 센티넬 키 + 공식 실값 → 엔진 정의 */
+export function sentinelDef(key: SentinelKey, mods?: SentinelMods | null): SentinelDef {
+  const base = SENTINELS[key] || SENTINELS.other;
+  if (!mods) return base;
+  const out: SentinelDef = { ...base };
+  (["healBase", "healUp", "dmgBoost", "skill", "healCut", "dr"] as const).forEach((k) => {
+    const v = mods[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  });
+  return out;
+}
+
 export const SENTINELS: Record<SentinelKey, SentinelDef> = {
   arc: { name: "아크 라이트", short: "아크", healBase: 1.0, healUp: 0, dr: 0.15, dmgBoost: 0, skill: 0, healCut: 0 },
   rage: { name: "격노의 살육", short: "격노", healBase: 1.29, healUp: 50, dr: 0, dmgBoost: 0, skill: 0, healCut: 0 },
@@ -222,6 +252,19 @@ export interface RawSide {
   critDmg?: NumInput;
   critDmgRes?: NumInput;
   dmgUp?: NumInput;
+  /** 모든 적에 대한 데미지 증가 — 최종 피해 증가와 같은 분자 풀에 합산 */
+  allDmgUp?: NumInput;
+  /** 와랑(크리) 중첩 수 — 크리 배율 +0.105/중첩 */
+  critStack?: NumInput;
+  /** 무기별 크리티컬 피해 / 크리티컬 피해 감소(%) */
+  mainCritDmg?: NumInput;
+  wingCritDmg?: NumInput;
+  missileCritDmg?: NumInput;
+  mainCritDmgRes?: NumInput;
+  wingCritDmgRes?: NumInput;
+  missileCritDmgRes?: NumInput;
+  /** 공개 데이터에서 계산한 센티넬 실값 */
+  sentinelMods?: SentinelMods | null;
   dmgRed?: NumInput;
   battleDr?: NumInput;
   pvpUp?: NumInput;
@@ -257,6 +300,9 @@ export interface RawSide {
   fighterOnly?: NumInput;
   fighterDmg?: NumInput;
   fighterGap?: NumInput;
+  /* 드론 탭 합계(표시) — 엔진 계산에는 쓰지 않고 화면·리포트용 */
+  droneAtkTotal?: NumInput;
+  droneHpTotal?: NumInput;
 }
 
 export interface Side {
@@ -275,6 +321,15 @@ export interface Side {
   critDmg: number;
   critDmgRes: number;
   dmgUp: number;
+  allDmgUp: number;
+  critStack: number;
+  mainCritDmg: number;
+  wingCritDmg: number;
+  missileCritDmg: number;
+  mainCritDmgRes: number;
+  wingCritDmgRes: number;
+  missileCritDmgRes: number;
+  sentinelMods: SentinelMods | null;
   dmgRed: number;
   battleDr: number;
   pvpUp: number;
@@ -324,6 +379,11 @@ export interface Profile {
   cc: number;
   cdb: number;
   critF: number;
+  /** 확정식 크리 1타 배율 — 기본/메인건/윙건/미사일 */
+  critMult: number;
+  critMultMain: number;
+  critMultWing: number;
+  critMultMissile: number;
   defF: number;
   pvpF: number;
   breakF: number;
@@ -498,6 +558,15 @@ export function norm(raw: RawSide | null | undefined): Side {
     critDmg: num(r.critDmg, 0),
     critDmgRes: num(r.critDmgRes, 0),
     dmgUp: num(r.dmgUp, 0),
+    allDmgUp: num(r.allDmgUp, 0),
+    critStack: clamp(num(r.critStack, 0), 0, 10),
+    mainCritDmg: num(r.mainCritDmg, 0),
+    wingCritDmg: num(r.wingCritDmg, 0),
+    missileCritDmg: num(r.missileCritDmg, 0),
+    mainCritDmgRes: num(r.mainCritDmgRes, 0),
+    wingCritDmgRes: num(r.wingCritDmgRes, 0),
+    missileCritDmgRes: num(r.missileCritDmgRes, 0),
+    sentinelMods: r.sentinelMods && typeof r.sentinelMods === "object" ? r.sentinelMods : null,
     dmgRed: num(r.dmgRed, 0),
     battleDr: num(r.battleDr, 0),
     pvpUp: num(r.pvpUp, 0),
@@ -544,8 +613,8 @@ export function cloneSide(s: Side): Side {
 
 /** 상대별 실효 프로필 */
 export function profile(me: Side, foe: Side): Profile {
-  const sent = SENTINELS[me.sentinel] || SENTINELS.other;
-  const foeSent = SENTINELS[foe.sentinel] || SENTINELS.other;
+  const sent = sentinelDef(me.sentinel, me.sentinelMods);
+  const foeSent = sentinelDef(foe.sentinel, foe.sentinelMods);
   const healUpEff = me.healUp + sent.healUp;
   /* 최종 피감 + 전투 피감버프 + 모든 적 피해 감소(12/13 신규)를 한 풀로 */
   const foeDefTotal = foe.dmgRed + num(foe.battleDr, 0) + num(foe.allDmgDown, 0);
@@ -553,8 +622,20 @@ export function profile(me: Side, foe: Side): Profile {
   /* 명중 판정: 실측(28발 중 1발 놓침)처럼 회피의 영향이 훨씬 완만하다 */
   const hit = clamp(1 + (CONST.HIT_W * (me.acc - foe.dodge)) / 100, 0.2, 1.0);
   const cc = clamp((me.crit - foe.critRes) / 100, 0, 0.8);
-  const cdb = clamp((me.critDmg - foe.critDmgRes) / 100, 0, 3.0);
+  /* 2026-12-16 확정 크리 배율: (크리티컬 피해 + 무기별 크리 데미지 − 상대 크리티컬 피해 감소
+     − 상대 무기별 크리 데미지 감소)/100 + 0.105 × 와랑중첩. 실측 2.571+0.105n = 2.676(n=1) 오차 0.00%.
+     무기별·중첩 항이 없으면 예전 `(크리피해−크리피해감소)/100`과 같은 값이다(프리셋 보존). */
+  const critStackBoost = CONST.CRIT_STACK * num(me.critStack, 0);
+  const cdbBase = (me.critDmg - foe.critDmgRes) / 100;
+  const cdb = clamp(cdbBase + critStackBoost, 0, 3.0);
   const critF = 1 + cc * cdb * CONST.CRIT_EFF;
+  const critMultRaw = (wDmg: number, wRes: number) => clamp(cdbBase + (wDmg - wRes) / 100 + critStackBoost, 0, 3.0);
+  const critMultMain = critMultRaw(me.mainCritDmg, foe.mainCritDmgRes);
+  const critMultWing = critMultRaw(me.wingCritDmg, foe.wingCritDmgRes);
+  const critMultMissile = critMultRaw(me.missileCritDmg, foe.missileCritDmgRes);
+  const critFMain = 1 + cc * critMultMain * CONST.CRIT_EFF;
+  const critFWing = 1 + cc * critMultWing * CONST.CRIT_EFF;
+  const critFMissile = 1 + cc * critMultMissile * CONST.CRIT_EFF;
   const elemDiff = clamp((num(me.burnUp, 100) - num(foe.burnDown, 100)) / 100, -1.5, 3.0);
   /* v5.1: 약화가 강화를 100%p 넘게 앞서면 연소 도트·화염 드론이 급감(실측10 −154.3%p → ×0.198).
      실측9 상대(−54.5%p)·실측1~8은 이 지점 위라 감쇠 1.00 — 기존 수치 그대로. */
@@ -575,7 +656,8 @@ export function profile(me: Side, foe: Side): Profile {
   const droneOff = droneCd >= CONST.DRONE_OFF;
   const droneF = droneOff ? 0 : clamp(CONST.DRONE_REF / droneCd, 0.5, 2.5);
 
-  const atkMult = 1 + me.dmgUp / 100 + (sent.dmgBoost || 0);
+  /* 2026-12-16: 모든 적에 대한 데미지 증가(적영 등 기혼)는 최종 피해 증가와 **같은 분자 풀**에 합산한다. */
+  const atkMult = 1 + (me.dmgUp + num(me.allDmgUp, 0)) / 100 + (sent.dmgBoost || 0);
   const core = atkBase * atkMult * defF * pvpF;
   /* 무기: 방어 격파·명중·크리가 모두 걸린다. 드론: 방어 격파 없이 명중·크리만. */
   const dpsW = core * CONST.CH_W * breakF * hit * critF;
@@ -612,9 +694,10 @@ export function profile(me: Side, foe: Side): Profile {
   if (!me.fighterOnly) {
     for (const [k, atk, wUp, as, cw, pw] of wDefs) {
       if (!(atk > 0)) continue;
-      const shot = atk * cw * (1 + (me.dmgUp + wUp) / 100) * pvpF * defW * breakW;
+      const shot = atk * cw * (1 + (me.dmgUp + num(me.allDmgUp, 0) + wUp) / 100) * pvpF * defW * breakW;
       wShot[k] = shot;
-      wRate3 += (shot * (1 + as / 100)) / pw;
+      const cf = k === "main" ? critFMain : k === "wing" ? critFWing : critFMissile;
+      wRate3 += (shot * cf * (1 + as / 100)) / pw;
     }
   }
   /* 빈 무기 슬롯: 3무기·갑옷 없이 전투기 본체만 쏜다. 로그 1발 값(fighterDmg)이 있으면 그 값을 쓴다 */
@@ -624,7 +707,7 @@ export function profile(me: Side, foe: Side): Profile {
       : atkBase * atkMult * defW * pvpF * breakW * CONST.FIGHT_K
     : 0;
   const fRate = me.fighterOnly ? (fShot / me.fighterGap) * hit * critF : 0;
-  const wRate = me.fighterOnly ? fRate : wRate3 * (1 + CONST.FIGHTER_R + CONST.ARMOR_R) * hit * critF;
+  const wRate = me.fighterOnly ? fRate : wRate3 * (1 + CONST.FIGHTER_R + CONST.ARMOR_R) * hit;
   const droneW = droneOff
     ? 0
     : atkBase * atkMult * defW * pvpF * CONST.CH_D * droneF * CONST.DRONE_K_W * hit * critF * elemDamp;
@@ -664,6 +747,10 @@ export function profile(me: Side, foe: Side): Profile {
     cc,
     cdb,
     critF,
+    critMult: cdb,
+    critMultMain,
+    critMultWing,
+    critMultMissile,
     defF,
     pvpF,
     breakF,
@@ -727,9 +814,15 @@ export function burnRamp(st: number): number {
   return 1.0;
 }
 
-/** 아크 감소 창(4초 주기·2.3초 지속) 구간 가중 배율 — [t0,t1] 점유율로 계산 */
-export function arcWin(p: Profile, t0: number, t1: number): number {
-  if (!(p.arcS > 0)) return 1;
+/** 감소 %p → 역수합산 계수 s (1/(1+s) = 1 − pct/100) */
+export function reduceS(pct: number): number {
+  const p = clamp(num(pct, 0), 0, 95);
+  return p / (100 - p);
+}
+
+/** 아크 감소 창 점유율 [t0,t1] (0~1) */
+export function arcCoverage(p: Profile, t0: number, t1: number): number {
+  if (!(p.arcS > 0)) return 0;
   let tot = 0;
   const k0 = Math.floor(t0 / CONST.ARC_PERIOD);
   for (let k = k0; k < k0 + 3; k++) {
@@ -737,9 +830,27 @@ export function arcWin(p: Profile, t0: number, t1: number): number {
     const b = Math.min(t1, k * CONST.ARC_PERIOD + CONST.ARC_DUR);
     if (b > a) tot += b - a;
   }
-  const f = tot / (t1 - t0);
+  return tot / (t1 - t0);
+}
+
+/** 아크 감소 창(4초 주기·2.3초 지속) 구간 가중 배율 — [t0,t1] 점유율로 계산 */
+export function arcWin(p: Profile, t0: number, t1: number): number {
+  if (!(p.arcS > 0)) return 1;
+  const f = arcCoverage(p, t0, t1);
   /* 감소는 역수 합산 1/(1+Σs): 아크만 걸린 구간과 벗어난 구간의 가중 평균 */
   return f / (1 + p.arcS) + (1 - f);
+}
+
+/**
+ * 피해감소 창 통합 배율 — 아크 창과 수령 비상 실드는 **역수 합산 풀** `1/(1+Σs)`이다(곱이 아니다).
+ * 2026-12-16 실측: 아크 0.7822 · 수령 실드 0.6051 → 겹치면 0.5186 (1/(1+0.2784+0.6526)=0.5179, 0.13%).
+ * 창이 없으면 1, 실드만 걸린 구간은 종전과 같은 1−shield/100 이다.
+ */
+export function winPool(p: Profile, t0: number, t1: number, shieldPct: number): number {
+  const sSh = num(shieldPct, 0) > 0 ? reduceS(shieldPct) : 0;
+  if (!(p.arcS > 0)) return sSh > 0 ? 1 / (1 + sSh) : 1;
+  const f = arcCoverage(p, t0, t1);
+  return f / (1 + p.arcS + sSh) + (1 - f) / (1 + sSh);
 }
 
 /** 한 분기 시뮬레이션. A = 왼쪽(도전자), B = 오른쪽(수비자) */
@@ -785,8 +896,8 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
       let aw: number, ad: number, ab: number, asv: number, bw: number, bd: number, bb: number, bsv: number;
       if (wA || wB) {
         /* v5: 피해감소 창은 ‘맞는 쪽’의 아크·수령만 건다(역수 합산 = 곱) */
-        const winB = wB ? arcWin(pb, t - TICK, t) * (shB ? 1 - B.shield / 100 : 1) : 1;
-        const winA = wA ? arcWin(pa, t - TICK, t) * (shA ? 1 - A.shield / 100 : 1) : 1;
+        const winB = wB ? winPool(pb, t - TICK, t, shB ? B.shield : 0) : 1;
+        const winA = wA ? winPool(pa, t - TICK, t, shA ? A.shield : 0) : 1;
         const topSt = Math.max(senSt3(A, t), senSt3(B, t));
         const ramp = hasSen ? burnRamp(topSt) : 1;
         const rs = hasSen ? reflSt(t) : 1;

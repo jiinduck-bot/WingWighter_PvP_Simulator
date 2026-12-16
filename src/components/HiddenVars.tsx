@@ -63,9 +63,6 @@ export default function HiddenVars({ draft, onDraft }: Props) {
               {e.label} → {e.value}
             </span>
           ))}
-          <span className="mini">
-            센티넬 → {draft.sentinelPick?.id ? `${draft.sentinelPick.id} · ${draft.sentinel}` : draft.sentinel}
-          </span>
         </div>
       )}
 

@@ -4,11 +4,13 @@ import {
   cooldownCutSum,
   officialDronePatch,
   officialSpiritPatch,
+  sentinelApply,
   type DronePick,
   type SentinelPick,
   type SpiritPick,
 } from "./wf-engine-link";
 import { DRONE_BY_ID, PASSIVE_BY_CAT, SPIRIT_BY_ID, SENTINEL_BY_ID, displayName, round2 } from "./wf-db";
+import { DRONE_STAR_MAX, droneStat, droneTotals, starActiveLv } from "./drone-stats";
 
 export interface Draft {
   name: string;
@@ -31,7 +33,7 @@ export interface Draft {
 }
 
 export function emptyDronePick(): DronePick {
-  return { id: null, activeLv: 1, passives: [] };
+  return { id: null, activeLv: 1, passives: [], level: 1, star: 1, shownAtk: null, shownHp: null };
 }
 
 export function emptyDraft(name = ""): Draft {
@@ -111,9 +113,29 @@ export function draftToRaw(d: Draft): RawSide {
   if (spiritPatch.patch.battleDr) battleDr += spiritPatch.patch.battleDr;
   if (spiritPatch.patch.repair !== undefined) out.repair = spiritPatch.patch.repair;
   if (spiritPatch.patch.seongsa) seongsa = 1;
+  /* 적영 등 「모든 적에 대한 데미지 증가」 — 최종 피해 증가와 같은 분자 풀 */
+  if (spiritPatch.patch.allDmgUp) {
+    out.allDmgUp = round2((typeof out.allDmgUp === "number" ? out.allDmgUp : 0) + spiritPatch.patch.allDmgUp);
+  }
 
   if (battleDr !== 0) out.battleDr = battleDr;
   if (seongsa) out.seongsa = seongsa;
+
+  /* ── 센티넬 ── 고른 센티넬의 액티브·패시브를 공개 데이터 값으로 적용한다 */
+  const sen = sentinelApply(d.sentinelPick ?? null);
+  if (sen) {
+    out.sentinel = sen.key;
+    out.sentinelMods = sen.mods;
+    /* rider(패시브)는 스탯 가산 — 업타임 평균값 */
+    for (const [k, v] of Object.entries(sen.adds)) {
+      if (!v) continue;
+      const cur = typeof out[k] === "number" ? (out[k] as number) : 0;
+      out[k] = round2(cur + v);
+    }
+  } else if (d.sentinelPick === null) {
+    /* 미장착을 골랐다면 힐·감소 창이 없다 */
+    if (d.sentinel === "none") out.sentinel = "none";
+  }
 
   /* ── 드론 ── 쿨감·구사일생은 공식 패시브 값이 직접 계산한다 */
   const dronePatch = officialDronePatch(d.dronePicks ?? []);
@@ -128,7 +150,59 @@ export function draftToRaw(d: Draft): RawSide {
     out.cdSlots = dronePatch.patch.cdSlots;
   }
 
+  /* 반사 — 초병 등 반격 드론의 층당 반사%는 명시 입력·반사강화 환산과 비교해 큰 값을 쓴다 */
+  const explicitRefl = typeof out.reflectPct === "number" ? (out.reflectPct as number) : -1;
+  const fromUp = round2(CONST.REFLECT_K * (typeof out.reflectUp === "number" ? (out.reflectUp as number) : 0));
+  const fromDrone = dronePatch.patch.reflectPct ?? 0;
+  const refl = Math.max(explicitRefl, fromUp, fromDrone);
+  if (refl > 0) out.reflectPct = refl;
+
   return out as RawSide;
+}
+
+/* ── 드론 레벨·성급 ─────────────────────────────────── */
+
+/** 드론 픽에서 계산한 개별 공격/HP (레벨·성급 표 기준) */
+export function dronePickStat(pick: DronePick | undefined | null): { atk: number; hp: number } | null {
+  if (!pick?.id) return null;
+  const d = DRONE_BY_ID.get(pick.id);
+  if (!d) return null;
+  return droneStat(d.grade, pick.level ?? 1, pick.star ?? 1);
+}
+
+/** 3기 합산 — 게임 드론 탭의 `공격`·`HP`(표시 드론 DPS)와 같은 값 */
+export function dronePickTotals(picks: DronePick[]): { atk: number; hp: number; count: number } {
+  const rows = (picks ?? [])
+    .map((p) => {
+      if (!p?.id) return null;
+      const d = DRONE_BY_ID.get(p.id);
+      if (!d) return null;
+      return { grade: d.grade, level: p.level ?? 1, star: p.star ?? 1 };
+    })
+    .filter((x): x is { grade: string; level: number; star: number } => Boolean(x));
+  return droneTotals(rows);
+}
+
+/**
+ * 드론 구성을 바꿔 표시 공격력이 Δ만큼 달라질 때, 무기 표시 공격을 1:1로 따라 움직인다.
+ * 2026-12-16 확정: 전투기 공격 W = 기본 + Σ드론공격 (세 무기 모두 0.10% 이내).
+ */
+export function shiftWeaponAtk(d: Draft, delta: number): Draft {
+  if (!delta) return d;
+  const fields = { ...d.fields };
+  for (const k of ["mainAtk", "wingAtk", "missileAtk"] as FieldKey[]) {
+    const raw = (fields[k] ?? "").replace(/,/g, "").trim();
+    if (raw === "") continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) continue;
+    fields[k] = String(Math.max(0, Math.round(n + delta)));
+  }
+  return { ...d, fields };
+}
+
+/** 성급 → 액티브 스킬 단계 (원본 표의 activeLvl) */
+export function starToActiveLv(star: number): number {
+  return starActiveLv(star);
 }
 
 /** 공식 픽이 실제로 바꾸는 값 — UI 요약용 */
@@ -217,13 +291,18 @@ function parseDronePicks(input: unknown): DronePick[] {
   const base = [emptyDronePick(), emptyDronePick(), emptyDronePick()];
   if (!Array.isArray(input)) return base;
   for (let i = 0; i < 3; i++) {
-    const o = input[i] as { id?: unknown; activeLv?: unknown; passives?: unknown } | undefined;
-    if (!o) continue;
+    const o = input[i] as
+      | { id?: unknown; activeLv?: unknown; passives?: unknown; level?: unknown; star?: unknown; shownAtk?: unknown; shownHp?: unknown }
+      | undefined;    if (!o) continue;
     const id = o.id === null || o.id === undefined ? null : Number(o.id);
     const pick: DronePick = {
       id: id !== null && DRONE_BY_ID.has(id) ? id : null,
       activeLv: Math.round(clampNum(o.activeLv, 1, 8, 1)),
       passives: [],
+      level: Math.round(clampNum(o.level, 1, 200, 1)),
+      star: Math.round(clampNum(o.star, 1, DRONE_STAR_MAX, 1)),
+      shownAtk: o.shownAtk === null || o.shownAtk === undefined ? null : Math.round(clampNum(o.shownAtk, 0, 1e9, 0)),
+      shownHp: o.shownHp === null || o.shownHp === undefined ? null : Math.round(clampNum(o.shownHp, 0, 1e9, 0)),
     };
     if (Array.isArray(o.passives)) {
       for (const p of o.passives) {

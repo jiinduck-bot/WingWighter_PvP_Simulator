@@ -70,9 +70,19 @@ function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
           return cat && p.grade && p.level ? { cat, grade: p.grade, level: p.level } : null;
         })
         .filter((x): x is { cat: number; grade: "Green" | "Blue" | "Purple" | "Orange"; level: number } => Boolean(x));
-      picks[i] = { id, activeLv: d.activeLv ?? 1, passives };
+      picks[i] = {
+        id,
+        activeLv: d.activeLv ?? 1,
+        passives,
+        level: d.level ?? 1,
+        star: d.star ?? 1,
+        shownAtk: d.atk,
+        shownHp: d.hp,
+      };
     });
     draft.dronePicks = picks;
+    if (h.droneTotals?.atk) draft.fields.droneAtkTotal = String(h.droneTotals.atk);
+    if (h.droneTotals?.hp) draft.fields.droneHpTotal = String(h.droneTotals.hp);
   }
 
   return { draft, notes };
@@ -306,8 +316,10 @@ export default function Simulator() {
             <span className="note">기혼 45 · 드론 27 · 센티넬 21</span>
           </div>
           <p className="lead" style={{ marginBottom: 10 }}>
-            스탯 화면에 없는 값입니다. 게임 설정에서 디코딩한 공식 데이터(wingfighter.uy.sg)를 그대로 실었고, 엔진이
-            모델링하는 효과만 계산에 넣습니다. 스샷·영상에 기혼·센티넬·드론 화면이 함께 있으면 자동으로 채워집니다.
+            스탯 화면에 없는 값입니다. 게임 설정에서 디코딩한 공식 데이터(wingfighter.uy.sg)를 그대로 실었습니다.
+            센티넬은 고르면 그 센티넬의 액티브·패시브가 공개 데이터 값으로 바로 적용되고, 드론은 등급·레벨·성급만
+            고르면 개별 공격/HP 와 3기 합산(표시 드론 DPS)이 계산됩니다. 스샷·영상에 이 화면들이 함께 있으면
+            자동으로 채워집니다.
           </p>
           {(hiddenNotes.me.length > 0 || hiddenNotes.enemy.length > 0) && (
             <div className="alert warn" style={{ marginBottom: 8 }}>
@@ -403,7 +415,7 @@ export default function Simulator() {
           게임사와 무관한 비공식 팬 도구입니다. 공식 이미지·아이콘·데이터 파일을 쓰지 않았고 모든 도형은 직접 그린
           SVG입니다.
         </p>
-        <p>엔진 v2026.12.14.5 (무기 정밀식 · D=2,000 · 피감창 · 반사) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
+        <p>엔진 v2026.12.16.2 (검증공식 반영 · D=2,000 · 피감창 역수합산 · 크리 확정식) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
       </footer>
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} snapshot={snapshot} />

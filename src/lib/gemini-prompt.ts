@@ -173,7 +173,8 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 ## 센티넬
 센티넬 창이 보이면 sentinelLabel에 이름을 그대로 적고(예: '아크 라이트', '격노의 살육'),
 sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 날개'→"storm",
-'천공의 기기'→"sky", '신속한 깃털'(회복 없이 딜·연소강화만 주는 공격형)도 "storm"으로 적으세요. 그 밖이거나 모르면 "other".
+'천공의 기기'→"sky", 그 밖이거나 모르면 "other".
+(앱은 이름 21종을 먼저 맞춘 뒤 그 센티넬의 액티브·패시브를 공개 데이터로 적용하므로, 이름이 가장 중요합니다.)
 ('천공의 기기'는 4초마다 피해를 주고 상대 치유를 50% 깎는 공격형 센티넬입니다. '기기'·'천공'만 보여도 "sky"입니다.)
 센티넬은 21종입니다. 이름을 적을 때는 **화면에 적힌 한글 그대로** 쓰세요(영문으로 바꾸지 마세요).
 앱이 21종 한글 이름으로 알아서 맞춥니다.
@@ -182,7 +183,9 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
 - 기혼(정령) 목록·장착 화면 → 이름과 Lv.(0~60)
 - 센티넬 화면 → 이름과 Lv.(1~150)
-- 드론 상세·패시브 화면 → 드론 이름, 액티브 스킬 Lv.(1~8), 패시브 5칸의 이름·등급·Lv.(1~7)
+- 드론 상세·패시브 화면 → 드론 이름, 레벨(1~200), 성급(1~35), 액티브 스킬 Lv.(1~8), 패시브 5칸의 이름·등급·Lv.(1~7),
+  그리고 화면에 숫자가 보이면 개별 atk/hp(공격·HP)
+- 드론 탭(슬롯 3기 + 도감 줄) → 3기 '공격'·'HP' 합계를 droneTotals 에 적으세요(없으면 둘 다 null)
 
 규칙:
 - 이름은 화면에 적힌 **그대로**(한국어면 한국어) 적고 영문으로 바꾸지 마세요. 직접 번역하지 마세요.
@@ -191,6 +194,15 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   색이 분명하지 않으면 null 로 두세요(추측 금지).
 - 스탯 화면의 행(공격력·피해 증가 등)을 이 칸에 넣지 마세요. 기혼 스킬 이름(예: '열에너지 난류')은 기혼에만.
 - 같은 것이 여러 장에 보이면 한 번만.
+
+## 드론 레벨·성급 (개별 공격/HP)
+드론 상세 화면에는 Lv.n(1~200)과 별이 보입니다. 별은 **색 + 개수**로 1~35성입니다.
+- 별 색 단계: 노랑 → 초록 → 파랑 → 보라 → 빨강 (한 색이 7성 구간)
+- 한 줄에 별 5개까지 보이고, **별이 5개 다 차 있으면 색만 보고** 다음 구간으로 넘어갑니다.
+  (예: 빨강 5개 = 29~35성, 색이 빨강이고 아래 칸이 5개 차 있으면 35성)
+- star 에는 1~35 정수를 적으세요. 확신할 수 없으면 null (추측 금지).
+- level 은 화면의 Lv 숫자 그대로(1~200).
+- atk·hp 는 상세 화면에 **숫자로 보일 때만** 적으세요. 안 보이면 null — 앱이 레벨·성급으로 계산합니다.
 
 ## 인게임(한국어) 이름 사전 — 이 화면들의 표기
 기혼/드론 화면은 한국어로 나옵니다. 이름은 **화면에 적힌 그대로** 읽고, 아래 확인된 표기는 그대로 쓰세요.
@@ -245,8 +257,10 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
      "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null,
      "hidden": {"spirits": [{"label": string, "level": number|null}],
                 "sentinelLabel": string|null, "sentinelLevel": number|null,
-                "drones": [{"label": string, "element": string|null, "activeLv": number|null,
-                            "passives": [{"label": string, "grade": "Green"|"Blue"|"Purple"|"Orange"|null, "level": number|null}]}]}}
+                "drones": [{"label": string, "element": string|null, "level": number|null, "star": number|null,
+                            "activeLv": number|null, "atk": number|null, "hp": number|null,
+                            "passives": [{"label": string, "grade": "Green"|"Blue"|"Purple"|"Orange"|null, "level": number|null}]}],
+                "droneTotals": {"atk": number|null, "hp": number|null}}}
   ],
   "confidence": "high"|"medium"|"low",
   "screens": ["속성 비교", "속성 정보"],
@@ -332,6 +346,7 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
     sentinelLabel?: unknown;
     sentinelLevel?: unknown;
     drones?: unknown;
+    droneTotals?: unknown;
   };
 
   const spirits: ParsedHiddenSpirit[] = [];
@@ -347,7 +362,16 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
   const drones: ParsedHiddenDrone[] = [];
   if (Array.isArray(o.drones)) {
     for (const x of o.drones.slice(0, 3)) {
-      const it = x as { label?: unknown; element?: unknown; activeLv?: unknown; passives?: unknown };
+      const it = x as {
+        label?: unknown;
+        element?: unknown;
+        activeLv?: unknown;
+        level?: unknown;
+        star?: unknown;
+        atk?: unknown;
+        hp?: unknown;
+        passives?: unknown;
+      };
       const label = str(it?.label, 30);
       if (!label) continue;
       const passives: ParsedHiddenPassive[] = [];
@@ -359,15 +383,28 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
           passives.push({ label: plabel, grade: pickGrade(p?.grade), level: optInt(p?.level, 1, 7) });
         }
       }
-      drones.push({ label, element: str(it?.element, 12), activeLv: optInt(it?.activeLv, 1, 8), passives });
+      drones.push({
+        label,
+        element: str(it?.element, 12),
+        activeLv: optInt(it?.activeLv, 1, 8),
+        level: optInt(it?.level, 1, 200),
+        star: optInt(it?.star, 1, 35),
+        atk: optInt(it?.atk, 0, 1e9),
+        hp: optInt(it?.hp, 0, 1e9),
+        passives,
+      });
     }
   }
+
+  const t = (o.droneTotals && typeof o.droneTotals === "object" ? o.droneTotals : {}) as { atk?: unknown; hp?: unknown };
+  const droneTotals = { atk: optInt(t.atk, 0, 1e12), hp: optInt(t.hp, 0, 1e12) };
 
   return {
     spirits,
     sentinelLabel: str(o.sentinelLabel, 30),
     sentinelLevel: optInt(o.sentinelLevel, 1, 150),
     drones,
+    droneTotals: droneTotals.atk === null && droneTotals.hp === null ? null : droneTotals,
   };
 }
 

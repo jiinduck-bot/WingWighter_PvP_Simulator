@@ -22,6 +22,13 @@ export interface ParsedHiddenDrone {
   label: string;
   element: string | null;
   activeLv: number | null;
+  /** 드론 레벨 1~200 */
+  level: number | null;
+  /** 성급 1~35 (별 색·개수로 판단) */
+  star: number | null;
+  /** 화면에 찍힌 개별 공격/HP (있으면 계산값과 나란히 보여 준다) */
+  atk: number | null;
+  hp: number | null;
   passives: ParsedHiddenPassive[];
 }
 
@@ -32,6 +39,8 @@ export interface ParsedHidden {
   sentinelLabel: string | null;
   sentinelLevel: number | null;
   drones: ParsedHiddenDrone[];
+  /** 드론 탭에 찍힌 합계(공격 = 게임이 말하는 드론 DPS) */
+  droneTotals: { atk: number | null; hp: number | null } | null;
 }
 
 export interface ParsedSide {

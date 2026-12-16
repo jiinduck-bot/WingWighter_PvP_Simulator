@@ -32,6 +32,10 @@ import {
 } from "../src/lib/wf-engine-link";
 import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "../src/lib/wf-match";
 import { KO_DRONE_NAME, KO_PASSIVE_NAME, KO_SENTINEL_NAME, KO_SPIRIT_NAME, NAME_TOTALS } from "../src/lib/wf-names";
+import { DRONE_GRADES, DRONE_STATS, droneStat, starActiveLv, starStatPct } from "../src/lib/drone-stats";
+import { dronePickTotals } from "../src/lib/draft";
+import { sentinelApply } from "../src/lib/wf-engine-link";
+import { matchup, reduceS } from "../src/lib/sim-engine";
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -296,6 +300,51 @@ const rawLegacy = draftToRaw(dLegacy);
 check("예전 키만 있으면 +35/+18", rawLegacy.battleDr === 53, String(rawLegacy.battleDr));
 const dEmpty = emptyDraft("나");
 check("아무 픽도 없으면 droneCd 3.0 · battleDr 없음", draftToRaw(dEmpty).droneCd === 3 && draftToRaw(dEmpty).battleDr === undefined);
+
+console.log("11. 드론 레벨·성급 표 (개별 공격/HP · 3기 합산)");
+check("표 크기 N/R/SR × 200", DRONE_GRADES.every((g) => DRONE_STATS.levels[g].length === 200));
+check("성급 35단계·성급당 +10%", DRONE_STATS.stars.length === 35 && starStatPct(2) === 10 && starStatPct(31) === 300, `${DRONE_STATS.stars.length} / ${starStatPct(31)}`);
+check("성급→액티브 단계 35성 = 8", starActiveLv(1) === 1 && starActiveLv(5) === 2 && starActiveLv(35) === 8);
+check("궁수자리 SR Lv.102 29성 = 7,144 / 42,864", droneStat("SR", 102, 29)?.atk === 7144 && droneStat("SR", 102, 29)?.hp === 42864, JSON.stringify(droneStat("SR", 102, 29)));
+check("화로자리 SR Lv.200 31성 = 20,160 / 120,960", droneStat("SR", 200, 31)?.atk === 20160 && droneStat("SR", 200, 31)?.hp === 120960, JSON.stringify(droneStat("SR", 200, 31)));
+check("거문고자리 SR Lv.82 25성 = 5,141 / 30,845", droneStat("SR", 82, 25)?.atk === 5141 && droneStat("SR", 82, 25)?.hp === 30845, JSON.stringify(droneStat("SR", 82, 25)));
+check("초병 N Lv.1 26성 = 1,071 / 4,284", droneStat("N", 1, 26)?.atk === 1071 && droneStat("N", 1, 26)?.hp === 4284, JSON.stringify(droneStat("N", 1, 26)));
+const t18845 = dronePickTotals([
+  { id: 7, activeLv: 6, passives: [], level: 102, star: 29 },
+  { id: 9, activeLv: 6, passives: [], level: 200, star: 31 },
+  { id: 8, activeLv: 6, passives: [], level: 82, star: 25 },
+]);
+check("18845 드론 탭 합계 32,445 / 194,669", t18845.atk === 32445 && t18845.hp === 194669, JSON.stringify(t18845));
+const t18847 = dronePickTotals([
+  { id: 7, activeLv: 6, passives: [], level: 102, star: 29 },
+  { id: 9, activeLv: 6, passives: [], level: 200, star: 31 },
+  { id: 22, activeLv: 1, passives: [], level: 1, star: 26 },
+]);
+check("18847 드론 탭 합계 28,375 / 168,108", t18847.atk === 28375 && t18847.hp === 168108, JSON.stringify(t18847));
+
+console.log("12. 센티넬 공개 데이터 → 엔진 적용");
+const arcApply = sentinelApply({ id: 11, level: 150 });
+check("아크 라이트 → arc · 힐 기준 1.00", arcApply?.key === "arc" && arcApply?.mods.healBase === 1, JSON.stringify(arcApply?.mods));
+const rageApply = sentinelApply({ id: 5, level: 150 });
+check("격노의 살육 → rage · 힐 기준 1.29(실측)", rageApply?.key === "rage" && rageApply?.mods.healBase === 1.29, JSON.stringify(rageApply?.mods));
+const clawApply = sentinelApply({ id: 1, level: 150 });
+check("갈퀴 발톱(공격형) → 힐 0 · 크리 +25", clawApply?.mods.healBase === 0 && clawApply?.adds.crit === 25, JSON.stringify(clawApply?.adds));
+const skyApply = sentinelApply({ id: 6, level: 80 });
+check("천공의 기기 → sky · 자체딜 0.33 · 상대 치유 −26%", skyApply?.key === "sky" && skyApply?.mods.skill === 0.33 && (skyApply?.mods.healCut ?? 0) > 0.2, JSON.stringify(skyApply?.mods));
+const reflApply = officialDronePatch([{ id: 22, activeLv: 1, passives: [] }]);
+check("초병 반사 10%/층", reflApply.patch.reflectPct === 10, String(reflApply.patch.reflectPct));
+const spiritApply = officialSpiritPatch([{ id: 34, level: 0 }], []);
+check("적영 → 모든 적 데미지 증가 7%(스킬1)", spiritApply.patch.allDmgUp === 7, String(spiritApply.patch.allDmgUp));
+const spiritApply2 = officialSpiritPatch([{ id: 34, level: 5 }], []);
+check("적영 Lv.5 → 스킬2 = 8.5%", spiritApply2.patch.allDmgUp === 8.5, String(spiritApply2.patch.allDmgUp));
+
+console.log("13. 2026-12-16 검증 공식 (크리 배율 · 피감 창 역수합산)");
+const critM = matchup({ cp: 6e7, hp: 1e6, critDmg: 257.1, critStack: 1 }, { cp: 5e7, hp: 1e6 });
+check("크리 배율 2.571+0.105 = 2.676(n=1)", near(critM.pa.critMult, 2.676, 1e-9), String(critM.pa.critMult));
+const pool = 1 / (1 + reduceS(18.7) + reduceS(39.5));
+check("아크+실드 역수합산 0.531 (실측 0.5186 인접)", Math.abs(pool - 0.5311) < 5e-4, String(pool));
+const measured = 1 / (1 + (1 / 0.7822 - 1) + (1 / 0.6051 - 1));
+check("실측 쌍 0.7822·0.6051 → 0.5179 (실측 0.5186)", Math.abs(measured - 0.5186) < 0.001, String(measured));
 
 console.log("");
 if (failed) {
