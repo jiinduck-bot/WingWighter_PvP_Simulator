@@ -45,6 +45,15 @@ cp .env.example .env.local
 전부 혼잡하면 `503 { error: "busy" }` 와 함께 "Google AI 무료 서버가 일시적으로 혼잡합니다. 10~20초 뒤 다시 눌러 주세요." 를 보여 줍니다.
 성공 응답에는 `model`(실제 쓴 모델)과, 폴백이 있었으면 `fallback: true`·`triedModels` 가 함께 실립니다. `GET /api/parse-stats` 로 현재 후보 체인(`models`)을 확인할 수 있습니다.
 
+### 모델 생존 확인 — `GET /api/parse-stats?probe=1`
+
+키에 실제로 열려 있는 모델 목록(`models.list`, 생성·과금 없음)과 후보별 가용성을 돌려줍니다. 모델이 폐기·교체되면 여기서 바로 보입니다(2026-12-16 실측: 목록에는 `gemini-2.5-flash-lite` 가 있어도 생성은 404 — 목록 ≠ 생성 가능).
+
+```json
+{ "ok": true, "candidates": ["gemini-3.5-flash-lite", "..."],
+  "candidateAvailability": [{ "model": "gemini-3.5-flash-lite", "available": true }], "availableCount": 52 }
+```
+
 ## 2. Vercel 배포
 
 1. 이 폴더(`wingfighter-pvp-web/`)를 Git 저장소에 올립니다.
@@ -56,7 +65,7 @@ cp .env.example .env.local
 | --- | --- | --- |
 | `GEMINI_API_KEY` | AI 판독(스샷·동영상 공통)에 필요 | [Google AI Studio](https://aistudio.google.com/apikey) 에서 발급. 없으면 `/api/parse-stats` 가 `503 missing_api_key` 를 돌려주고 UI는 "직접 입력"으로 안내합니다. |
 | `GEMINI_MODEL` | 선택 | 기본 `gemini-3.5-flash-lite`. 구 모델 `gemini-2.5-flash` 는 신규 사용자에게 제공이 종료되어 404/400 이 납니다 — 환경변수에 지정해 두었다면 지우거나 `gemini-3.5-flash-lite` 로 바꾸세요. |
-| `GEMINI_FALLBACK_MODELS` | 선택 | 혼잡(503/429) 때 넘어갈 예비 모델을 앞쪽에 끼워 넣습니다(쉼표 구분). 비우면 기본 체인 `gemini-3.5-flash-lite → gemini-3.5-flash → gemini-2.5-flash-lite → gemini-2.5-flash`. |
+| `GEMINI_FALLBACK_MODELS` | 선택 | 혼잡(503/429) 때 넘어갈 예비 모델을 앞쪽에 끼워 넣습니다(쉼표 구분). 비우면 기본 체인 `gemini-3.5-flash-lite → gemini-flash-lite-latest → gemini-3.8-flash → gemini-3.5-flash → gemini-2.5-flash-lite`. |
 | `SUPABASE_URL` | 제보 저장(선택) | 예: `https://xxxx.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | 제보 저장(선택) | Supabase service_role 키 (서버에서만 사용, 절대 클라이언트 노출 금지) |
 | `SUPABASE_FEEDBACK_TABLE` | 선택 | 기본 `pvp_feedback` |
