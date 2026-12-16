@@ -19,18 +19,15 @@ import {
   DRONE_BY_ID,
   PASSIVE_BY_CAT,
   SENTINEL_BY_ID,
-  SENTINEL_PASSIVE_BY_GRP,
-  SENTINEL_PASSIVE_GRADE_KO,
   SPIRIT_BY_ID,
   displayName,
   passiveRow,
   round2,
-  sentinelPassiveVal,
   spiritSkillRow,
 } from "./wf-db";
-import type { PassiveGrade, SentinelPassiveGrade } from "./wf-db";
+import type { PassiveGrade } from "./wf-db";
 import { CONST, type SentinelKey, type SentinelMods } from "./sim-engine";
-import { koOf, KO_SENTINEL_ATTR, KO_SENTINEL_PASSIVE_NAME } from "./wf-names";
+import { koOf, KO_SENTINEL_ATTR } from "./wf-names";
 
 /** 패시브 계열 표시명 — 인게임 한국어명이 있으면 `한국어 (English)` */
 function passiveLabel(en: string): string {
@@ -68,17 +65,6 @@ export interface DronePick {
 export interface SentinelPick {
   id: number | null;
   /** 센티넬 레벨 (스킬 단계는 Lv.1/20/40/60/80) */
-  level: number;
-  /** 패시브 스킬 슬롯 — 등급별 G1 · N1 · R2 · SR3 · SSR4 칸 */
-  passives?: SentinelPassivePick[];
-}
-
-export interface SentinelPassivePick {
-  /** sentinel_passives 18계열의 grp (1~18) */
-  grp: number;
-  /** Blue · Purple · Orange (초록 없음) */
-  grade: SentinelPassiveGrade;
-  /** 1~10 */
   level: number;
 }
 
@@ -375,71 +361,13 @@ const SENT_MEASURED: Record<number, SentinelMods> = {
   5: { healBase: 1.29 },
 };
 
-/** 센티넬 패시브 스킬 18계열 → 엔진 스탯 필드. null = 엔진 채널 없음(참고 표시) */
-const SENT_PASSIVE_FIELD: Record<number, keyof SentinelAdds | null> = {
-  1: null, // Attack — 평면 공격력(atk#tgt70): 엔진에 공격력 합산 채널 없음(전투력·무기 공격 입력)
-  2: "hp", // HP — 평면 최대 HP
-  3: "critDmg",
-  4: "critDmgRes",
-  5: null, // Electric Enhancement — 엔진에 전기 채널 없음
-  6: null, // Electric Decrease — 엔진에 전기 채널 없음
-  7: "burnUp",
-  8: "burnDown",
-  9: "reflectUp",
-  10: null, // Reflect Decrease — 엔진에 반사 피해 감소 채널 없음
-  11: "crit",
-  12: "critRes",
-  13: "dodge",
-  14: "acc",
-  15: "sentUp",
-  16: "sentDown",
-  17: "healUp",
-  18: "healDown",
-};
-
-const SENT_PASSIVE_FIELD_KO: Record<string, string> = {
-  hp: "최대 HP",
-  critDmg: "크리티컬 피해",
-  critDmgRes: "크리티컬 피해 감소",
-  burnUp: "연소 강화",
-  burnDown: "연소 약화",
-  reflectUp: "반사 강화",
-  crit: "크리티컬률",
-  critRes: "크리티컬 저항",
-  dodge: "회피율",
-  acc: "명중률",
-  sentUp: "센티넬 강화",
-  sentDown: "센티넬 약화",
-  healUp: "치료 강화",
-  healDown: "치료 약화",
-};
-
-export interface SentinelAdds {
-  crit?: number;
-  dodge?: number;
-  burnUp?: number;
-  reflectUp?: number;
-  healUp?: number;
-  dmgUp?: number;
-  dmgRed?: number;
-  hp?: number;
-  critDmg?: number;
-  critDmgRes?: number;
-  burnDown?: number;
-  critRes?: number;
-  acc?: number;
-  sentUp?: number;
-  sentDown?: number;
-  healDown?: number;
-}
-
 export interface SentinelApply {
   /** 엔진 센티넬 키(감소 창·자체 딜 채널 선택) */
   key: SentinelKey;
   /** 엔진 센티넬 정의에 덮어쓸 값 */
   mods: SentinelMods;
-  /** rider 를 스탯 가산으로 옮긴 값(%) — 패시브 스킬 슬롯 값 포함 */
-  adds: SentinelAdds;
+  /** rider 를 스탯 가산으로 옮긴 값(%) */
+  adds: { crit?: number; dodge?: number; burnUp?: number; reflectUp?: number; healUp?: number; dmgUp?: number; dmgRed?: number };
   rows: LinkRow[];
   /** 액티브 스킬 값(표시용) */
   active: { cd: number; dam: number; isHeal: boolean; skillLv: number; gate: number };
@@ -470,7 +398,7 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
   const arcDam = arc?.dam[skillLv - 1] ?? 3.6;
 
   const mods: SentinelMods = {};
-  const adds: SentinelAdds = {};
+  const adds: SentinelApply["adds"] = {};
   const rows: LinkRow[] = [];
 
   /* ── 액티브 ── */
@@ -575,39 +503,6 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
       });
     }
   }
-
-  /* ── 패시브 스킬 슬롯 (센티넬 등급별 G1·N1·R2·SR3·SSR4칸) ──
-     공개 데이터(sentinel_passives 18계열 × Blue/Purple/Orange × 1~10레벨)의 수치를 그대로 쓴다.
-     엔진에 같은 의미의 스탯 칸이 있으면 가산하고, 없으면 숫자를 억지로 넣지 않고 참고로만 표시한다. */
-  const slotCount = s.slots ?? 0;
-  (pick.passives ?? []).slice(0, slotCount).forEach((pp, idx) => {
-    const fam = SENTINEL_PASSIVE_BY_GRP.get(pp.grp);
-    if (!fam) return;
-    if (!["Blue", "Purple", "Orange"].includes(pp.grade)) return;
-    const val = sentinelPassiveVal(fam, pp.grade as SentinelPassiveGrade, pp.level);
-    if (val === null) return;
-    const koName = KO_SENTINEL_PASSIVE_NAME[fam.name] ?? fam.name;
-    const num = fam.pct ? round2(val * 100) : round2(val);
-    const valTxt = fam.pct ? `+${num}%` : `+${num}`;
-    const official = `${koName} (${fam.name}) · ${SENTINEL_PASSIVE_GRADE_KO[pp.grade as SentinelPassiveGrade]} L${pp.level}${fam.pvpOnly ? " · PvP 전용" : ""}`;
-    const field = SENT_PASSIVE_FIELD[fam.grp] ?? null;
-    if (!field) {
-      rows.push({
-        kind: "ref",
-        label: `${displayName(s.name)} · 패시브 ${idx + 1} ${koName} ${valTxt}`,
-        official,
-        engine: "엔진 채널 없음(참고)",
-      });
-      return;
-    }
-    adds[field] = round2((adds[field] ?? 0) + num);
-    rows.push({
-      kind: "applied",
-      label: `${displayName(s.name)} · 패시브 ${idx + 1} ${koName} ${valTxt}`,
-      official,
-      engine: `${SENT_PASSIVE_FIELD_KO[field]} +${num}`,
-    });
-  });
 
   return { key, mods, adds, rows, active: { cd: s.cd ?? 0, dam, isHeal: s.isHeal, skillLv, gate } };
 }

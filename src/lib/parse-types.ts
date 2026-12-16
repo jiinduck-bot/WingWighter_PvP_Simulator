@@ -38,8 +38,6 @@ export interface ParsedHidden {
   spirits: ParsedHiddenSpirit[];
   sentinelLabel: string | null;
   sentinelLevel: number | null;
-  /** 센티넬 패시브 스킬 슬롯 — 이름·등급(Blue/Purple/Orange)·레벨(1~10) */
-  sentinelPassives: ParsedHiddenPassive[];
   drones: ParsedHiddenDrone[];
   /** 드론 탭에 찍힌 합계(공격 = 게임이 말하는 드론 DPS) */
   droneTotals: { atk: number | null; hp: number | null } | null;

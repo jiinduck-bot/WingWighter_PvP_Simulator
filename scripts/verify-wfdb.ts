@@ -16,12 +16,9 @@ import {
   DRONE_BY_ID,
   PASSIVE_BY_CAT,
   SENTINEL_BY_ID,
-  SENTINEL_PASSIVES,
   SPIRIT_BY_ID,
   WF,
   passiveRow,
-  sentinelPassiveText,
-  sentinelPassiveVal,
   skillLevelOf,
   spiritSkillText,
 } from "../src/lib/wf-db";
@@ -32,16 +29,10 @@ import {
   officialSpiritPatch,
   sentinelSkillLevel,
   type DronePick,
+  type SentinelPick,
 } from "../src/lib/wf-engine-link";
-import { matchDrone, matchPassive, matchSentinel, matchSentinelPassive, matchSpirit } from "../src/lib/wf-match";
-import {
-  KO_DRONE_NAME,
-  KO_PASSIVE_NAME,
-  KO_SENTINEL_NAME,
-  KO_SENTINEL_PASSIVE_NAME,
-  KO_SPIRIT_NAME,
-  NAME_TOTALS,
-} from "../src/lib/wf-names";
+import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "../src/lib/wf-match";
+import { KO_DRONE_NAME, KO_PASSIVE_NAME, KO_SENTINEL_NAME, KO_SPIRIT_NAME, NAME_TOTALS } from "../src/lib/wf-names";
 import { DRONE_GRADES, DRONE_STATS, droneStat, starActiveLv, starStatPct } from "../src/lib/drone-stats";
 import { dronePickTotals } from "../src/lib/draft";
 import { sentinelApply } from "../src/lib/wf-engine-link";
@@ -341,71 +332,20 @@ const clawApply = sentinelApply({ id: 1, level: 150 });
 check("갈퀴 발톱(공격형) → 힐 0 · 크리 +25", clawApply?.mods.healBase === 0 && clawApply?.adds.crit === 25, JSON.stringify(clawApply?.adds));
 const skyApply = sentinelApply({ id: 6, level: 80 });
 check("천공의 기기 → sky · 자체딜 0.33 · 상대 치유 −26%", skyApply?.key === "sky" && skyApply?.mods.skill === 0.33 && (skyApply?.mods.healCut ?? 0) > 0.2, JSON.stringify(skyApply?.mods));
+/* 2026-12-16 확정: 센티넬 패시브 스킬은 스탯총람에 포함 → 입력·합산하지 않는다(이중 합산 방지).
+   예전 저장값에 passives 가 남아 있어도 무시되고, 적용값은 종류·레벨만으로 결정된다. */
+const legacyPick = { id: 1, level: 150, passives: [{ grp: 11, grade: "Orange", level: 10 }] } as unknown as SentinelPick;
+check(
+  "패시브 슬롯 합산 없음 — 예전 passives 무시하고 rider 값 그대로",
+  JSON.stringify(sentinelApply(legacyPick)?.adds) === JSON.stringify(clawApply?.adds) && sentinelApply(legacyPick)?.adds.crit === 25,
+  JSON.stringify(sentinelApply(legacyPick)?.adds),
+);
 const reflApply = officialDronePatch([{ id: 22, activeLv: 1, passives: [] }]);
 check("초병 반사 10%/층", reflApply.patch.reflectPct === 10, String(reflApply.patch.reflectPct));
 const spiritApply = officialSpiritPatch([{ id: 34, level: 0 }], []);
 check("적영 → 모든 적 데미지 증가 7%(스킬1)", spiritApply.patch.allDmgUp === 7, String(spiritApply.patch.allDmgUp));
 const spiritApply2 = officialSpiritPatch([{ id: 34, level: 5 }], []);
 check("적영 Lv.5 → 스킬2 = 8.5%", spiritApply2.patch.allDmgUp === 8.5, String(spiritApply2.patch.allDmgUp));
-
-console.log("12b. 센티넬 패시브 스킬 슬롯 (sentinel_passives 18계열 · 등급 3 · 레벨 1~10)");
-check("센티넬 패시브 18계열", SENTINEL_PASSIVES.length === 18, String(SENTINEL_PASSIVES.length));
-check(
-  "18계열 모두 Blue/Purple/Orange × 10레벨",
-  SENTINEL_PASSIVES.every((p) => ["Blue", "Purple", "Orange"].every((g) => (p.vals[g as "Blue"] ?? []).length === 10)),
-  SENTINEL_PASSIVES.map((p) => p.name + ":" + (p.vals.Orange ?? []).length).join(","),
-);
-check("센티넬 21종 모두 한국어명 + 패시브 슬롯", WF.sentinels.every((s) => Boolean(KO_SENTINEL_NAME[s.name]) && s.slots >= 1));
-check("슬롯 수 등급별 G1 · N1 · R2 · SR3 · SSR4", SENTINEL_BY_ID.get(20)?.slots === 1 && SENTINEL_BY_ID.get(17)?.slots === 1 && SENTINEL_BY_ID.get(12)?.slots === 2 && SENTINEL_BY_ID.get(11)?.slots === 3 && SENTINEL_BY_ID.get(1)?.slots === 4, `${SENTINEL_BY_ID.get(20)?.slots}/${SENTINEL_BY_ID.get(12)?.slots}/${SENTINEL_BY_ID.get(11)?.slots}/${SENTINEL_BY_ID.get(1)?.slots}`);
-check("공개 수치 그대로 — Attack 주황 L10 = +1000", sentinelPassiveText(SENTINEL_PASSIVES[0], "Orange", 10) === "+1000", sentinelPassiveText(SENTINEL_PASSIVES[0], "Orange", 10));
-check("치료 강화 주황 L10 = +100% (원본 문자열 `1` 누락 교정 · 수치 표 기준)", sentinelPassiveText(SENTINEL_PASSIVES.find((p) => p.name === "Healing Enhancement")!, "Orange", 10) === "+100%", sentinelPassiveText(SENTINEL_PASSIVES.find((p) => p.name === "Healing Enhancement")!, "Orange", 10));
-check("크리티컬률 주황 L10 = +25%", sentinelPassiveText(SENTINEL_PASSIVES.find((p) => p.grp === 11)!, "Orange", 10) === "+25%");
-check("센티넬 패시브 한국어명 18계열", Object.keys(KO_SENTINEL_PASSIVE_NAME).length === 18 && SENTINEL_PASSIVES.every((p) => Boolean(KO_SENTINEL_PASSIVE_NAME[p.name])));
-check("'크리티컬률' → 11", matchSentinelPassive("크리티컬률") === 11, String(matchSentinelPassive("크리티컬률")));
-check("'전기 강화' → 5", matchSentinelPassive("전기 강화") === 5, String(matchSentinelPassive("전기 강화")));
-check("'치료 약화' → 18", matchSentinelPassive("치료 약화") === 18, String(matchSentinelPassive("치료 약화")));
-check("'크리티컬 피해 감소' → 4 (크리티컬 피해 3과 구분)", matchSentinelPassive("크리티컬 피해 감소") === 4 && matchSentinelPassive("크리티컬 피해") === 3);
-const senPassive = sentinelApply({
-  id: 11,
-  level: 150,
-  passives: [
-    { grp: 11, grade: "Orange", level: 10 }, // 크리티컬률 +25%
-    { grp: 7, grade: "Purple", level: 5 }, // 연소 강화 +10%
-    { grp: 1, grade: "Blue", level: 1 }, // 공격력 +50 → 엔진 채널 없음(참고)
-  ],
-});
-check("패시브 슬롯 → adds (크리 +25 · 연소 +10)", senPassive?.adds.crit === 25 && senPassive?.adds.burnUp === 10, JSON.stringify(senPassive?.adds));
-check("엔진 채널 없는 공격력은 참고 행", senPassive?.rows.some((r) => r.kind === "ref" && r.label.includes("공격력")) === true);
-const senAdd = emptyDraft("나");
-senAdd.fields.crit = "181";
-senAdd.fields.critDmg = "257.1";
-senAdd.sentinelPick = {
-  id: 1,
-  level: 150,
-  passives: [
-    { grp: 11, grade: "Orange", level: 10 },
-    { grp: 3, grade: "Purple", level: 5 },
-    { grp: 4, grade: "Blue", level: 10 },
-    { grp: 18, grade: "Orange", level: 10 },
-  ],
-};
-const senRaw = draftToRaw(senAdd);
-check("draftToRaw — 크리 181 + rider 25 + 패시브 25 = 231", senRaw.crit === 231, String(senRaw.crit));
-check("draftToRaw — 크피 257.1+20=277.1", senRaw.critDmg === 277.1, String(senRaw.critDmg));
-check("draftToRaw — 크피감 +30 · 치료약화 +100", senRaw.critDmgRes === 30 && senRaw.healDown === 100, `${senRaw.critDmgRes}/${senRaw.healDown}`);
-check("슬롯 초과는 무시 (id 11 SR 3칸인데 4칸 넣음)", sentinelApply({ id: 11, level: 150, passives: [
-  { grp: 11, grade: "Blue", level: 1 },
-  { grp: 11, grade: "Blue", level: 1 },
-  { grp: 11, grade: "Blue", level: 1 },
-  { grp: 11, grade: "Orange", level: 10 },
-] })?.adds.crit === 4.5, String(sentinelApply({ id: 11, level: 150, passives: [
-  { grp: 11, grade: "Blue", level: 1 },
-  { grp: 11, grade: "Blue", level: 1 },
-  { grp: 11, grade: "Blue", level: 1 },
-  { grp: 11, grade: "Orange", level: 10 },
-] })?.adds.crit));
-check("HP 주황 L10 → hp +4000", sentinelApply({ id: 11, level: 150, passives: [{ grp: 2, grade: "Orange", level: 10 }] })?.adds.hp === 4000);
-check("치료 강화 주황 L10 수치 = 1 (100%)", sentinelPassiveVal(SENTINEL_PASSIVES.find((p) => p.grp === 17)!, "Orange", 10) === 1);
 
 console.log("13. 2026-12-16 검증 공식 (크리 배율 · 피감 창 역수합산)");
 const critM = matchup({ cp: 6e7, hp: 1e6, critDmg: 257.1, critStack: 1 }, { cp: 5e7, hp: 1e6 });
