@@ -19,7 +19,7 @@ import {
   round2,
 } from "@/lib/wf-db";
 import { KO_PASSIVE_NAME } from "@/lib/wf-names";
-import { DRONE_STAR_MAX, droneStat, starActiveLv, starColorKo, starStatPct } from "@/lib/drone-stats";
+import { DRONE_STAR_MAX, droneStat, starActiveLv, starStatPct } from "@/lib/drone-stats";
 import { CD_QUICKS, type FieldKey } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
 import { DataTable, PvpBadge } from "./DataTable";
@@ -158,7 +158,7 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                     >
                       {Array.from({ length: DRONE_STAR_MAX }, (_, i) => i + 1).map((s) => (
                         <option key={s} value={s}>
-                          {s}성 ({starColorKo(s)})
+                          {s}성 (+{starStatPct(s)}%)
                         </option>
                       ))}
                     </select>

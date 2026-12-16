@@ -34,20 +34,10 @@ export function starStatPct(star: number): number {
   return s ? s.statPct : 0;
 }
 
-/** 성급 → 액티브 스킬 레벨(1~8) */
+/** 성급 → 액티브 스킬 레벨(1~8) — ★5마다 +1, ★35에서 8 (원본 표의 activeLvl) */
 export function starActiveLv(star: number): number {
   const s = DRONE_STATS.stars[clampInt(star, 1, DRONE_STAR_MAX) - 1];
   return s ? s.activeLvl : 1;
-}
-
-/** 성급 색 구간 — 35성을 5칸 × 7단계 색으로 나눈 게임 표기(1~7 노랑 … 29~35 빨강) */
-export function starColorKo(star: number): string {
-  const s = clampInt(star, 1, DRONE_STAR_MAX);
-  if (s <= 7) return "노랑";
-  if (s <= 14) return "초록";
-  if (s <= 21) return "파랑";
-  if (s <= 28) return "보라";
-  return "빨강";
 }
 
 function clampInt(v: number, lo: number, hi: number): number {
