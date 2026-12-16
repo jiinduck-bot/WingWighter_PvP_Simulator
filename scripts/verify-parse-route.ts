@@ -68,6 +68,20 @@ async function main() {
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       receivedUrl = req.url ?? "";
+      if (req.method === "GET") {
+        /* models.list 목록 — 2.5-flash-lite 는 generateContent 미지원으로 일부러 빼 둔다 */
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            models: [
+              { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent", "countTokens"] },
+              { name: "models/gemini-3.5-flash", supportedGenerationMethods: ["generateContent"] },
+              { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["countTokens"] },
+            ],
+          }),
+        );
+        return;
+      }
       const model = /\/models\/([^:/]+):/.exec(receivedUrl)?.[1] ?? "";
       const json = JSON.parse(body) as {
         contents?: { parts?: { text?: string; inlineData?: unknown }[] }[];
@@ -300,7 +314,7 @@ async function main() {
 
   console.log("\n[10] GET 은 기본 모델과 폴백 후보 목록을 알려 준다");
   {
-    const res = await route.GET();
+    const res = await route.GET(new Request("http://localhost/api/parse-stats"));
     const json = (await res.json()) as { model?: string; models?: string[]; maxImages?: number };
     check(`model=gemini-3.5-flash-lite (${String(json.model)})`, json.model === "gemini-3.5-flash-lite", String(json.model));
     check(
@@ -310,6 +324,29 @@ async function main() {
       JSON.stringify(json.models),
     );
     check(`maxImages=12 (${json.maxImages})`, json.maxImages === 12, String(json.maxImages));
+  }
+
+  console.log("\n[11] ?probe=1 은 키에 열린 모델 목록으로 후보 가용성을 알려 준다");
+  {
+    const res = await route.GET(new Request("http://localhost/api/parse-stats?probe=1"));
+    const json = (await res.json()) as {
+      ok?: boolean;
+      candidateAvailability?: { model: string; available: boolean }[];
+      available?: string[];
+    };
+    const avail = json.candidateAvailability ?? [];
+    check(`probe ok (${json.ok})`, json.ok === true, String(json.ok));
+    check(
+      `3.5-flash-lite 사용 가능 (${JSON.stringify(avail[0])})`,
+      avail.find((a) => a.model === "gemini-3.5-flash-lite")?.available === true,
+      JSON.stringify(avail[0]),
+    );
+    check(
+      `2.5-flash-lite 는 generateContent 미지원으로 불가 (${JSON.stringify(avail[2])})`,
+      avail.find((a) => a.model === "gemini-2.5-flash-lite")?.available === false,
+      JSON.stringify(avail[2]),
+    );
+    check(`available 목록에 3.5 계열 2종 (${(json.available ?? []).join(",")})`, (json.available ?? []).length === 2, JSON.stringify(json.available));
   }
 
   mock.close();

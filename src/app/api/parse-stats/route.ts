@@ -232,8 +232,46 @@ async function callGemini(apiKey: string, model: string, frames: Frame[], timeou
   return { ok: true as const, text: out, finishReason: cand.finishReason ?? null };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const models = candidateModels();
+  const probe = new URL(req.url).searchParams.get("probe") === "1";
+  if (probe) {
+    /* 키에 실제로 열려 있는 모델 목록 (메타데이터 조회 — 생성·과금 없음). 폴백 후보 점검용 */
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) return fail(503, "missing_api_key", "서버에 GEMINI_API_KEY가 없습니다.");
+    let available: string[] = [];
+    let detail: { name: string; methods: string[] }[] = [];
+    let probeStatus = 0;
+    try {
+      const res = await fetch(`${GEMINI_BASE}/v1beta/models?pageSize=200`, {
+        headers: { "x-goog-api-key": apiKey },
+        cache: "no-store",
+      });
+      probeStatus = res.status;
+      const body = (await res.json().catch(() => null)) as
+        | { models?: { name?: string; supportedGenerationMethods?: string[] }[] }
+        | null;
+      detail = (body?.models ?? []).map((m) => ({
+        name: String(m.name ?? "").replace(/^models\//, ""),
+        methods: m.supportedGenerationMethods ?? [],
+      }));
+      available = detail.filter((m) => m.methods.includes("generateContent")).map((m) => m.name);
+    } catch (e) {
+      return fail(502, "upstream", `모델 목록 조회에 실패했습니다: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return NextResponse.json(
+      {
+        ok: probeStatus === 200,
+        providerStatus: probeStatus,
+        candidates: models,
+        candidateAvailability: models.map((m) => ({ model: m, available: available.includes(m) })),
+        availableCount: available.length,
+        available,
+        detail,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   return NextResponse.json(
     {
       ok: true,
