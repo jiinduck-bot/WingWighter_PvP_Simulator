@@ -462,7 +462,8 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
     r.centers.forEach((c, i) => {
       const g = detectGrade(rgb, W, H, c.x, c.y);
       const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
-      const confident = m.score >= 0.45 && m.margin >= 0.015;
+      /* 18계열 템플릿에서는 계열 간 여유가 줄어든다 — 실화면 예시 점수(0.9 이상)에 맞춰 문턱을 올린다 */
+      const confident = m.score >= 0.6 && m.margin >= 0.03;
       /* 레벨 배지(육각 왼쪽 위 검은 원) 숫자 — 픽셀로 확실히 읽힐 때만 */
       let level: number | null = null;
       try {
