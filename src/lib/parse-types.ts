@@ -36,6 +36,11 @@ export type PassiveGradeName = "Green" | "Blue" | "Purple" | "Orange";
 
 export interface ParsedHidden {
   spirits: ParsedHiddenSpirit[];
+  /**
+   * 이 숨은 변수 화면들(드론·기혼·센티넬·프로필) 위쪽에 적힌 닉네임.
+   * 비교 화면의 왼쪽/오른쪽 중 **누구 화면인지** 앱이 결정적으로 가르는 데 쓴다(2026-12-17).
+   */
+  ownerName: string | null;
   sentinelLabel: string | null;
   sentinelLevel: number | null;
   /**

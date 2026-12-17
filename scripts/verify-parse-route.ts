@@ -594,6 +594,57 @@ async function main() {
     check(`추정 구간 30~34 (${bd?.starBand?.join("~")})`, bd?.starBand?.join("~") === "30~34", JSON.stringify(bd?.starBand));
   }
 
+  /* ── 2026-12-17 18960 영상: 상대 화면이 본인 쪽에 붙던 문제 ── */
+  console.log("\n[14] 숨은 변수 귀속 교정 — ownerName 으로 왼쪽/오른쪽 바로잡기");
+  {
+    const ans = {
+      players: [
+        {
+          position: "left",
+          name: "༒빨뚜༒",
+          cp: 62_336_272,
+          hp: 1_256_420,
+          sentinelLabel: "격노의 살육",
+          hidden: {
+            ownerName: "圭비도圭",
+            sentinelLabel: "격노의 살육",
+            sentinelLevel: 144,
+            sentinelPassives: [{ label: "치료 약화", grade: "Orange", level: 10 }],
+            spirits: [{ label: "수령", level: 21 }],
+            drones: [{ label: "궁수자리", level: 198, activeLv: 7, star: null, passives: [] }],
+          },
+        },
+        { position: "right", name: "비도", cp: 67_392_136, hp: 1_346_373 },
+      ],
+      confidence: "high",
+      screens: ["속성 비교", "드론", "센티넬"],
+      notes: "",
+    };
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: "STOP" }] },
+      }),
+    });
+    const { status, json } = await call([FRAME]);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    const self = (json.stats as { self?: Record<string, unknown> }).self ?? {};
+    const enemy = (json.stats as { enemy?: Record<string, unknown> }).enemy ?? {};
+    const eh = (enemy.hidden ?? {}) as {
+      spirits?: unknown[];
+      drones?: unknown[];
+      sentinelPassives?: unknown[];
+      ownerName?: string | null;
+    };
+    const sh = (self.hidden ?? {}) as { spirits?: unknown[]; drones?: unknown[] };
+    check(`상대(비도)에게 드론 이동 (${eh.drones?.length})`, eh.drones?.length === 1, JSON.stringify(eh.drones));
+    check(`상대에게 센티넬 패시브 이동 (${eh.sentinelPassives?.length})`, eh.sentinelPassives?.length === 1, JSON.stringify(eh.sentinelPassives));
+    check(`상대에게 기혼 이동 (${eh.spirits?.length})`, eh.spirits?.length === 1, JSON.stringify(eh.spirits));
+    check(`본인 쪽 숨은 변수는 비워짐 (${sh.drones?.length}/${sh.spirits?.length})`, !sh.drones?.length && !sh.spirits?.length, JSON.stringify(sh));
+    check(`상대 이름·전투력 유지 (${enemy.name}/${enemy.cp})`, enemy.name === "비도" && enemy.cp === 67_392_136, `${enemy.name}/${enemy.cp}`);
+    check(`본인 스탯 유지 (${self.cp})`, self.cp === 62_336_272, String(self.cp));
+  }
+
   mock.close();
   console.log(failed === 0 ? "\nAPI 라우트 통합 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);
   process.exit(failed === 0 ? 0 : 1);

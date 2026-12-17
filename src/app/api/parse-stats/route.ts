@@ -139,6 +139,49 @@ function missingOf(side: ParsedSide | null): FieldKey[] {
   return SHEET_KEYS.filter((k) => side[k] === null);
 }
 
+/**
+ * 숨은 변수(드론·기혼·센티넬) 화면이 **누구 것인지** 바로잡는다.
+ *
+ * 2026-12-17 제보(영상 1000018960): '속성 비교' 왼쪽=본인·오른쪽=상대인 영상에서
+ * 모델이 상대(圭비도圭)의 드론·센티넬 화면을 본인 쪽 player 객체에 붙였다.
+ * 그 화면들 위쪽 닉네임(hidden.ownerName)을 읽어 오므로, 두 플레이어 이름과 대조해
+ * 다른 사람 것이면 hidden 을 그 사람 객체로 옮긴다(결정적).
+ */
+function reattributeHidden(players: SanitizedPlayer[]): void {
+  const norm = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
+  const holders = players.filter((p) => hasHidden(p));
+  if (holders.length !== 1) return;
+  const src = holders[0];
+  const owner = src.hidden?.ownerName;
+  if (!owner) return;
+  const q = norm(owner);
+  if (q.length < 2) return;
+  const target = players.find((p) => {
+    if (p === src) return false;
+    const n = norm(p.name);
+    return n.length >= 2 && (n.includes(q) || q.includes(n));
+  });
+  if (!target) return;
+  /* 빈 쪽으로 옮긴다(양쪽에 내용이 있으면 그대로 둔다) */
+  if (target.hidden && hasHidden(target)) return;
+  target.hidden = src.hidden;
+  src.hidden = {
+    spirits: [],
+    ownerName: null,
+    sentinelLabel: null,
+    sentinelLevel: null,
+    sentinelPassives: [],
+    drones: [],
+    droneTotals: null,
+  };
+  /* 센티넬 종류·공격 속성도 화면에서 온 값이면 같이 옮긴다 */
+  if (src.sentinelLabel && !target.sentinelLabel) {
+    target.sentinelLabel = src.sentinelLabel;
+    target.sentinel = src.sentinel;
+    src.sentinelLabel = null;
+  }
+}
+
 function parseFrame(value: unknown): Frame | null {
   if (typeof value !== "string") return null;
   const s = value.trim();
@@ -153,8 +196,7 @@ function parseFrame(value: unknown): Frame | null {
   return { mime, data };
 }
 
-/** 좌/우 비교 화면이면 왼쪽=본인, 오른쪽=상대. 한 사람만 보이면 상대로 채운다. */
-function deriveSides(players: SanitizedPlayer[]): { self: ParsedSide | null; enemy: ParsedSide | null } {
+/** 좌/우 비교 화면이면 왼쪽=본인, 오른쪽=상대. 한 사람만 보이면 상대로 채운다. */function deriveSides(players: SanitizedPlayer[]): { self: ParsedSide | null; enemy: ParsedSide | null } {
   if (!players.length) return { self: null, enemy: null };
   const left = players.find((p) => p.position === "left");
   const right = players.find((p) => p.position === "right");
@@ -478,6 +520,9 @@ export async function POST(req: Request) {
     .map((p) => sanitizePlayer(p as Record<string, unknown>))
     /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
     .filter((p) => p.cp !== null || p.hp !== null || hasHidden(p));
+
+  /* 숨은 변수 화면의 닉네임으로 본인/상대 귀속을 바로잡는다 */
+  reattributeHidden(players);
 
   /* ── 드론 패시브 픽셀 보정 (고리 색·아이콘 템플릿) ─────────────────────
      모델이 읽은 이름·등급은 드론 상세/탭 화면에서 자주 틀린다. 서버에서 이미지를 직접 훑어

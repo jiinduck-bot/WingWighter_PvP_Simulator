@@ -322,8 +322,9 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 
 ### 누구의 화면인지 먼저 정하세요 (가장 흔한 실수)
 드론·기혼·센티넬·프로필 화면은 **비교 화면의 두 사람 중 한 명**의 것입니다. hidden 은 반드시 그 사람 객체에 넣으세요.
-- 그 화면 위쪽에 닉네임이 보이면(예: '[영웅문] 圭비도圭') 그 이름의 플레이어에 넣으세요.
-- '속성 비교'의 오른쪽(상대편) 이름·전투력과 같으면 position "right"(상대)입니다.
+- 그 화면들 위쪽에 적힌 닉네임을 **hidden.ownerName** 에 그대로 적으세요(예: "圭비도圭", "༒빨뚜༒"). 군단 태그([영웅문])는 빼세요.
+  이것이 앱이 왼쪽/오른쪽을 가르는 기준입니다 — 꼭 적으세요.
+- 그 닉네임이 '속성 비교'의 오른쪽(상대편) 이름과 같으면 그 사람(position "right") 객체에 hidden 을 넣으세요.
 - 이름이 안 보이는 장면(드론 탭 등)은 **바로 앞이나 뒤 장면의 프로필·상세 창에 적힌 이름**을 따르세요.
 - 프로필에 적힌 전투력 숫자를 '속성 비교'의 왼쪽/오른쪽 전투력과 맞춰 보세요. 오른쪽 상대편 전투력과 같으면 상대입니다.
 - 절대로 왼쪽(본인) 객체에 습관적으로 붙이지 마세요.
@@ -460,7 +461,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
               "viewMissileCritRate": number|null, "viewMissileCritRes": number|null,
               "viewAirAtk": number|null, "viewGroundAtk": number|null, "viewBossAtk": number|null,
               "viewEliteAtk": number|null, "viewNormalAtk": number|null},
-     "hidden": {"spirits": [{"label": string, "level": number|null}],
+     "hidden": {"ownerName": string|null, "spirits": [{"label": string, "level": number|null}],
                 "sentinelLabel": string|null, "sentinelLevel": number|null,
                 "sentinelPassives": [{"label": string|null, "grade": "Blue"|"Purple"|"Orange"|null, "level": number|null}],
                 "drones": [{"label": string, "element": string|null, "level": number|null, "star": number|null,
@@ -592,6 +593,7 @@ function nameKey(label: string): string {
 export function sanitizeHidden(raw: unknown): ParsedHidden {
   const o = (raw && typeof raw === "object" ? raw : {}) as {
     spirits?: unknown;
+    ownerName?: unknown;
     sentinelLabel?: unknown;
     sentinelLevel?: unknown;
     sentinelPassives?: unknown;
@@ -715,6 +717,7 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
 
   return {
     spirits,
+    ownerName: str(o.ownerName, 24),
     sentinelLabel: str(o.sentinelLabel, 30),
     sentinelLevel: optInt(o.sentinelLevel, 1, 150),
     sentinelPassives,
