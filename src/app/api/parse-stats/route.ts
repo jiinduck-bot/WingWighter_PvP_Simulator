@@ -486,7 +486,11 @@ export async function POST(req: Request) {
   try {
     const visionRows = await analyzeDroneVision(frames);
     if (visionRows.length) {
-      const rowLevels = await readRowLevels(apiKey, model, frames, visionRows, started);
+      /* 모델이 5칸을 다 읽고 레벨도 다 적었으면 줄 확대 판독을 부를 필요가 없다(응답 시간·쿼터 절약) */
+      const needLevels = players.some((p) =>
+        (p.hidden?.drones ?? []).some((d) => d.passives.length < 5 || d.passives.some((x) => x.level === null)),
+      );
+      const rowLevels = needLevels ? await readRowLevels(apiKey, model, frames, visionRows, started) : null;
       if (rowLevels) {
         for (let i = 0; i < visionRows.length; i++) {
           const lv = rowLevels[i];
@@ -498,7 +502,7 @@ export async function POST(req: Request) {
       vision = {
         rows: visionRows.length,
         corrected,
-        ...(rowLevels ? { levels: rowLevels.filter(Boolean).length ? "ok" : "empty" } : { levels: "skipped" }),
+        ...(rowLevels ? { levels: rowLevels.filter(Boolean).length ? "ok" : "empty" } : { levels: needLevels ? "skipped" : "unneeded" }),
       };
       if (corrected) console.log(`[parse-stats] 드론 패시브 픽셀 보정: 줄 ${visionRows.length}개 중 ${corrected}기 덮어씀`);
     }
