@@ -215,7 +215,7 @@ function blobs(mask: Uint8Array, W: number, H: number): Blob[] {
           }
         }
       }
-      if (n > 40) out.push({ n, cx: sx / n, cy: sy / n, bw: maxx - minx + 1, bh: maxy - miny + 1 });
+      if (n > 25) out.push({ n, cx: sx / n, cy: sy / n, bw: maxx - minx + 1, bh: maxy - miny + 1 });
     }
   }
   return out;
@@ -232,7 +232,7 @@ function findRows(cands: Blob[], W: number): { y: number; centers: { x: number; 
   const rows: { y: number; centers: { x: number; y: number }[] }[] = [];
   /* 그림 덩어리 크기는 아이콘마다 다르다 — 레벨 배지가 붙어 넓게 잡히는 칸도 있어 범위를 넓게 둔다.
      단 레벨 배지(흰 원 + 숫자, 폭 0.02W 안팎)는 그림이 아니므로 작은 덩어리는 버린다. */
-  const filtered = cands.filter((b) => b.bw >= 0.025 * W && b.bw <= 0.09 * W && b.bh >= 0.02 * W && b.bh <= 0.07 * W);
+  const filtered = cands.filter((b) => b.bw >= 0.02 * W && b.bw <= 0.12 * W && b.bh >= 0.015 * W && b.bh <= 0.1 * W);
   const tol = 0.02 * W;
 
   /* y 밴드로 나누기 */
@@ -409,6 +409,13 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
   const rows = findRows(blobs(mask, W, H), W);
   const out: Omit<SentinelVisionRow, "frame">[] = [];
   for (const r of rows) {
+    /* 한 칸(대개 마지막 칸)의 그림 덩어리가 배지·테두리와 붙어 크기 조건에서 빠지면
+       등간격을 외삽해 그 자리도 본다 — 이 칸이 빠지면 모델의 강화/약화 오독이 그대로 남는다. */
+    if (r.centers.length === 3) {
+      const gap = r.centers[1].x - r.centers[0].x;
+      const next = r.centers[2].x + gap;
+      if (next < W - 4) r.centers.push({ x: next, y: r.centers[2].y });
+    }
     const slots: SentinelVisionSlot[] = [];
     let q = 0;
     let labels = 0;
@@ -435,8 +442,7 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
       });
     });
     /* 등급 3칸 이상 + 계열 2칸 이상이면 센티넬 패시브 줄로 본다 */
-    if (grades < 3 || labels < 2) continue;
-    out.push({ y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 });
+    if (grades < 3 || labels < 2) continue;    out.push({ y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 });
   }
   return out;
 }
