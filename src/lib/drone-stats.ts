@@ -59,6 +59,37 @@ export function droneStat(grade: string, level: number, star: number): { atk: nu
 }
 
 /**
+ * 액티브 스킬 급수(1~8)가 가리키는 성급 구간 [lo, hi].
+ *
+ * 드론 탭·상세 화면에는 성급 숫자가 없고 별 5칸만 그려지지만, `액티브 스킬 (N급)` 은 원본 표의
+ * `activeLvl`(성급 4~5당 +1)이라 급수 하나로 성급을 4~5칸 폭으로 좁힐 수 있다.
+ * 예) 7급 → 30~34성, 6급 → 25~29성, 1급 → 1~4성.
+ */
+export function starBandOfActiveLv(activeLv: number): [number, number] | null {
+  const lv = clampInt(activeLv, 1, 8);
+  const stars = DRONE_STATS.stars.filter((s) => s.activeLvl === lv).map((s) => s.star);
+  if (!stars.length) return null;
+  return [Math.min(...stars), Math.max(...stars)];
+}
+
+/** 성급 하나가 속한 액티브 급수 구간 [lo, hi] */
+export function starBandOfStar(star: number): [number, number] | null {
+  const row = DRONE_STATS.stars[clampInt(star, 1, DRONE_STAR_MAX) - 1];
+  if (!row) return null;
+  return starBandOfActiveLv(row.activeLvl);
+}
+
+/**
+ * 화면에 성급 숫자도 표시 공격/HP 도 없을 때 쓰는 대표 성급 — 액티브 급수 구간의 가운데.
+ * (7급 → 32성) 오차는 구간 폭의 절반(±2성 = ±20%p)이고, 호출부가 '추정'으로 표시한다.
+ */
+export function starEstimateFromActiveLv(activeLv: number): number | null {
+  const band = starBandOfActiveLv(activeLv);
+  if (!band) return null;
+  return Math.round((band[0] + band[1]) / 2);
+}
+
+/**
  * 화면에 찍힌 표시 공격/HP 와 등급·레벨로 성급(1~35)을 역산한다.
  *
  * 표시값 = round(레벨 기본값 × (1 + 성급 statPct/100)) 이므로, 레벨 기본치 대비 비율이 곧 성급 배율이다.

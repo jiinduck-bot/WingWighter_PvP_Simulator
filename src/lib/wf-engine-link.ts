@@ -63,11 +63,18 @@ export interface DronePick {
   /** 화면에 찍힌 개별 공격/HP (있으면 계산값과 나란히 보여 준다) */
   shownAtk?: number | null;
   shownHp?: number | null;
+  /**
+   * 성급을 화면 숫자·표시 공격/HP 로 확정하지 못하고 액티브 급수 구간으로 '추정'한 경우 true.
+   * (별 5칸만 보이는 상대 드론 화면 — 2026-12-17)
+   */
+  starEstimated?: boolean;
+  /** 추정일 때 실제 가능 범위 [lo, hi] (예: 7급 → [30, 34]) */
+  starBand?: [number, number];
 }
 
 export interface SentinelPassivePick {
-  /** 센티넬 패시브 18계열(`wfdb.json` sentinelPassives[].grp) */
-  grp: number;
+  /** 센티넬 패시브 18계열(`wfdb.json` sentinelPassives[].grp) — null = 계열 미확인 */
+  grp: number | null;
   grade: SentinelPassiveGrade;
   /** 1~10 */
   level: number;

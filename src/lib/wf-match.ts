@@ -9,7 +9,7 @@
  */
 
 import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVES, SPIRIT_BY_ID, WF } from "./wf-db";
-import { NAME_DICT, type NameKind } from "./wf-names";
+import { NAME_DICT, KO_NAME_ALIAS, type NameKind } from "./wf-names";
 
 const norm = (s: string): string =>
   String(s || "")
@@ -24,6 +24,11 @@ const KO_TO_EN: Record<NameKind, Map<string, string>> = {
   passive: new Map(Object.entries(NAME_DICT.passive).map(([en, ko]) => [norm(ko), en])),
   sentinelPassive: new Map(Object.entries(NAME_DICT.sentinelPassive).map(([en, ko]) => [norm(ko), en])),
 };
+
+/* 다른 표기(공수자리 → Aquila 등)도 같은 이름으로 받아 준다 */
+for (const kind of Object.keys(KO_NAME_ALIAS) as NameKind[]) {
+  for (const [ko, en] of Object.entries(KO_NAME_ALIAS[kind])) KO_TO_EN[kind].set(norm(ko), en);
+}
 
 function matchByName<T>(
   label: string | null | undefined,

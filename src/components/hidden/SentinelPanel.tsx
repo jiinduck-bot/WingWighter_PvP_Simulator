@@ -131,16 +131,17 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
 
           <div className="passlist">
             {passives.map((pp, idx) => {
-              const fam = SENTINEL_PASSIVE_BY_GRP.get(pp.grp);
+              const fam = pp.grp === null ? null : SENTINEL_PASSIVE_BY_GRP.get(pp.grp);
               const ko = fam ? KO_SENTINEL_PASSIVE_NAME[fam.name] ?? fam.name : "—";
               return (
                 <div key={idx} className="passrow">
                   <select
                     className="fld-input"
-                    value={String(pp.grp)}
-                    onChange={(e) => setPassive(idx, { grp: Number(e.target.value) })}
+                    value={pp.grp === null ? "" : String(pp.grp)}
+                    onChange={(e) => setPassive(idx, { grp: e.target.value === "" ? null : Number(e.target.value) })}
                     aria-label={`센티넬 패시브 ${idx + 1} 계열`}
                   >
+                    <option value="">계열 미확인</option>
                     {WF.sentinelPassives?.map((x) => (
                       <option key={x.grp} value={x.grp}>
                         {KO_SENTINEL_PASSIVE_NAME[x.name] ?? x.name}
@@ -180,6 +181,7 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
                       {ko} {sentinelPassiveText(fam, pp.grade, pp.level)}
                     </span>
                   )}
+                  {!fam && <span className="passval">계열 미확인 · 등급·레벨만 입력됨</span>}
                 </div>
               );
             })}

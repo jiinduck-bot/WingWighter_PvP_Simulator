@@ -317,9 +317,10 @@ function parseDronePicks(input: unknown): DronePick[] {
   if (!Array.isArray(input)) return base;
   for (let i = 0; i < 3; i++) {
     const o = input[i] as
-      | { id?: unknown; activeLv?: unknown; passives?: unknown; level?: unknown; star?: unknown; shownAtk?: unknown; shownHp?: unknown }
+      | { id?: unknown; activeLv?: unknown; passives?: unknown; level?: unknown; star?: unknown; shownAtk?: unknown; shownHp?: unknown; starEstimated?: unknown; starBand?: unknown }
       | undefined;    if (!o) continue;
     const id = o.id === null || o.id === undefined ? null : Number(o.id);
+    const band = Array.isArray(o.starBand) && o.starBand.length === 2 ? o.starBand : null;
     const pick: DronePick = {
       id: id !== null && DRONE_BY_ID.has(id) ? id : null,
       activeLv: Math.round(clampNum(o.activeLv, 1, 8, 1)),
@@ -328,6 +329,14 @@ function parseDronePicks(input: unknown): DronePick[] {
       star: Math.round(clampNum(o.star, 1, DRONE_STAR_MAX, 1)),
       shownAtk: o.shownAtk === null || o.shownAtk === undefined ? null : Math.round(clampNum(o.shownAtk, 0, 1e9, 0)),
       shownHp: o.shownHp === null || o.shownHp === undefined ? null : Math.round(clampNum(o.shownHp, 0, 1e9, 0)),
+      ...(o.starEstimated === true
+        ? {
+            starEstimated: true,
+            starBand: band
+              ? ([Math.round(clampNum(band[0], 1, DRONE_STAR_MAX, 1)), Math.round(clampNum(band[1], 1, DRONE_STAR_MAX, DRONE_STAR_MAX))] as [number, number])
+              : undefined,
+          }
+        : {}),
     };
     if (Array.isArray(o.passives)) {
       for (const p of o.passives) {
@@ -354,14 +363,16 @@ function parseSentinelPick(input: unknown): SentinelPick | null {
   const id = Number(o.id);
   if (!SENTINEL_BY_ID.has(id)) return null;
   const pick: SentinelPick = { id, level: Math.round(clampNum(o.level, 1, 150, 1)) };
-  /* 패시브 칸은 UI 표시용 — 저장값을 되살리되 엔진 입력에는 쓰지 않는다 */
+  /* 패시브 칸은 UI 표시용 — 저장값을 되살리되 엔진 입력에는 쓰지 않는다.
+     grp 가 null 이면 '계열 미확인' 칸(자동 판독이 등급·레벨만 읽은 경우) */
   if (Array.isArray(o.passives)) {
     const rows: NonNullable<SentinelPick["passives"]> = [];
     for (const p of o.passives) {
       const q = p as { grp?: unknown; grade?: unknown; level?: unknown };
-      const grp = Number(q?.grp);
+      const grpRaw = q?.grp;
+      const grp = grpRaw === null || grpRaw === undefined || grpRaw === "" ? null : Number(grpRaw);
       const grade = String(q?.grade ?? "");
-      if (!SENTINEL_PASSIVE_BY_GRP.has(grp)) continue;
+      if (grp !== null && !SENTINEL_PASSIVE_BY_GRP.has(grp)) continue;
       if (!(SENTINEL_PASSIVE_GRADES as string[]).includes(grade)) continue;
       rows.push({
         grp,

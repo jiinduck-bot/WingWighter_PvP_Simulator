@@ -130,7 +130,7 @@ function toSide(p: SanitizedPlayer): ParsedSide {
 function hasHidden(p: ParsedSide): boolean {
   const h = p.hidden;
   if (!h) return false;
-  return h.spirits.length > 0 || Boolean(h.sentinelLabel) || h.drones.length > 0;
+  return h.spirits.length > 0 || Boolean(h.sentinelLabel) || h.drones.length > 0 || h.sentinelPassives.length > 0;
 }
 
 function missingOf(side: ParsedSide | null): FieldKey[] {

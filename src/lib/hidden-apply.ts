@@ -1,10 +1,10 @@
 import type { Draft } from "./draft";
 import { emptyDronePick } from "./draft";
 import type { ParsedSide } from "./parse-types";
-import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "./wf-match";
+import { matchDrone, matchPassive, matchSentinel, matchSentinelPassive, matchSpirit } from "./wf-match";
 import { engineKeyOfSentinel, type SpiritPick } from "./wf-engine-link";
-import { DRONE_BY_ID } from "./wf-db";
-import { inferDroneStar, droneStat, starActiveLv, DRONE_STAR_MAX } from "./drone-stats";
+import { DRONE_BY_ID, displayName } from "./wf-db";
+import { inferDroneStar, droneStat, starActiveLv, starBandOfActiveLv, starEstimateFromActiveLv, DRONE_STAR_MAX } from "./drone-stats";
 
 /** 목록 요약 — 같은 이름은 한 번만, 앞 3개 + '등 N개' */
 function summarizeNames(names: string[], max = 3): string {
@@ -16,59 +16,89 @@ function summarizeNames(names: string[], max = 3): string {
 type DronePickLike = Draft["dronePicks"][number];
 
 /**
- * 표시 공격/HP 를 못 읽은 드론의 성급을 "3기 합산 − 나머지 두 기" 로 역산한다.
+ * 표시 공격/HP 를 못 읽은 드론의 성급을 "3기 합산 − 나머지 기" 로 역산한다.
  *
  * 드론 탭의 `공격`·`HP` 합계는 세 기의 표시값 합이다(2026-12-16 실측 1원 단위 일치).
  * 한 기만 공격을 못 읽었으면 남는 값이 그 기의 표시 공격이므로, 등급·레벨 표와 맞춰 성급을 되찾는다.
- * 오차 3% 를 넘으면 추정하지 않고 기존 값을 둔다(오판 방지).
+ * 여러 기를 못 읽었으면 **액티브 급수 구간**(7급 → 30~34성) 안에서 조합을 전부 따져 합계와 맞는
+ * 한 조합만 있을 때 채택한다(125조합 이하 — 가볍다).
+ * 오차 1% 를 넘으면 추정하지 않고 기존 값을 둔다(오판 방지).
  */
 function resolveStarsFromTotals(
   picks: DronePickLike[],
   totals: { atk: number | null; hp: number | null } | null | undefined,
+  pinned?: Set<number>,
 ): void {
   if (!totals) return;
-  const withId = picks.filter((p) => p.id);
-  if (withId.length < 2) return;
+  if (!totals.atk && !totals.hp) return;
+  const withId = picks.filter((p) => p.id && !pinned?.has(p.id as number));
+  if (withId.length < 1) return;
   const unknown = withId.filter((p) => !p.shownAtk && !p.shownHp);
-  if (unknown.length !== 1) return;
-  const target = unknown[0];
-  const dr = DRONE_BY_ID.get(target.id as number);
-  if (!dr) return;
-  const level = target.level ?? 1;
-  const atkOf = (p: DronePickLike): number =>
-    droneStat(DRONE_BY_ID.get(p.id as number)?.grade ?? dr.grade, p.level ?? 1, p.star ?? 1)?.atk ?? 0;
-  const hpOf = (p: DronePickLike): number =>
-    droneStat(DRONE_BY_ID.get(p.id as number)?.grade ?? dr.grade, p.level ?? 1, p.star ?? 1)?.hp ?? 0;
-  const others = withId.filter((p) => p !== target);
-  const wantAtk = totals.atk !== null && totals.atk > 0 ? totals.atk - others.reduce((s, p) => s + atkOf(p), 0) : null;
-  const wantHp = totals.hp !== null && totals.hp > 0 ? totals.hp - others.reduce((s, p) => s + hpOf(p), 0) : null;
-  if (!wantAtk && !wantHp) return;
-  let best: number | null = null;
+  if (!unknown.length) return;
+  const known = picks.filter((p) => p.id && !unknown.includes(p));
+  const atkOf = (p: DronePickLike, star: number): number =>
+    droneStat(DRONE_BY_ID.get(p.id as number)?.grade ?? "N", p.level ?? 1, star)?.atk ?? 0;
+  const hpOf = (p: DronePickLike, star: number): number =>
+    droneStat(DRONE_BY_ID.get(p.id as number)?.grade ?? "N", p.level ?? 1, star)?.hp ?? 0;
+  const othersAtk = known.reduce((s, p) => s + atkOf(p, p.star ?? 1), 0);
+  const othersHp = known.reduce((s, p) => s + hpOf(p, p.star ?? 1), 0);
+  const wantAtk = totals.atk !== null && totals.atk > 0 ? totals.atk - othersAtk : null;
+  const wantHp = totals.hp !== null && totals.hp > 0 ? totals.hp - othersHp : null;
+  if (wantAtk === null && wantHp === null) return;
+  if ((wantAtk ?? 0) <= 0 && (wantHp ?? 0) <= 0) return;
+
+  /* 각 기의 후보 성급 — 액티브 급수를 읽었으면 그 구간 안에서만 고른다 */
+  const cands = unknown.map((p) => {
+    const band = p.activeLv ? starBandOfActiveLv(p.activeLv) : null;
+    const lo = band ? band[0] : 1;
+    const hi = band ? band[1] : DRONE_STAR_MAX;
+    const out: number[] = [];
+    for (let s = lo; s <= hi; s++) out.push(s);
+    return out;
+  });
+
+  let bestCombo: number[] | null = null;
   let bestErr = Number.POSITIVE_INFINITY;
-  for (let star = 1; star <= DRONE_STAR_MAX; star++) {
-    const s = droneStat(dr.grade, level, star);
-    if (!s) continue;
-    let err = 0;
-    let n = 0;
-    if (wantAtk && s.atk > 0) {
-      err += Math.abs(s.atk - wantAtk) / wantAtk;
-      n++;
+  let secondErr = Number.POSITIVE_INFINITY;
+  const cur: number[] = new Array(unknown.length).fill(1);
+  const rec = (i: number, sumA: number, sumH: number) => {
+    if (i === unknown.length) {
+      let err = 0;
+      let n = 0;
+      if (wantAtk !== null && wantAtk > 0) {
+        err += Math.abs(sumA - wantAtk) / wantAtk;
+        n++;
+      }
+      if (wantHp !== null && wantHp > 0) {
+        err += Math.abs(sumH - wantHp) / wantHp;
+        n++;
+      }
+      if (!n) return;
+      err /= n;
+      if (err < bestErr) {
+        secondErr = bestErr;
+        bestErr = err;
+        bestCombo = cur.slice();
+      } else if (err < secondErr) secondErr = err;
+      return;
     }
-    if (wantHp && s.hp > 0) {
-      err += Math.abs(s.hp - wantHp) / wantHp;
-      n++;
+    for (const s of cands[i]) {
+      cur[i] = s;
+      rec(i + 1, sumA + atkOf(unknown[i], s), sumH + hpOf(unknown[i], s));
     }
-    if (!n) continue;
-    err /= n;
-    if (err < bestErr) {
-      bestErr = err;
-      best = star;
-    }
-  }
-  if (best === null || bestErr > 0.03) return;
-  const derivedActive = target.activeLv === null || target.activeLv === starActiveLv(target.star ?? 1);
-  target.star = best;
-  if (derivedActive) target.activeLv = starActiveLv(best);
+  };
+  rec(0, 0, 0);
+  if (!bestCombo) return;
+  /* 정답은 1% 이내, 그리고 2등 조합과도 충분히 벌어져야 신뢰한다 */
+  if (bestErr > 0.01) return;
+  if (secondErr <= bestErr * 3 + 0.002) return;
+  unknown.forEach((p, i) => {
+    const star = (bestCombo as number[])[i];
+    p.star = star;
+    p.starEstimated = false;
+    p.starBand = undefined;
+    p.activeLv = p.activeLv ?? starActiveLv(star);
+  });
 }
 
 /**
@@ -110,6 +140,38 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
     }
   }
 
+  /* ── 센티넬 패시브 스킬 칸(최대 4) ─────────────────────────────
+     UI 표시·수기 수정용으로만 채운다. 수치는 속성 총람에 이미 들어와 있으므로 엔진에 다시 더하지 않는다
+     (`sentinelApply`·`draftToRaw` 가 pick.passives 를 읽지 않는다 — 2026-12-16 확정). */
+  const sentinelPassives = h.sentinelPassives ?? [];
+  if (sentinelPassives.length > 0 && draft.sentinelPick?.id) {
+    const senPick = draft.sentinelPick;
+    const senRows: NonNullable<typeof senPick.passives> = [];
+    const unknownName: string[] = [];
+    let noGrade = 0;
+    let noLevel = 0;
+    for (const p of sentinelPassives.slice(0, 4)) {
+      const grp = p.label ? matchSentinelPassive(p.label) : null;
+      if (p.label && grp === null) unknownName.push(p.label);
+      if (!p.grade) noGrade++;
+      if (!p.level) noLevel++;
+      /* 계열을 못 맞춰도 등급·레벨은 살려서 '계열 미확인' 칸으로 넣는다(수기 수정 대상) */
+      if (!grp && !p.grade && !p.level) continue;
+      const grade = p.grade === "Blue" || p.grade === "Purple" || p.grade === "Orange" ? p.grade : "Blue";
+      senRows.push({ grp, grade, level: p.level ?? 1 });
+    }
+    if (senRows.length > 0) draft.sentinelPick = { ...senPick, passives: senRows };
+    if (unknownName.length) {
+      notes.push(`센티넬 패시브 계열 미확인 ${unknownName.length}칸(${summarizeNames(unknownName)}) — 계열을 골라 주세요`);
+    } else if (senRows.some((x) => x.grp === null)) {
+      notes.push(`센티넬 패시브 계열 미확인 ${senRows.filter((x) => x.grp === null).length}칸 — 계열을 골라 주세요`);
+    }
+    if (noGrade) notes.push(`센티넬 패시브 등급 미확인 ${noGrade}칸 — 등급을 골라 주세요`);
+    if (noLevel) notes.push(`센티넬 패시브 레벨 미확인 ${noLevel}칸`);
+  } else if (sentinelPassives.length > 0 && !draft.sentinelPick?.id) {
+    notes.push(`센티넬 패시브 ${sentinelPassives.length}칸을 읽었지만 센티넬 종류를 못 읽어 넣지 못했습니다`);
+  }
+
   if (h.drones.length > 0) {
     const picks = [emptyDronePick(), emptyDronePick(), emptyDronePick()];
     const slotOf = new Map<number, number>();
@@ -132,7 +194,24 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
         const dr = DRONE_BY_ID.get(id);
         const level = d.level ?? 1;
         const inferred = dr ? inferDroneStar(dr.grade, level, d.atk, d.hp) : null;
-        const star = inferred ?? d.star ?? 1;
+        /* 성급: ①표시 공격/HP 역산 → ②화면에 찍힌 숫자 → ③액티브 급수 구간의 가운데(추정) */
+        let star = 1;
+        let starEstimated = false;
+        let starBand: [number, number] | null = null;
+        if (inferred !== null) {
+          star = inferred;
+        } else if (d.star !== null && (d.activeLv === null || starActiveLv(d.star) === d.activeLv)) {
+          star = Math.max(1, Math.min(DRONE_STAR_MAX, d.star));
+        } else if (d.activeLv !== null) {
+          const est = starEstimateFromActiveLv(d.activeLv);
+          if (est !== null) {
+            star = est;
+            starEstimated = true;
+            starBand = starBandOfActiveLv(d.activeLv);
+          }
+        } else if (d.star !== null) {
+          star = Math.max(1, Math.min(DRONE_STAR_MAX, d.star));
+        }
         picks[at] = {
           id,
           activeLv: Math.max(1, Math.min(8, d.activeLv ?? starActiveLv(star))),
@@ -141,6 +220,7 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
           star,
           shownAtk: d.atk,
           shownHp: d.hp,
+          ...(starEstimated ? { starEstimated: true, starBand: starBand ?? undefined } : {}),
         };
         slotOf.set(id, at);
         slot++;
@@ -151,8 +231,11 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
         if (d.activeLv !== null) cur.activeLv = Math.max(1, Math.min(8, d.activeLv));
         const dr = DRONE_BY_ID.get(id);
         const inferred = dr ? inferDroneStar(dr.grade, cur.level ?? 1, cur.shownAtk, cur.shownHp) : null;
-        if (inferred !== null) cur.star = inferred;
-        else if (d.star !== null) cur.star = d.star;
+        if (inferred !== null) {
+          cur.star = inferred;
+          cur.starEstimated = false;
+          cur.starBand = undefined;
+        } else if (d.star !== null) cur.star = d.star;
       }
       /* 이 드론의 패시브를 이름 기준으로 합친다(빈 등급·레벨은 뒤 프레임 값으로 채움) */
       const rp = passivesBySlot[at];
@@ -172,11 +255,7 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
       }
     }
     draft.dronePicks = picks;
-    /* 성급 미정 드론을 3기 합산(드론 탭 표시 공격/HP)에서 역산한다.
-       2026-12-17 제보: 거문고자리 상세 화면이 프레임에 없어 표시 공격을 못 읽고 '별 5개 = 5성(+40%)'으로
-       잡혀 합산이 -3,024 어긋났다. 다른 두 기의 공격을 합계에서 빼면 남는 값이 그 드론의 공격이므로
-       등급·레벨로 성급을 되찾을 수 있다. */
-    resolveStarsFromTotals(picks, h.droneTotals);
+    const pinned = new Set<number>();
     /* 패시브 확정 + 등급·레벨 미확인 경고 집계 */
     for (const g of picks) {
       if (!g.id) continue;
@@ -196,6 +275,34 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
         finalPassives.push({ cat, grade: p.grade, level: p.level });
       }
       g.passives = finalPassives.slice(0, 5);
+
+      /* ── 성급 = 패시브 5칸 레벨의 합 (2026-12-17 유저 확정) ──
+         표시 공격/HP 가 없는 상대 드론 화면에서 성급을 정확히 되살리는 길이다.
+         검증: 화로자라 6+7+7+4+7=31 · 궁수자리 6+6+6+7+4=29 · 거문고자리 6+7+4+4+4=25 (전부 실측 일치). */
+      if (!g.shownAtk && !g.shownHp && g.passives.length === 5) {
+        const sum = g.passives.reduce((s, p) => s + Math.max(1, Math.min(7, p.level)), 0);
+        if (sum >= 1 && sum <= DRONE_STAR_MAX) {
+          g.star = sum;
+          g.starEstimated = false;
+          g.starBand = undefined;
+          /* 성급 → 액티브 급수는 원본 표의 고정 관계(★5마다 +1)라, 성급이 확정되면 액티브도 맞춘다 */
+          g.activeLv = starActiveLv(sum);
+          pinned.add(g.id as number);
+        }
+      }
+    }
+    /* 남은 미정 드론(패시브 5칸을 다 못 읽은 경우)은 3기 합산(드론 탭 표시 공격/HP)에서 역산한다. */
+    resolveStarsFromTotals(picks, h.droneTotals, pinned);
+
+    /* 끝까지 확정하지 못한 성급만 한 줄로 알린다(패시브 레벨 합으로 풀린 드론은 알리지 않는다) */
+    const stillEstimated = picks.filter((p) => p.id && p.starEstimated);
+    if (stillEstimated.length) {
+      const parts = stillEstimated.map((p) => {
+        const label = DRONE_BY_ID.get(p.id as number)?.name ?? "드론";
+        const band = p.starBand ? ` (${p.starBand[0]}~${p.starBand[1]}성)` : "";
+        return `${displayName(label)} ${p.star}성 추정${band}`;
+      });
+      notes.push(`드론 성급 미확인 — ${parts.join(" · ")} · 패시브 5칸 레벨을 채우면 정확해집니다`);
     }
     if (h.droneTotals?.atk) draft.fields.droneAtkTotal = String(h.droneTotals.atk);
     if (h.droneTotals?.hp) draft.fields.droneHpTotal = String(h.droneTotals.hp);

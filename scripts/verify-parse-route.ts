@@ -468,6 +468,132 @@ async function main() {
     );
   }
 
+  /* ── 2026-12-17 18960 영상: 센티넬 패시브 4칸 · 드론 성급(액티브 급수) ── */
+  console.log("\n[13] 센티넬 패시브 4칸 · 드론 성급 액티브 급수 추정 (18960 영상)");
+  {
+    const { applyHidden } = await import("../src/lib/hidden-apply");
+    const { emptyDraft, draftToRaw } = await import("../src/lib/draft");
+    const ans = {
+      players: [
+        {
+          position: "right",
+          name: "비도",
+          cp: 67_392_134,
+          hp: 1_346_373,
+          sentinelLabel: "격노의 살육",
+          hidden: {
+            sentinelLabel: "격노의 살육",
+            sentinelLevel: 144,
+            sentinelPassives: [
+              { label: "센티넬 강화", grade: "Blue", level: 10 },
+              { label: "센티넬 강화", grade: "Orange", level: 10 },
+              { label: "치료 강화", grade: "Orange", level: 10 },
+              { label: "치료 약화", grade: "Orange", level: 10 },
+            ],
+            drones: [
+              {
+                label: "공수자리",
+                level: 198,
+                activeLv: 7,
+                star: null,
+                atk: null,
+                hp: null,
+                passives: [
+                  { label: "드론 데미지 향상", grade: "Orange", level: 7 },
+                  { label: "방해 사격", grade: "Blue", level: 7 },
+                  { label: "구사일생", grade: "Orange", level: 7 },
+                  { label: "반사 데미지 향상", grade: "Blue", level: 7 },
+                  { label: "탄환 증폭 실험형", grade: "Blue", level: 4 },
+                ],
+              },
+              {
+                label: "거문고자리",
+                level: 125,
+                activeLv: 7,
+                star: null,
+                atk: null,
+                hp: null,
+                passives: [
+                  { label: "드론 데미지 향상", grade: "Blue", level: 7 },
+                  { label: "보스에게 데미지 증가", grade: "Green", level: 6 },
+                  { label: "광폭 타격", grade: "Orange", level: 6 },
+                  { label: "고폭 탄환", grade: "Green", level: 4 },
+                  { label: "쿨타임 감축", grade: "Blue", level: 7 },
+                ],
+              },
+              {
+                label: "화로자리",
+                level: 127,
+                activeLv: 7,
+                star: null,
+                atk: null,
+                hp: null,
+                passives: [
+                  { label: "광폭 타격", grade: "Orange", level: 7 },
+                  { label: "구사일생", grade: "Purple", level: 7 },
+                  { label: "드론 데미지 향상", grade: "Green", level: 5 },
+                  { label: "쿨타임 감축", grade: "Green", level: 4 },
+                  { label: "드론에 받은 데미지 감소", grade: "Blue", level: 7 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      confidence: "medium",
+      screens: ["드론", "센티넬"],
+      notes: "",
+    };
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: "STOP" }] },
+      }),
+    });
+    const { status, json } = await call([FRAME]);
+    const enemy = (json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy ?? {};
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    const h = enemy.hidden as { sentinelPassives?: { label: string; grade: string | null; level: number | null }[] };
+    check(`센티넬 패시브 4칸 (${h.sentinelPassives?.length})`, h.sentinelPassives?.length === 4, JSON.stringify(h.sentinelPassives));
+
+    /* 클라이언트 적용 단계 — UI 슬롯에만 채우고 엔진에는 안 들어간다 */
+    const { draft, notes } = applyHidden(emptyDraft("B"), enemy as never);
+    const sp = draft.sentinelPick?.passives ?? [];
+    check(`센티넬 패시브 슬롯 4칸 채움 (${sp.length})`, sp.length === 4, JSON.stringify(sp));
+    check(`계열 grp 15·15·17·18 (${sp.map((x) => x.grp).join("·")})`, sp.map((x) => x.grp).join("·") === "15·15·17·18", JSON.stringify(sp));
+    check(`등급 Blue·Orange·Orange·Orange (${sp.map((x) => x.grade).join("·")})`, sp.map((x) => x.grade).join("·") === "Blue·Orange·Orange·Orange", JSON.stringify(sp));
+    const raw = draftToRaw(draft) as Record<string, unknown>;
+    check("센티넬 패시브는 엔진 입력에 없다 (이중 합산 방지)", !("sentinelPassives" in raw) && raw.sentUp === undefined, JSON.stringify({ sentUp: raw.sentUp }));
+
+    const drones = draft.dronePicks.filter((d) => d.id);
+    check(`드론 3기 채움 (${drones.length})`, drones.length === 3, JSON.stringify(drones.map((d) => d.star)));
+    check(
+      `성급 = 패시브 레벨 합 32·30·30 (${drones.map((d) => d.star).join("·")})`,
+      drones.map((d) => d.star).join("·") === "32·30·30",
+      JSON.stringify(drones.map((d) => ({ star: d.star, est: d.starEstimated }))),
+    );
+    check("패시브 합으로 푼 성급은 '추정' 이 아님", drones.every((d) => d.starEstimated !== true), JSON.stringify(drones.map((d) => d.starEstimated)));
+    check("별 5개를 5성으로 잡지 않음", drones.every((d) => d.star !== 5), JSON.stringify(drones.map((d) => d.star)));
+    check(`성급 미확인 note 없음 (${notes.filter((n) => n.includes("성급 미확인")).length})`, !notes.some((n) => n.includes("성급 미확인")), JSON.stringify(notes));
+
+    /* 패시브를 하나도 못 읽은 경우 — 액티브 7급 구간(30~34) 가운데로 추정하고 note 로 알린다 */
+    const bare = {
+      ...(enemy as never as Record<string, unknown>),
+      hidden: {
+        spirits: [],
+        sentinelLabel: "격노의 살육",
+        sentinelLevel: 144,
+        sentinelPassives: [],
+        droneTotals: null,
+        drones: [{ label: "공수자리", element: "연소", level: 198, activeLv: 7, star: null, atk: null, hp: null, passives: [] }],
+      },
+    };
+    const bareDraft = applyHidden(emptyDraft("B"), bare as never).draft;
+    const bd = bareDraft.dronePicks.find((d) => d.id);
+    check(`패시브 없으면 액티브 7급 → 32성 추정 (${bd?.star})`, bd?.star === 32 && bd?.starEstimated === true, JSON.stringify(bd));
+    check(`추정 구간 30~34 (${bd?.starBand?.join("~")})`, bd?.starBand?.join("~") === "30~34", JSON.stringify(bd?.starBand));
+  }
+
   mock.close();
   console.log(failed === 0 ? "\nAPI 라우트 통합 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);
   process.exit(failed === 0 ? 0 : 1);

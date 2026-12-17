@@ -300,14 +300,31 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 센티넬은 21종입니다. 이름을 적을 때는 **화면에 적힌 한글 그대로** 쓰세요(영문으로 바꾸지 마세요).
 앱이 21종 한글 이름으로 알아서 맞춥니다.
 
+## 센티넬 패시브 스킬 (최대 4칸 — 등급·레벨·계열)
+센티넬 상세 창의 **'속성 보너스' 아래에 나란히 놓인 육각형 아이콘 줄**이 센티넬 패시브 스킬 칸입니다.
+(위에 있는 '패시브 스킬 — 조화의 빛 (Lv.5)' 같은 문장형 스킬은 센티넬 고유 스킬이며 **패시브 칸이 아닙니다.** 넣지 마세요.)
+- 칸 수: SSR 4 · SR 3 · R 2 · N/G 1. 화면에 보이는 육각 아이콘 개수만큼만 적으세요.
+- **grade = 육각형 아이콘의 바깥 테두리 색**: 파랑=Blue, 보라=Purple, 주황·금색·앰버=Orange. (센티넬 패시브에 초록은 없습니다.)
+  아이콘 안쪽 그림 색이 아니라 **테두리 선 색**을 보세요. 아이콘 왼쪽 위 검은 원(레벨 배지)과 혼동하지 마세요.
+- **level = 아이콘 왼쪽 위(또는 아래) 검은 원 안의 숫자**, 1~10. 드론 패시브의 1~7과 다릅니다.
+- **label = 아이콘 그림이 나타내는 계열 이름**. 아래 확인된 그림은 반드시 이 이름으로 적으세요:
+  · 센티넬 강화(Sentinel Enhancement) = 육각 안 로봇·센티넬 머리 형상 + 오른쪽 아래 **위쪽** 화살표
+  · 센티넬 약화(Sentinel Decrease) = 같은 머리 형상 + **아래쪽** 화살표
+  · 치료 강화(Healing Enhancement) = 원형 화살표(순환) 고리 안 십자(+) + **위쪽** 화살표
+  · 치료 약화(Healing Decrease) = 원형 화살표 고리 안 십자(+) + **아래쪽** 화살표
+  그 밖의 18계열(공격력·최대 HP·크리티컬 피해/률/저항, 전기·연소·반사 강화/약화, 회피율, 명중률 …)은
+  그림을 **확실히 알아볼 때만** 그 이름을 적고, 조금이라도 헷갈리면 **label 을 null** 로 두세요(추측 금지).
+  (등급·레벨이 맞는 것이 계열 이름을 틀리는 것보다 중요합니다.)
+
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
 **중요:** 스탯(전투력·HP)이 하나도 없고 드론·기혼·센티넬 화면만 있더라도 **players 배열에 객체 1개(position "only")를 반드시 만들고** hidden을 채우세요(players를 비우지 마세요).
 드론 객체의 키는 반드시 'label' 입니다('name' 이 아님).
+센티넬 패시브 스킬 칸은 아래 「센티넬 패시브 스킬」 절대로 hidden.sentinelPassives 에 넣으세요.
 - 기혼(정령): 화면 위쪽에 **장착 중인 3기**가 나란히 보이고, '상세 정보' 팝업은 한 기씩 '이름 + LV.n'을 보여 줍니다.
   여러 장에서 읽은 **장착 3기 전부**를 hidden.spirits 에 넣으세요(최대 3). '기혼 목록(45/45)' 그리드의 다른 기혼(미장착)은 넣지 마세요.
   상세 정보 팝업이 여러 장이면 각 장의 이름·LV을 모두 모으세요. 같은 기혼이 여러 장에 나오면 한 번만.
-- 센티넬 화면 → 이름과 Lv.(1~150)
+- 센티넬 화면 → 이름과 Lv.(1~150) + 아래 '센티넬 패시브 스킬' 칸(최대 4: 등급·레벨·계열)
 - 드론 탭·업그레이드 화면: 카드 3기(레프드 윙·디펜더·라이트 윙 같은 슬롯) 중 **선택된 카드 1기**의 이름·레벨·설명과
   '드론 패시브 스킬' 아이콘 5개가 보입니다. 선택이 바뀐 장면이 여러 장 있으면 **드론 3기 각각**의 이름·레벨·성급·액티브·패시브 5칸을
   hidden.drones 에 넣으세요(최대 3). 같은 드론을 두 번 넣지 마세요 — 이름이 같으면 한 객체로 합치세요.
@@ -334,12 +351,18 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 - 같은 것이 여러 장에 보이면 한 번만 — 같은 기혼·같은 드론·같은 패시브를 반복해서 넣지 마세요.
 
 ## 드론 레벨·성급 (개별 공격/HP)
-드론 상세 화면에는 Lv.n(1~200)과 별이 보입니다. 성급은 1~35성입니다.
-- 화면에 성급 숫자가 보이면 그 숫자를 그대로 star 에 적으세요(1~35).
-- 숫자 없이 별만 보이면 **보이는 별 개수만 세어** 적으세요(최대 5개). 그 이상인지는 알 수 없으니,
-  5개가 다 차 있거나 색으로 구간을 나눠야 하는 화면이면 **star 는 null** 로 두세요(추측 금지).
-  (색 구간표는 공개 자료에 없어 앱도 단정하지 않습니다.)
+드론 상세·탭 화면에는 Lv.n(1~200)과 별이 보입니다. 성급은 1~35성입니다.
+**별 5칸은 성급이 아닙니다.** 이 게임은 성급과 무관하게 별 5칸을 항상 채워 그립니다(색만 등급대를 바꿉니다).
+그래서 별을 세어 star 에 적으면 안 됩니다(예전에 '별 5개 = 5성'으로 잘못 넣었습니다).
+- 화면에 성급 숫자(예: '29성', '성급 31')가 **글자로 찍혀 있을 때만** star 에 그 숫자를 적으세요(1~35).
+- 숫자가 없으면 **star 는 null** 로 두세요. 절대 5로 채우지 마세요.
+- 대신 **'액티브 스킬 (N급)' 의 N 을 activeLv 로 반드시 읽으세요**(1~8). 이 값이 성급 구간을 정합니다 —
+  1급=1~4성 · 2급=5~9성 · 3급=10~14성 · 4급=15~19성 · 5급=20~24성 · 6급=25~29성 · 7급=30~34성 · 8급=35성.
+  앱은 표시 공격/HP 나 3기 합산이 없을 때 이 급수로 성급을 추정합니다.
 - level 은 화면의 Lv 숫자 그대로(1~200).
+- **성급은 그 드론 패시브 5칸 레벨의 합과 같습니다** — 예: 화로자리 6+7+7+4+7=31성, 궁수자리 6+6+6+7+4=29성,
+  거문고자리 6+7+4+4+4=25성(2026-12-17 실측 확정). 그래서 **패시브 5칸의 레벨을 하나도 빠뜨리지 않는 것**이
+  성급을 맞추는 길입니다. 패시브 5칸이 다 보이는 장면을 골라 5칸 레벨을 전부 적으세요.
 - atk·hp 는 상세 화면에 **숫자로 보일 때만** 적으세요. 안 보이면 null — 앱이 레벨·성급으로 계산합니다.
 
 ## 인게임(한국어) 이름 사전 — 이 화면들의 표기
@@ -399,6 +422,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 - 패시브 아이콘 왼쪽 아래 검은 원 안의 숫자가 그 패시브의 레벨(1~7)이고, 아이콘 바깥 테두리 고리 색이 등급입니다
   (초록=Green, 파랑=Blue, 보라=Purple, 주황/금색=Orange). 빨간 ! 표시는 그 드론에 적용되지 않는 패시브이며 등급이 아닙니다.
   같은 드론 화면이 여러 장이면 아이콘 5칸을 **왼쪽부터 순서대로 5개 모두** 적으세요(일부만 적지 마세요).
+- 센티넬 패시브 스킬 칸은 레벨 1~10, 등급은 파랑·보라·주황만입니다(초록 없음) — 드론 패시브(1~7, 초록 포함)와 다릅니다.
 
 ## 출력 (JSON만, 다른 텍스트 금지)
 {
@@ -430,6 +454,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
               "viewEliteAtk": number|null, "viewNormalAtk": number|null},
      "hidden": {"spirits": [{"label": string, "level": number|null}],
                 "sentinelLabel": string|null, "sentinelLevel": number|null,
+                "sentinelPassives": [{"label": string|null, "grade": "Blue"|"Purple"|"Orange"|null, "level": number|null}],
                 "drones": [{"label": string, "element": string|null, "level": number|null, "star": number|null,
                             "activeLv": number|null, "atk": number|null, "hp": number|null,
                             "passives": [{"label": string, "grade": "Green"|"Blue"|"Purple"|"Orange"|null, "level": number|null}]}],
@@ -561,6 +586,7 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
     spirits?: unknown;
     sentinelLabel?: unknown;
     sentinelLevel?: unknown;
+    sentinelPassives?: unknown;
     drones?: unknown;
     droneTotals?: unknown;
   };
@@ -663,10 +689,27 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
   const t = (o.droneTotals && typeof o.droneTotals === "object" ? o.droneTotals : {}) as { atk?: unknown; hp?: unknown };
   const droneTotals = { atk: optInt(t.atk, 0, 1e12), hp: optInt(t.hp, 0, 1e12) };
 
+  /* 센티넬 패시브 스킬 칸 — 최대 4칸(SSR), 등급은 Blue/Purple/Orange, 레벨 1~10.
+     계열 이름(label)은 확인된 그림만 오므로 null 이 있을 수 있다(그 칸은 UI 에서 '계열 미확인'). */
+  const sentinelPassives: ParsedHiddenPassive[] = [];
+  if (Array.isArray(o.sentinelPassives)) {
+    for (const y of o.sentinelPassives.slice(0, 4)) {
+      const p = y as { label?: unknown; name?: unknown; grade?: unknown; level?: unknown };
+      const g = pickGrade(p?.grade);
+      const grade = g === "Blue" || g === "Purple" || g === "Orange" ? g : null;
+      const level = optInt(p?.level, 1, 10);
+      const label = labelOf(p, 30);
+      /* 그림도 색도 숫자도 못 읽은 칸은 버린다 */
+      if (!label && !grade && level === null) continue;
+      sentinelPassives.push({ label: label ?? "", grade, level });
+    }
+  }
+
   return {
     spirits,
     sentinelLabel: str(o.sentinelLabel, 30),
     sentinelLevel: optInt(o.sentinelLevel, 1, 150),
+    sentinelPassives,
     drones,
     droneTotals: droneTotals.atk === null && droneTotals.hp === null ? null : droneTotals,
   };
@@ -699,9 +742,16 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   out.view = sanitizeView(src.view);
   /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */
   out.hidden = sanitizeHidden(src.hidden);
-  if (out.hidden.drones.length === 0 && out.hidden.spirits.length === 0 && !out.hidden.sentinelLabel) {
+  if (
+    out.hidden.drones.length === 0 &&
+    out.hidden.spirits.length === 0 &&
+    out.hidden.sentinelPassives.length === 0 &&
+    !out.hidden.sentinelLabel
+  ) {
     const loose = sanitizeHidden(src);
-    if (loose.drones.length > 0 || loose.spirits.length > 0 || loose.sentinelLabel) out.hidden = loose;
+    if (loose.drones.length > 0 || loose.spirits.length > 0 || loose.sentinelPassives.length > 0 || loose.sentinelLabel) {
+      out.hidden = loose;
+    }
   }
   return out;
 }

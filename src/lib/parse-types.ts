@@ -24,7 +24,7 @@ export interface ParsedHiddenDrone {
   activeLv: number | null;
   /** 드론 레벨 1~200 */
   level: number | null;
-  /** 성급 1~35 (별 색·개수로 판단) */
+  /** 성급 1~35 — 화면에 숫자가 찍혔을 때만. 별 5칸은 성급이 아니다 */
   star: number | null;
   /** 화면에 찍힌 개별 공격/HP (있으면 계산값과 나란히 보여 준다) */
   atk: number | null;
@@ -38,6 +38,11 @@ export interface ParsedHidden {
   spirits: ParsedHiddenSpirit[];
   sentinelLabel: string | null;
   sentinelLevel: number | null;
+  /**
+   * 센티넬 패시브 스킬 칸(최대 4: SSR) — **UI 표시·수기 수정용**.
+   * 패시브 수치는 인게임 속성 총람에 이미 합산되어 있으므로 엔진에서 다시 더하지 않는다.
+   */
+  sentinelPassives: ParsedHiddenPassive[];
   drones: ParsedHiddenDrone[];
   /** 드론 탭에 찍힌 합계(공격 = 게임이 말하는 드론 DPS) */
   droneTotals: { atk: number | null; hp: number | null } | null;

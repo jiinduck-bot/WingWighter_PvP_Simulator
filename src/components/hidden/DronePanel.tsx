@@ -132,7 +132,12 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                     />
                   </label>
                   <label className="fld">
-                    <span className="fld-label">성급</span>
+                    <span className="fld-label">
+                      성급
+                      {p.starEstimated && (
+                        <span className="unit"> 추정{p.starBand ? ` ${p.starBand[0]}~${p.starBand[1]}` : ""}</span>
+                      )}
+                    </span>
                     <select
                       className="fld-input"
                       value={String(p.star ?? 1)}
@@ -171,6 +176,7 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                       </span>
                       <span className="mini">
                         {d.grade} Lv.{p.level ?? 1} · {p.star ?? 1}성(+{starStatPct(p.star ?? 1)}%)
+                        {p.starEstimated && p.starBand ? ` · 추정 ${p.starBand[0]}~${p.starBand[1]}성` : ""}
                       </span>
                     </>
                   ) : (
