@@ -302,6 +302,8 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
+**중요:** 스탯(전투력·HP)이 하나도 없고 드론·기혼·센티넬 화면만 있더라도 **players 배열에 객체 1개(position "only")를 반드시 만들고** hidden을 채우세요(players를 비우지 마세요).
+드론 객체의 키는 반드시 'label' 입니다('name' 이 아님).
 - 기혼(정령): 화면 위쪽에 **장착 중인 3기**가 나란히 보이고, '상세 정보' 팝업은 한 기씩 '이름 + LV.n'을 보여 줍니다.
   여러 장에서 읽은 **장착 3기 전부**를 hidden.spirits 에 넣으세요(최대 3). '기혼 목록(45/45)' 그리드의 다른 기혼(미장착)은 넣지 마세요.
   상세 정보 팝업이 여러 장이면 각 장의 이름·LV을 모두 모으세요. 같은 기혼이 여러 장에 나오면 한 번만.
@@ -448,6 +450,15 @@ function num(value: unknown, lo: number, hi: number): number | null {
   return Math.round(n * 100) / 100;
 }
 
+/** 모델이 label 대신 name 으로 적은 경우도 받아 준다 */
+function labelOf(v: unknown, max = 30): string | null {
+  if (v && typeof v === "object") {
+    const o = v as { label?: unknown; name?: unknown };
+    return str(o.label, max) ?? str(o.name, max);
+  }
+  return null;
+}
+
 function str(value: unknown, max = 40): string | null {
   if (typeof value !== "string") return null;
   const s = value.replace(/\s+/g, " ").trim();
@@ -558,8 +569,8 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
   const spiritAt = new Map<string, number>();
   if (Array.isArray(o.spirits)) {
     for (const x of o.spirits.slice(0, 12)) {
-      const it = x as { label?: unknown; level?: unknown };
-      const label = str(it?.label, 30);
+      const it = x as { label?: unknown; name?: unknown; level?: unknown };
+      const label = labelOf(it, 30);
       if (!label) continue;
       const key = nameKey(label);
       const level = optInt(it?.level, 0, 60);
@@ -580,6 +591,7 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
     for (const x of o.drones.slice(0, 12)) {
       const it = x as {
         label?: unknown;
+        name?: unknown;
         element?: unknown;
         activeLv?: unknown;
         level?: unknown;
@@ -588,7 +600,7 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
         hp?: unknown;
         passives?: unknown;
       };
-      const label = str(it?.label, 30);
+      const label = labelOf(it, 30);
       if (!label) continue;
       const key = nameKey(label);
       const patch: ParsedHiddenDrone = {
@@ -604,8 +616,8 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
       if (Array.isArray(it?.passives)) {
         const seen = new Set<string>();
         for (const y of it.passives.slice(0, 12)) {
-          const p = y as { label?: unknown; grade?: unknown; level?: unknown };
-          const plabel = str(p?.label, 30);
+          const p = y as { label?: unknown; name?: unknown; grade?: unknown; level?: unknown };
+          const plabel = labelOf(p, 30);
           if (!plabel) continue;
           const pk = nameKey(plabel);
           const grade = pickGrade(p?.grade);
@@ -685,7 +697,12 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   out.sentinel = pickSentinel(out.sentinelLabel, src.sentinel);
   out.atkType = pickAtkType(src.atkType, src.atkTypeLabel);
   out.view = sanitizeView(src.view);
+  /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */
   out.hidden = sanitizeHidden(src.hidden);
+  if (out.hidden.drones.length === 0 && out.hidden.spirits.length === 0 && !out.hidden.sentinelLabel) {
+    const loose = sanitizeHidden(src);
+    if (loose.drones.length > 0 || loose.spirits.length > 0 || loose.sentinelLabel) out.hidden = loose;
+  }
   return out;
 }
 
