@@ -120,8 +120,9 @@ check("센티넬 패널 (아크 라이트 · 종류/레벨/패시브)", () => {
     if (html.includes(gone)) throw new Error(`센티넬 패널에 공개 데이터 카드 '${gone}' 이 남아 있음`);
   }
   if (!html.includes("센티넬 Lv.") || !html.includes("스킬 5단계")) throw new Error("센티넬 레벨·스킬 단계가 렌더되지 않음");
-  /* 아크 라이트는 SR → 슬롯 3칸 */
-  if (!html.includes("+ 패시브 칸 추가 (0/3)")) throw new Error("센티넬 패시브 슬롯 추가 버튼(SR 3칸)이 없음");
+  /* 아크 라이트는 SR이지만 2026-12-17부터 전 등급 4칸 고정 */
+  if (!html.includes("+ 패시브 칸 추가 (0/4)")) throw new Error("센티넬 패시브 슬롯 추가 버튼(SR 4칸 고정)이 없음");
+  if (html.includes("(0/3)")) throw new Error("SR 센티넬에 3칸 제한이 남아 있음");
   if (!html.includes("스탯총람 포함(계산 미반영)")) throw new Error("패시브가 계산에 안 들어간다는 표기가 없음");
   return html;
 });
@@ -138,6 +139,20 @@ check("센티넬 패시브 4칸 (SSR) + 입력값 표시", () => {
   if (!/aria-label="센티넬 패시브 1 등급"/.test(html)) throw new Error("패시브 등급 선택이 없음");
   if (!/aria-label="센티넬 패시브 1 레벨"/.test(html)) throw new Error("패시브 레벨 선택이 없음");
   return html;
+});
+check("센티넬 패시브 4칸 고정 (전 등급 — R·N·G)", () => {
+  /* 2026-12-17 유저 지시: 등급(slots)과 무관하게 전 등급 4칸 고정 */
+  for (const [id, slots] of [
+    [12, 2],
+    [17, 1],
+    [20, 1],
+  ] as const) {
+    const d = { ...draft, sentinelPick: { id, level: 150 } };
+    const html = plain(renderToString(React.createElement(SentinelPanel, { draft: d, onDraft: noop })));
+    if (!html.includes("+ 패시브 칸 추가 (0/4)")) throw new Error(`센티넬 ${id}(slots ${slots})이 4칸 고정이 아님`);
+    if (html.includes(`(0/${slots})`)) throw new Error(`센티넬 ${id}에 ${slots}칸 제한이 남아 있음`);
+  }
+  return "1".repeat(210);
 });
 check("센티넬·기혼 픽이 없어도 렌더", () => {
   const empty = emptyDraft("빈");

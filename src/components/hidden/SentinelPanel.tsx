@@ -20,8 +20,8 @@ import type { SentinelPassiveGrade } from "@/lib/wf-db";
 import { KO_SENTINEL_PASSIVE_NAME } from "@/lib/wf-names";
 import LevelInput from "./LevelInput";
 
-/** 센티넬 패시브 슬롯 상한 — 공개 데이터 slots(G1·N1·R2·SR3·SSR4)을 따르되 최대 4칸 */
-const MAX_PASSIVE_SLOTS = 4;
+/** 센티넬 패시브 슬롯 수 — 등급과 무관하게 전 등급 4칸 고정 (2026-12-17 유저 지시) */
+const PASSIVE_SLOTS = 4;
 
 /**
  * 센티넬 21종 — 종류 · 레벨 · 패시브 슬롯(최대 4칸)만 입력한다.
@@ -37,6 +37,8 @@ const MAX_PASSIVE_SLOTS = 4;
  * — 아래 공개 액티브/고유 카드와 DataTable·반영 줄을 지우고, 패시브 슬롯은 `wfdb.json`
  * `sentinelPassives`(18계열 × Blue/Purple/Orange × Lv.1~10)의 수치를 **보여 주기만** 한다.
  * `sentinelApply`·`draftToRaw`는 `pick.passives`를 읽지 않으므로 엔진 합산에는 들어가지 않는다.
+ *
+ * 2026-12-17 유저 지시: 센티넬 패시브 슬롯은 등급(`wfdb.json` `slots`)과 무관하게 전 등급 4칸 고정.
  */
 export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void }) {
   const pick = draft.sentinelPick;
@@ -44,7 +46,7 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
   const skillLv = pick ? sentinelSkillLevel(pick.level) : 1;
   const apply = sentinelApply(pick);
   const passives = pick?.passives ?? [];
-  const slots = Math.min(MAX_PASSIVE_SLOTS, focus?.slots ?? MAX_PASSIVE_SLOTS);
+  const slots = PASSIVE_SLOTS;
 
   const write = (next: SentinelPassivePick[]) => {
     if (!pick?.id) return;
