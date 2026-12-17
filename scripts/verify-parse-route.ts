@@ -492,7 +492,7 @@ async function main() {
             ],
             drones: [
               {
-                label: "공수자리",
+                label: "궁수자리",
                 level: 198,
                 activeLv: 7,
                 star: null,
@@ -585,7 +585,7 @@ async function main() {
         sentinelLevel: 144,
         sentinelPassives: [],
         droneTotals: null,
-        drones: [{ label: "공수자리", element: "연소", level: 198, activeLv: 7, star: null, atk: null, hp: null, passives: [] }],
+        drones: [{ label: "궁수자리", element: "연소", level: 198, activeLv: 7, star: null, atk: null, hp: null, passives: [] }],
       },
     };
     const bareDraft = applyHidden(emptyDraft("B"), bare as never).draft;

@@ -109,6 +109,8 @@ export interface ParseMeta {
   ms: number;
   /** 드론 패시브 픽셀 보정(고리 색·아이콘 템플릿) 결과 — 보정한 줄이 있을 때만 */
   vision?: { rows: number; corrected: number };
+  /** 센티넬 패시브 픽셀 보정(육각 테두리 색·계열 템플릿) 결과 — 보정한 줄이 있을 때만 */
+  sentinelVision?: { rows: number; corrected: number };
 }
 
 export interface ParseSuccess {

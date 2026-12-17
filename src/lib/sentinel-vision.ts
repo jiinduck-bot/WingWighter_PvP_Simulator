@@ -1,0 +1,553 @@
+/**
+ * 센티넬 패시브 스킬 4칸 '픽셀 판독 보정' (서버 전용, sharp 사용)
+ *
+ * 센티넬 상세 창의 '속성 보너스' 아래에는 **육각형 패시브 아이콘 3~4개**가 가로로 놓인다.
+ * 무료 flash 모델은 이 칸의 등급(육각 테두리 색)과 레벨(배지 숫자)은 잘 읽지만,
+ * **같은 그림의 강화/약화 쌍(위 화살표 ↔ 아래 화살표)을 서로 바꿔 읽는다** — 2026-12-17 영상 제보:
+ * 실제 ①센티넬 강화 ②센티넬 강화 ③치료 강화 ④치료 약화 였는데 ②를 '센티넬 약화', ④를 '치료 강화'로 적었다.
+ *
+ * 그래서 서버에서 이미지를 직접 훑어:
+ *   1) 한 줄에 등간격으로 놓인 밝은 아이콘 그림 덩어리 4개(3개도 가능)를 찾고,
+ *   2) 육각 테두리 색(HSV)으로 등급을 정하고,
+ *   3) 아이콘 안 그림을 확인된 계열 템플릿과 대조해 **계열·강화/약화 방향**을 정한다.
+ * 레벨(배지 숫자 1~10)은 픽셀로 읽기 어려워 모델 값을 그대로 쓴다.
+ *
+ * - 기준 템플릿: `src/lib/wf-data/sentinel-passive-templates.json`
+ *   (2026-12-17 유저 확인: ①센티넬 강화 Blue10 ②센티넬 강화 Orange10 ③치료 강화 Orange10 ④치료 약화 Orange10
+ *    — `scripts/gen-sentinel-templates.mjs` 로 그 영상 프레임에서 48×48 패치를 뽑았다)
+ * - 모든 이미지는 폭 600px 로 정규화해 처리한다(프레임·스크린샷 해상도 무관).
+ */
+
+import sharp from "sharp";
+import templateData from "./wf-data/sentinel-passive-templates.json";
+import type { ParsedHiddenPassive, PassiveGradeName } from "./parse-types";
+
+export const SENTINEL_VISION_WIDTH = 600;
+/** 아이콘 육각형 중심의 대략 반지름(폭 대비) — 600px 에서 약 30px */
+const HEX_R_FRAC = 0.05;
+/** 계열 그림 패치 반지름(폭 대비) */
+const GLYPH_R_FRAC = 0.033;
+/** 템플릿 패치 한 변 */
+const TPL_N = templateData.size;
+const TPL_SCALE = templateData.scale;
+
+export interface SentinelLabelDef {
+  id: number;
+  ko: string;
+  en: string;
+  art: string;
+}
+
+export const SENTINEL_LABELS: SentinelLabelDef[] = templateData.labels;
+const LABEL_BY_ID = new Map<number, SentinelLabelDef>(SENTINEL_LABELS.map((l) => [l.id, l]));
+
+let TPL_CACHE: Float32Array[] | null = null;
+let MASK_CACHE: Int32Array | null = null;
+
+function getTemplates(): { tpl: Float32Array[]; mask: Int32Array } {
+  if (TPL_CACHE && MASK_CACHE) return { tpl: TPL_CACHE, mask: MASK_CACHE };
+  const bytes = Buffer.from(templateData.data, "base64");
+  const q = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = TPL_N;
+  const half = (n - 1) / 2;
+  const idx: number[] = [];
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const ox = i - half;
+      const oy = j - half;
+      const rr = Math.sqrt(ox * ox + oy * oy) / half;
+      if (rr > 1) continue;
+      /* 왼쪽 위 레벨 배지(검은 원)는 그림이 아니다 — 대각선 방향으로 제외 */
+      const bx = ox / (n / 2) + 0.62;
+      const by = oy / (n / 2) + 0.62;
+      if (bx * bx + by * by <= 0.34 * 0.34) continue;
+      idx.push(j * n + i);
+    }
+  }
+  const mask = Int32Array.from(idx);
+  const tpl = SENTINEL_LABELS.map((_, t) => {
+    const f = new Float32Array(n * n);
+    const base = t * n * n;
+    for (let k = 0; k < n * n; k++) f[k] = q[base + k] / TPL_SCALE;
+    return f;
+  });
+  TPL_CACHE = tpl;
+  MASK_CACHE = mask;
+  return { tpl, mask };
+}
+
+export interface SentinelVisionSlot {
+  index: number;
+  cx: number;
+  cy: number;
+  grade: PassiveGradeName | null;
+  hue: number | null;
+  label: string | null;
+  templateId: number | null;
+  templateScore: number;
+  templateMargin: number;
+}
+
+export interface SentinelVisionRow {
+  frame: number;
+  y: number;
+  slots: SentinelVisionSlot[];
+  quality: number;
+}
+
+export interface VisionImageLike {
+  mime: string;
+  data: string;
+}
+
+function bilinearGray(gray: Float32Array, W: number, H: number, x: number, y: number): number {
+  if (x < 0 || y < 0 || x > W - 1 || y > H - 1) return 0;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(W - 1, x0 + 1);
+  const y1 = Math.min(H - 1, y0 + 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const a = gray[y0 * W + x0];
+  const b = gray[y0 * W + x1];
+  const c = gray[y1 * W + x0];
+  const d = gray[y1 * W + x1];
+  return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+}
+
+function toGray(rgb: Uint8Array | Buffer, W: number, H: number): Float32Array {
+  const out = new Float32Array(W * H);
+  for (let i = 0, p = 0; i < out.length; i++, p += 3) {
+    out[i] = 0.299 * rgb[p] + 0.587 * rgb[p + 1] + 0.114 * rgb[p + 2];
+  }
+  return out;
+}
+
+/** 아이콘 그림(밝은 회백색~금색) 마스크 */
+function paleMask(rgb: Uint8Array | Buffer, W: number, H: number): Uint8Array {
+  const out = new Uint8Array(W * H);
+  for (let i = 0, p = 0; i < out.length; i++, p += 3) {
+    const r = rgb[p];
+    const g = rgb[p + 1];
+    const b = rgb[p + 2];
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    const V = mx / 255;
+    const S = mx > 0 ? (mx - mn) / mx : 0;
+    if (V > 0.55 && S < 0.45) out[i] = 1;
+  }
+  return out;
+}
+
+interface Blob {
+  n: number;
+  cx: number;
+  cy: number;
+  bw: number;
+  bh: number;
+}
+
+/** 줄 찾기만 따로 — 템플릿 생성·디버깅용 */
+export function findSentinelCentersFromRgb(rgb: Uint8Array | Buffer, W: number, H: number): { x: number; y: number }[][] {
+  if (W < 240 || H < 240) return [];
+  const mask = paleMask(rgb, W, H);
+  return findRows(blobs(mask, W, H), W).map((r) => r.centers);
+}
+
+/** 계열 그림 패치(z-score) — 템플릿 생성용 */
+export function extractGlyphPatch(gray: Float32Array, W: number, H: number, cx: number, cy: number, R?: number): Float32Array {
+  const { mask } = getTemplates();
+  return extractPatch(gray, W, H, cx, cy, R ?? GLYPH_R_FRAC * W, mask);
+}
+
+/** 패치가 채우는 48×48 격자 인덱스(마스크) — 템플릿 파일을 쓸 때 격자로 펼치는 데 필요하다 */
+export function glyphTemplateMask(): Int32Array {
+  return getTemplates().mask;
+}
+
+export function grayOfRgb(rgb: Uint8Array | Buffer, W: number, H: number): Float32Array {
+  return toGray(rgb, W, H);
+}
+
+export const SENTINEL_GLYPH_R_FRAC = GLYPH_R_FRAC;
+
+/** 밝은 그림 덩어리(connected components) */
+function blobs(mask: Uint8Array, W: number, H: number): Blob[] {
+  const seen = new Uint8Array(W * H);
+  const out: Blob[] = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const k = y * W + x;
+      if (!mask[k] || seen[k]) continue;
+      const stack = [k];
+      seen[k] = 1;
+      let n = 0;
+      let sx = 0;
+      let sy = 0;
+      let minx = x;
+      let maxx = x;
+      let miny = y;
+      let maxy = y;
+      while (stack.length) {
+        const c = stack.pop() as number;
+        const cx = c % W;
+        const cy = (c - cx) / W;
+        n++;
+        sx += cx;
+        sy += cy;
+        if (cx < minx) minx = cx;
+        if (cx > maxx) maxx = cx;
+        if (cy < miny) miny = cy;
+        if (cy > maxy) maxy = cy;
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const nk = ny * W + nx;
+          if (mask[nk] && !seen[nk]) {
+            seen[nk] = 1;
+            stack.push(nk);
+          }
+        }
+      }
+      if (n > 40) out.push({ n, cx: sx / n, cy: sy / n, bw: maxx - minx + 1, bh: maxy - miny + 1 });
+    }
+  }
+  return out;
+}
+
+/**
+ * 센티넬 패시브 아이콘 줄 — 같은 y(±0.02W)에서 **등간격 격자**에 3~4칸이 놓인 줄을 찾는다.
+ *
+ * 아이콘 사이에 다른 밝은 조각(아이콘 그림의 일부가 끊어져 따로 잡히는 등)이 끼어들어
+ * '연속된 덩어리'만으로는 줄이 끊긴다. 그래서 간격 후보(0.15~0.21W)마다 격자를 그리고
+ * 격자점에 덩어리가 있는 칸 수가 가장 많은 줄을 고른다.
+ */
+function findRows(cands: Blob[], W: number): { y: number; centers: { x: number; y: number }[] }[] {
+  const rows: { y: number; centers: { x: number; y: number }[] }[] = [];
+  /* 그림 덩어리 크기는 아이콘마다 다르다 — 레벨 배지가 붙어 넓게 잡히는 칸도 있어 범위를 넓게 둔다.
+     단 레벨 배지(흰 원 + 숫자, 폭 0.02W 안팎)는 그림이 아니므로 작은 덩어리는 버린다. */
+  const filtered = cands.filter((b) => b.bw >= 0.025 * W && b.bw <= 0.09 * W && b.bh >= 0.02 * W && b.bh <= 0.07 * W);
+  const tol = 0.02 * W;
+
+  /* y 밴드로 나누기 */
+  const used = new Set<Blob>();
+  for (const seed of filtered) {
+    if (used.has(seed)) continue;
+    const band = filtered.filter((b) => Math.abs(b.cy - seed.cy) < tol).sort((a, b) => a.cx - b.cx);
+    band.forEach((b) => used.add(b));
+    if (band.length < 3) continue;
+
+    /* 간격 후보 */
+    const gaps = new Set<number>();
+    for (let i = 0; i < band.length; i++) {
+      for (let j = i + 1; j < band.length; j++) {
+        const d = band[j].cx - band[i].cx;
+        if (d >= 0.15 * W && d <= 0.21 * W) gaps.add(Math.round(d));
+      }
+    }
+    let best: { centers: { x: number; y: number }[]; y: number; err: number } | null = null;
+    for (const g of gaps) {
+      for (const start of band) {
+        const centers: { x: number; y: number }[] = [];
+        let sy = 0;
+        let err = 0;
+        for (let k = 0; ; k++) {
+          const want = start.cx + k * g;
+          if (want > W - 0.02 * W) break;
+          const hit = band.find((b) => Math.abs(b.cx - want) <= tol && Math.abs(b.cy - start.cy) <= tol);
+          if (!hit) break;
+          centers.push({ x: want, y: hit.cy });
+          sy += hit.cy;
+          err += Math.abs(hit.cx - want);
+        }
+        if (centers.length < 3) continue;
+        const score = centers.length * 100 - err / centers.length;
+        const bestScore = best ? best.centers.length * 100 - best.err / best.centers.length : -1;
+        if (score > bestScore) best = { centers, y: sy / centers.length, err };
+      }
+    }
+    if (!best) continue;
+    const key = `${Math.round(best.y)}:${Math.round(best.centers[0].x)}:${best.centers.length}`;
+    if (rows.some((r) => `${Math.round(r.y)}:${Math.round(r.centers[0].x)}:${r.centers.length}` === key)) continue;
+    rows.push({ y: best.y, centers: best.centers.map((c) => ({ x: c.x, y: c.y })) });
+  }
+  return rows;
+}
+
+/** 육각 테두리 색 → 등급 */
+function detectGrade(rgb: Uint8Array | Buffer, W: number, H: number, cx: number, cy: number): { grade: PassiveGradeName | null; hue: number | null } {
+  const R = HEX_R_FRAC * W;
+  const rMin = R * 0.84;
+  const rMax = R * 1.16;
+  let sx = 0;
+  let sy = 0;
+  let sw = 0;
+  let n = 0;
+  for (let y = Math.max(0, Math.floor(cy - rMax)); y <= Math.min(H - 1, Math.ceil(cy + rMax)); y++) {
+    for (let x = Math.max(0, Math.floor(cx - rMax)); x <= Math.min(W - 1, Math.ceil(cx + rMax)); x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const dd = Math.sqrt(dx * dx + dy * dy);
+      if (dd < rMin || dd > rMax) continue;
+      const p = (y * W + x) * 3;
+      const r = rgb[p];
+      const g = rgb[p + 1];
+      const b = rgb[p + 2];
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      const V = mx / 255;
+      if (V <= 0.3) continue;
+      const S = mx > 0 ? (mx - mn) / mx : 0;
+      if (S <= 0.35) continue;
+      const d = Math.max(mx - mn, 1e-6);
+      let h: number;
+      if (mx === r) h = (((g - b) / d) % 6) * 60;
+      else if (mx === g) h = ((b - r) / d + 2) * 60;
+      else h = ((r - g) / d + 4) * 60;
+      if (h < 0) h += 360;
+      const w = S * V;
+      const a = (h * Math.PI) / 180;
+      sx += Math.cos(a) * w;
+      sy += Math.sin(a) * w;
+      sw += w;
+      n++;
+    }
+  }
+  if (n < 25 || sw <= 1e-6) return { grade: null, hue: null };
+  let hue = (Math.atan2(sy, sx) * 180) / Math.PI;
+  if (hue < 0) hue += 360;
+  let grade: PassiveGradeName | null = null;
+  /* 센티넬 패시브는 파랑·보라·주황만 있다(초록 없음) — 초록은 배경/빛 번짐으로 본다 */
+  if (hue >= 15 && hue <= 75) grade = "Orange";
+  else if (hue >= 105 && hue <= 250) grade = "Blue";
+  else if (hue > 250 && hue <= 340) grade = "Purple";
+  return { grade, hue: Math.round(hue * 10) / 10 };
+}
+
+function extractPatch(gray: Float32Array, W: number, H: number, cx: number, cy: number, R: number, mask: Int32Array): Float32Array {
+  const n = TPL_N;
+  const half = (n - 1) / 2;
+  const scale = (R * 2) / (n - 1);
+  const vals = new Float32Array(mask.length);
+  let sum = 0;
+  let sum2 = 0;
+  for (let m = 0; m < mask.length; m++) {
+    const k = mask[m];
+    const i = k % n;
+    const j = (k - i) / n;
+    const v = bilinearGray(gray, W, H, cx + (i - half) * scale, cy + (j - half) * scale);
+    vals[m] = v;
+    sum += v;
+    sum2 += v * v;
+  }
+  const cnt = Math.max(1, mask.length);
+  const mean = sum / cnt;
+  const sd = Math.sqrt(Math.max(1e-6, sum2 / cnt - mean * mean));
+  const z = new Float32Array(mask.length);
+  for (let m = 0; m < vals.length; m++) z[m] = (vals[m] - mean) / sd;
+  return z;
+}
+
+function matchTemplate(
+  gray: Float32Array,
+  W: number,
+  H: number,
+  cx: number,
+  cy: number,
+  R: number,
+): { id: number | null; label: string | null; score: number; margin: number } {
+  const { tpl, mask } = getTemplates();
+  if (!tpl.length) return { id: null, label: null, score: 0, margin: 0 };
+  const scales = [0.92, 0.96, 1.0, 1.04, 1.08];
+  const best = new Float32Array(tpl.length);
+  const second = new Float32Array(tpl.length);
+  best.fill(-2);
+  second.fill(-2);
+  for (const k of scales) {
+    const z = extractPatch(gray, W, H, cx, cy, R * k, mask);
+    for (let t = 0; t < tpl.length; t++) {
+      const tp = tpl[t];
+      let s = 0;
+      for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
+      s /= mask.length;
+      if (s > best[t]) {
+        second[t] = best[t];
+        best[t] = s;
+      } else if (s > second[t]) {
+        second[t] = s;
+      }
+    }
+  }
+  let bi = 0;
+  let bs = -2;
+  for (let t = 0; t < best.length; t++) {
+    if (best[t] > bs) {
+      bs = best[t];
+      bi = t;
+    }
+  }
+  const def = LABEL_BY_ID.get(bi + 1) ?? null;
+  return {
+    id: bi + 1,
+    label: def ? def.ko : null,
+    score: Math.round(bs * 1000) / 1000,
+    margin: Math.round((bs - second[bi]) * 1000) / 1000,
+  };
+}
+
+/** 한 장의 RGB 에서 센티넬 패시브 아이콘 줄을 찾아 칸별 등급·계열을 낸다(순수 함수 — 테스트용) */
+export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H: number): Omit<SentinelVisionRow, "frame">[] {
+  if (W < 240 || H < 240) return [];
+  const gray = toGray(rgb, W, H);
+  const mask = paleMask(rgb, W, H);
+  const rows = findRows(blobs(mask, W, H), W);
+  const out: Omit<SentinelVisionRow, "frame">[] = [];
+  for (const r of rows) {
+    const slots: SentinelVisionSlot[] = [];
+    let q = 0;
+    let labels = 0;
+    let grades = 0;
+    r.centers.forEach((c, i) => {
+      const g = detectGrade(rgb, W, H, c.x, c.y);
+      const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
+      const confident = m.score >= 0.5 && m.margin >= 0.02;
+      if (g.grade) grades++;
+      if (g.grade && m.label && confident) {
+        labels++;
+        q += m.score;
+      }
+      slots.push({
+        index: i,
+        cx: c.x,
+        cy: c.y,
+        grade: g.grade,
+        hue: g.hue,
+        label: g.grade && m.label && confident ? m.label : null,
+        templateId: g.grade && m.label && confident ? m.id : null,
+        templateScore: m.score,
+        templateMargin: m.margin,
+      });
+    });
+    /* 등급 3칸 이상 + 계열 2칸 이상이면 센티넬 패시브 줄로 본다 */
+    if (grades < 3 || labels < 2) continue;
+    out.push({ y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 });
+  }
+  return out;
+}
+
+/** 프레임 목록에서 센티넬 패시브 줄을 찾는다(같은 구성 중복 제거, 품질 우선) */
+export async function analyzeSentinelVision(images: VisionImageLike[]): Promise<SentinelVisionRow[]> {
+  const all: SentinelVisionRow[] = [];
+  for (let i = 0; i < images.length; i++) {
+    let rgb: Buffer;
+    let W = 0;
+    let H = 0;
+    try {
+      const buf = Buffer.from(images[i].data, "base64");
+      if (!buf.length) continue;
+      const res = await sharp(buf)
+        .resize({ width: SENTINEL_VISION_WIDTH })
+        .toColourspace("srgb")
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      rgb = res.data;
+      W = res.info.width;
+      H = res.info.height;
+      if (res.info.channels < 3) continue;
+    } catch {
+      continue;
+    }
+    try {
+      for (const r of detectSentinelRowsFromRgb(rgb, W, H)) all.push({ ...r, frame: i });
+    } catch {
+      /* 한 장의 실패가 전체를 막지 않게 */
+    }
+  }
+  const bySig = new Map<string, SentinelVisionRow>();
+  for (const r of all) {
+    const sig = r.slots.map((s) => `${s.label}|${s.grade}`).join(",");
+    const prev = bySig.get(sig);
+    if (!prev || r.quality > prev.quality) bySig.set(sig, r);
+  }
+  return [...bySig.values()].sort((a, b) => a.frame - b.frame);
+}
+
+/**
+ * 모델이 읽은 센티넬 패시브를 픽셀 판독으로 보정한다.
+ *
+ * - 칸 순서(왼쪽부터)로 1:1 대응한다 — 센티넬 화면은 한 장에 4칸이 다 보인다.
+ * - 픽셀이 계열을 확실히 본 칸은 그 이름으로 덮어쓴다(강화/약화 방향이 뒤집힌 오독 교정).
+ * - 등급은 픽셀 값(육각 테두리 색)을 우선하고, 픽셀 실패 시 모델 값.
+ * - 레벨은 모델 값을 그대로 쓴다(배지 숫자는 픽셀로 못 읽는다).
+ * @returns 실제로 덮어쓴 칸 수
+ */
+export function applySentinelVision(players: { hidden?: { sentinelPassives?: ParsedHiddenPassive[] } }[], rows: SentinelVisionRow[]): number {
+  if (!rows.length) return 0;
+  let corrected = 0;
+  let rowIdx = 0;
+  for (const p of players) {
+    const list = p.hidden?.sentinelPassives;
+    if (!list || !list.length) continue;
+    const row = rows[rowIdx] ?? rows[0];
+    rowIdx++;
+    if (!row) continue;
+    for (let i = 0; i < Math.min(list.length, row.slots.length); i++) {
+      const slot = row.slots[i];
+      const cur = list[i];
+      let touched = false;
+      if (slot.label && slot.label !== cur.label) {
+        cur.label = slot.label;
+        touched = true;
+      }
+      if (slot.grade && slot.grade !== cur.grade && cur.grade === null) {
+        cur.grade = slot.grade;
+        touched = true;
+      } else if (slot.grade && cur.grade && slot.grade !== cur.grade) {
+        /* 테두리 색은 픽셀이 더 정확하다 — 다르면 픽셀을 채택 */
+        cur.grade = slot.grade;
+        touched = true;
+      }
+      if (touched) corrected++;
+    }
+  }
+  return corrected;
+}
+
+/** 센티넬 아이콘 줄만 잘라 확대한 이미지(레벨 배지 확인용) */
+export async function cropSentinelRow(images: VisionImageLike[], row: SentinelVisionRow): Promise<{ mime: string; data: string } | null> {
+  const img = images[row.frame];
+  if (!img) return null;
+  try {
+    const W = SENTINEL_VISION_WIDTH;
+    const base = await sharp(Buffer.from(img.data, "base64"))
+      .resize({ width: W })
+      .toColourspace("srgb")
+      .removeAlpha()
+      .png()
+      .toBuffer();
+    const R = HEX_R_FRAC * W;
+    const first = row.slots[0];
+    const last = row.slots[row.slots.length - 1];
+    const left = Math.max(0, Math.round(first.cx - 1.4 * R));
+    const right = Math.min(W - 1, Math.round(last.cx + 1.4 * R));
+    const top = Math.max(0, Math.round(first.cy - 1.5 * R));
+    const bottom = Math.round(first.cy + 1.5 * R);
+    const cropW = Math.max(40, right - left);
+    const cropH = Math.max(40, bottom - top);
+    const buf = await sharp(base)
+      .extract({ left, top, width: cropW, height: cropH })
+      .resize({ width: Math.min(1400, cropW * 4), kernel: "lanczos3" })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    return { mime: "image/jpeg", data: buf.toString("base64") };
+  } catch {
+    return null;
+  }
+}

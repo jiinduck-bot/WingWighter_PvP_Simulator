@@ -1,0 +1,91 @@
+/**
+ * 센티넬 패시브 4칸 픽셀 판독 보정 검증
+ *
+ *   npx tsx scripts/verify-sentinel-vision.ts
+ *
+ * 확인하는 것:
+ *  [1] 계열 템플릿 3종(센티넬 강화·치료 강화·치료 약화)이 2026-12-17 유저 확인값과 같은지
+ *  [2] 실제 영상 1000018960 센티넬 화면 픽스처에서 4칸을 찾아 등급(파랑/주황)과 계열을 맞추는지
+ *      — 유저 확인: ①센티넬 강화 Blue10 ②센티넬 강화 Orange10 ③치료 강화 Orange10 ④치료 약화 Orange10
+ *  [3] 모델이 화살표 방향을 뒤집어 읽은 경우(②센티넬 약화·④치료 강화) 픽셀이 바로잡는지,
+ *      레벨은 모델 값을 유지하는지
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import sharp from "sharp";
+import {
+  SENTINEL_LABELS,
+  SENTINEL_VISION_WIDTH,
+  analyzeSentinelVision,
+  applySentinelVision,
+  detectSentinelRowsFromRgb,
+} from "../src/lib/sentinel-vision";
+
+let failed = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) console.log(`  ok   ${name}`);
+  else {
+    failed++;
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+async function main() {
+  console.log("[1] 계열 템플릿");
+  const want = ["센티넬 강화", "치료 강화", "치료 약화"];
+  check(`템플릿 3개 (${SENTINEL_LABELS.length})`, SENTINEL_LABELS.length === 3);
+  want.forEach((ko, i) => check(`#${i + 1} = ${ko}`, SENTINEL_LABELS[i]?.ko === ko, SENTINEL_LABELS[i]?.ko));
+
+  const fixture = path.join("scripts", "fixtures", "sentinel-18960.jpg");
+  if (!fs.existsSync(fixture)) {
+    console.log("  skip 실제 이미지 — 픽스처 없음");
+  } else {
+    console.log("\n[2] 실제 영상 1000018960 센티넬 화면 (4칸)");
+    const buf = fs.readFileSync(fixture);
+    const res = await sharp(buf)
+      .resize({ width: SENTINEL_VISION_WIDTH })
+      .toColourspace("srgb")
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const rows = detectSentinelRowsFromRgb(res.data, res.info.width, res.info.height);
+    check(`줄 검출 (${rows.length})`, rows.length === 1, String(rows.length));
+    const slots = rows[0]?.slots ?? [];
+    check(`4칸 (${slots.length})`, slots.length === 4, String(slots.length));
+    const labels = slots.map((s) => s.label).join("·");
+    check(`계열 ${want.join("·")} (${labels})`, labels === "센티넬 강화·센티넬 강화·치료 강화·치료 약화", labels);
+    const grades = slots.map((s) => s.grade).join("·");
+    check(`등급 Blue·Orange·Orange·Orange (${grades})`, grades === "Blue·Orange·Orange·Orange", grades);
+
+    console.log("\n[3] 모델이 뒤집어 읽은 4칸 → 픽셀 보정 (레벨 유지)");
+    const images = [{ mime: "image/jpeg", data: buf.toString("base64") }];
+    const visionRows = await analyzeSentinelVision(images);
+    const player = {
+      hidden: {
+        sentinelPassives: [
+          { label: "센티넬 강화", grade: "Blue" as const, level: 10 },
+          { label: "센티넬 약화", grade: "Orange" as const, level: 10 },
+          { label: "치료 강화", grade: "Orange" as const, level: 10 },
+          { label: "치료 강화", grade: "Orange" as const, level: 10 },
+        ],
+      },
+    };
+    const corrected = applySentinelVision([player], visionRows);
+    const after = player.hidden.sentinelPassives.map((p) => `${p.label}:${p.grade}:${p.level}`).join(" · ");
+    check(`보정 2칸 (${corrected})`, corrected === 2, String(corrected));
+    check(
+      `최종 = 유저 확인값 (${after})`,
+      after === "센티넬 강화:Blue:10 · 센티넬 강화:Orange:10 · 치료 강화:Orange:10 · 치료 약화:Orange:10",
+      after,
+    );
+  }
+
+  console.log(failed === 0 ? "\n결과: 센티넬 패시브 픽셀 판독 전부 통과" : `\n결과: ${failed}건 실패`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

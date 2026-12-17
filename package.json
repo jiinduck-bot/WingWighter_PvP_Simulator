@@ -16,7 +16,8 @@
     "verify:wfdb": "tsx scripts/verify-wfdb.ts",
     "verify:sheet": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/verify-sheet-order.tsx",
     "verify:ui": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/smoke-hidden.tsx",
-    "verify:vision": "tsx scripts/verify-drone-vision.ts"
+    "verify:vision": "tsx scripts/verify-drone-vision.ts && tsx scripts/verify-sentinel-vision.ts",
+    "gen:sentinel-templates": "tsx scripts/gen-sentinel-templates.ts"
   },
   "dependencies": {
     "next": "^15.5.29",

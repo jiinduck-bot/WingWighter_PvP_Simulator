@@ -270,15 +270,13 @@ export const NAME_DICT: Record<NameKind, Record<string, string>> = {
 };
 
 /**
- * 같은 대상의 다른 표기 — 읽은 이름 → 영문 정본 이름.
- *
- * 2026-12-17 영상(1000018960)의 드론 탭에서 **공수자리**로 찍혔다(아쿠일라=독수리자리와 같은 드론).
- * 도감에는 '독수리자리'로 적혀 있어 그대로 두면 상대 드론 1기가 통째로 빠진다.
+ * 같은 대상의 다른 표기 — 읽은 이름 → 영문 정본 이름 (확인된 것만 넣는다).
+ * 2026-12-17 영상의 '공수자리'는 확대해 보니 '궁수자리'(Sagittarius)였으므로 별칭이 아니다.
  */
 export const KO_NAME_ALIAS: Record<NameKind, Record<string, string>> = {
   spirit: {},
   sentinel: {},
-  drone: { 공수자리: "Aquila" },
+  drone: {},
   passive: {},
   sentinelPassive: {},
 };

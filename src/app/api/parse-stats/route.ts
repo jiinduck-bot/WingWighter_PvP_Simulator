@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { SHEET_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
 import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
 import { analyzeDroneVision, applyDroneVision, cropPassiveRows } from "@/lib/drone-vision";
+import { analyzeSentinelVision, applySentinelVision } from "@/lib/sentinel-vision";
 import { MAX_PARSE_IMAGES, type ApiError, type Confidence, type ParseSuccess, type ParsedSide } from "@/lib/parse-types";
 
 export const runtime = "nodejs";
@@ -512,6 +513,24 @@ export async function POST(req: Request) {
 
   const sides = deriveSides(players);
 
+  /* ── 센티넬 패시브 4칸 픽셀 보정 ───────────────────────────────────
+     무료 flash 모델은 육각 테두리 색(등급)·배지 숫자(레벨)는 잘 읽지만, 그림이 같은
+     강화/약화 쌍의 화살표 방향을 뒤집어 읽는다(2026-12-17 제보: 센티넬 약화↔강화, 치료 강화↔약화).
+     서버에서 아이콘 그림을 확인된 계열 템플릿과 대조해 계열만 덮어쓴다(레벨·등급은 모델 값 유지). */
+  let sentinelVision: { rows: number; corrected: number } | undefined;
+  try {
+    if (players.some((p) => (p.hidden?.sentinelPassives ?? []).length > 0)) {
+      const senRows = await analyzeSentinelVision(frames);
+      if (senRows.length) {
+        const corrected = applySentinelVision(players, senRows);
+        sentinelVision = { rows: senRows.length, corrected };
+        if (corrected) console.log(`[parse-stats] 센티넬 패시브 픽셀 보정: ${corrected}칸 덮어씀`);
+      }
+    }
+  } catch (e) {
+    console.warn(`[parse-stats] 센티넬 패시브 픽셀 보정 건너뜀: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   const confRaw = String(parsed.confidence ?? "").toLowerCase();
   const confidence: Confidence = confRaw === "high" || confRaw === "medium" || confRaw === "low" ? confRaw : "medium";
 
@@ -530,6 +549,7 @@ export async function POST(req: Request) {
       missing: { self: missingOf(sides.self), enemy: missingOf(sides.enemy) },
       ms: Date.now() - started,
       ...(vision ? { vision } : {}),
+      ...(sentinelVision ? { sentinelVision } : {}),
     },
   };
 
