@@ -123,7 +123,7 @@ function toGray(rgb: Uint8Array | Buffer, W: number, H: number): Float32Array {
   return out;
 }
 
-/** 아이콘 그림(밝은 회백색~금색) 마스크 */
+/** 아이콘 그림(밝은 회백색~금색) 마스크 — 프레임이 어두운 순간(페이드·저휘도 JPEG)에도 잡히게 완만하게 */
 function paleMask(rgb: Uint8Array | Buffer, W: number, H: number): Uint8Array {
   const out = new Uint8Array(W * H);
   for (let i = 0, p = 0; i < out.length; i++, p += 3) {
@@ -134,7 +134,7 @@ function paleMask(rgb: Uint8Array | Buffer, W: number, H: number): Uint8Array {
     const mn = Math.min(r, g, b);
     const V = mx / 255;
     const S = mx > 0 ? (mx - mn) / mx : 0;
-    if (V > 0.55 && S < 0.45) out[i] = 1;
+    if (V > 0.42 && S < 0.55) out[i] = 1;
   }
   return out;
 }
@@ -302,9 +302,9 @@ function detectGrade(rgb: Uint8Array | Buffer, W: number, H: number, cx: number,
       const mx = Math.max(r, g, b);
       const mn = Math.min(r, g, b);
       const V = mx / 255;
-      if (V <= 0.3) continue;
+      if (V <= 0.22) continue;
       const S = mx > 0 ? (mx - mn) / mx : 0;
-      if (S <= 0.35) continue;
+      if (S <= 0.28) continue;
       const d = Math.max(mx - mn, 1e-6);
       let h: number;
       if (mx === r) h = (((g - b) / d) % 6) * 60;
@@ -319,7 +319,7 @@ function detectGrade(rgb: Uint8Array | Buffer, W: number, H: number, cx: number,
       n++;
     }
   }
-  if (n < 25 || sw <= 1e-6) return { grade: null, hue: null };
+  if (n < 15 || sw <= 1e-6) return { grade: null, hue: null };
   let hue = (Math.atan2(sy, sx) * 180) / Math.PI;
   if (hue < 0) hue += 360;
   let grade: PassiveGradeName | null = null;
@@ -416,7 +416,7 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
     r.centers.forEach((c, i) => {
       const g = detectGrade(rgb, W, H, c.x, c.y);
       const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
-      const confident = m.score >= 0.5 && m.margin >= 0.02;
+      const confident = m.score >= 0.45 && m.margin >= 0.015;
       if (g.grade) grades++;
       if (g.grade && m.label && confident) {
         labels++;

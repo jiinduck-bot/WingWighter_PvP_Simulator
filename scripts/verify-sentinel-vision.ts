@@ -105,10 +105,27 @@ async function main() {
     applySentinelVision([player2], [badgeRow, ...visionRows]);
     const after2 = player2.hidden.sentinelPassives.map((p) => p.label).join("·");
     check(`줄이 섞여도 계열 보정 (${after2})`, after2 === "센티넬 강화·센티넬 강화·치료 강화·치료 약화", after2);
+
+    /* 어두운 프레임(페이드·저휘도 JPEG)에서도 4칸을 집는지 — 영상 프레임은 밝기가 들쭉날쭉하다 */
+    const dim = path.join("scripts", "fixtures", "sentinel-18960-dim.jpg");
+    if (fs.existsSync(dim)) {
+      const dres = await sharp(fs.readFileSync(dim))
+        .resize({ width: SENTINEL_VISION_WIDTH })
+        .toColourspace("srgb")
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const drow = detectSentinelRowsFromRgb(dres.data, dres.info.width, dres.info.height)[0];
+      const dtext = (drow?.slots ?? []).map((s) => `${s.label ?? "-"}/${s.grade ?? "-"}`).join(" · ");
+      check(
+        `어두운 프레임도 4칸 정확 (${dtext})`,
+        dtext === "센티넬 강화/Blue · 센티넬 강화/Orange · 치료 강화/Orange · 치료 약화/Orange",
+        dtext,
+      );
+    }
   }
 
-  console.log(failed === 0 ? "\n결과: 센티넬 패시브 픽셀 판독 전부 통과" : `\n결과: ${failed}건 실패`);
-  process.exit(failed === 0 ? 0 : 1);
+  console.log(failed === 0 ? "\n결과: 센티넬 패시브 픽셀 판독 전부 통과" : `\n결과: ${failed}건 실패`);  process.exit(failed === 0 ? 0 : 1);
 }
 
 main().catch((e) => {
