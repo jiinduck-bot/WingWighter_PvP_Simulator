@@ -7,7 +7,6 @@ import { officialDronePatch, type DronePick } from "@/lib/wf-engine-link";
 import {
   DRONE_BY_ID,
   ELEMENT_KO,
-  KO_DRONE_RIDER,
   KO_PASSIVE,
   PASSIVE_BY_CAT,
   PASSIVE_GRADES,
@@ -19,10 +18,9 @@ import {
   round2,
 } from "@/lib/wf-db";
 import { KO_PASSIVE_NAME } from "@/lib/wf-names";
-import { DRONE_STAR_MAX, droneStat, inferDroneStar, starActiveLv, starStatPct } from "@/lib/drone-stats";
+import { DRONE_STAR_MAX, inferDroneStar, starActiveLv, starStatPct } from "@/lib/drone-stats";
 import { CD_QUICKS } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
-import { DataTable, PvpBadge } from "./DataTable";
 import LevelInput from "./LevelInput";
 
 /** 패시브 계열 표시명 — 인게임 이름이 확인된 것은 `한국어 (English)` */
@@ -34,6 +32,12 @@ function passiveName(cat: number, en: string): string {
 const fmt = (n: number) => Math.round(n).toLocaleString("ko-KR");
 
 /**
+ * 2026-12-17 유저 지시 — 패시브 설명문 끝에 붙던 `(PvP 미적용)` 표기까지 화면에서 제거.
+ * 원본 데이터(wf-db)·엔진의 pvp 플래그는 그대로 두고 표시 문자열만 다듬는다.
+ */
+const stripPvpTag = (s: string) => s.replace(/\s*\(PvP 미적용\)\s*$/, "");
+
+/**
  * 드론 27종 — 액티브 1~8 · 패시브 23계열 × 4등급 × 1~7레벨.
  * 2026-12-16: 레벨(1~200)·성급(1~35)만 고르면 개별 공격/HP 와 3기 합산(게임 표시 드론 DPS)이
  * 원본 표(`drone-stats.json`)로 바로 계산된다 — 상대 팝업처럼 숫자가 안 보이는 화면도 이것으로 채운다.
@@ -41,9 +45,6 @@ const fmt = (n: number) => Math.round(n).toLocaleString("ko-KR");
 export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void }) {
   const picks = draft.dronePicks ?? [];
   const [focusSlot, setFocusSlot] = useState(0);
-  const focusPick = picks[focusSlot];
-  const focus = focusPick?.id ? DRONE_BY_ID.get(focusPick.id) ?? null : null;
-  const sum = officialDronePatch(picks);
   const total = dronePickTotals(picks);
 
   const setPick = (slot: number, patch: Partial<DronePick>) => {
@@ -84,8 +85,6 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
         const p = picks[slot] ?? emptyDronePick();
         const d = p.id ? DRONE_BY_ID.get(p.id) : null;
         const calc = dronePickStat(p);
-        /* 표시 공격/HP 가 함께 있으면 등급·레벨로 성급을 역산한다 (별 5개=5성 오인식 방지) */
-        const inferred = d ? inferDroneStar(d.grade, p.level ?? 1, p.shownAtk, p.shownHp) : null;
         return (
           <div key={slot} className={`slotbox${focusSlot === slot ? " on" : ""}`} onClick={() => setFocusSlot(slot)}>
             <div className="slothead">
@@ -173,20 +172,9 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                       <span className="mini">
                         {d.grade} Lv.{p.level ?? 1} · {p.star ?? 1}성(+{starStatPct(p.star ?? 1)}%)
                       </span>
-                      {inferred !== null && inferred !== (p.star ?? 1) && (
-                        <button type="button" className="btn sm" onClick={() => setStar(slot, inferred)}>
-                          표시 공격 기준 {inferred}성(+{starStatPct(inferred)}%)로 맞추기
-                        </button>
-                      )}
                     </>
                   ) : (
                     <span className="mini">등급·레벨·성급으로 계산할 수 없음</span>
-                  )}
-                  {(p.shownAtk || p.shownHp) && (
-                    <span className="mini off">
-                      표시 공격 {p.shownAtk ? fmt(p.shownAtk) : "—"} · HP {p.shownHp ? fmt(p.shownHp) : "—"}
-                      {p.shownAtk && calc && Math.abs(p.shownAtk - calc.atk) > 1 ? ` (계산과 ${fmt(p.shownAtk - calc.atk)} 차)` : ""}
-                    </span>
                   )}
                   <span className="mini">피해 {round2((d.activeMults[p.activeLv - 1] ?? 0) * 100)}%</span>
                 </div>
@@ -239,11 +227,10 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                         </button>
                         {fam && row && (
                           <span className={`passval${row.interp ? " interp" : ""}`}>
-                            {fill(KO_PASSIVE[fam.cat] ?? fam.desc, row.vals)}
+                            {stripPvpTag(fill(KO_PASSIVE[fam.cat] ?? fam.desc, row.vals))}
                             {row.measured ? " (인게임 실측)" : row.interp ? " (선형 보간 추정)" : ""}
                           </span>
                         )}
-                        {fam && <PvpBadge flag={fam.pvp} note={fam.pvpNote} />}
                       </div>
                     );
                   })}
@@ -259,7 +246,15 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
         );
       })}
 
-      {/* ── 3기 합산 — 게임 드론 탭의 `공격`·`HP` ── */}
+      <p className="note" style={{ whiteSpace: "normal", marginTop: 8, lineHeight: 1.5 }}>
+        패시브 1~7레벨: 원본 데이터는 등급별 L1·L7 만 줍니다. 유저 영상 20지점과 대조해 보니 대부분은 선형 보간과
+        정확히 일치했고, 파랑 L4 두 곳만 선형보다 낮았습니다 — 그 지점은 인게임 실측값으로 덮었습니다.
+        <b> (인게임 실측)</b>은 영상에서 확인한 값, <b>(선형 보간 추정)</b>은 L1·L7 사이를 선형으로 채운 값입니다.
+      </p>
+
+      <CdBand draft={draft} onDraft={onDraft} />
+
+      {/* ── 3기 합산 — 게임 드론 탭의 `공격`·`HP`. 2026-12-17 유저 지시로 드론 탭의 마지막 요소 ── */}
       <div className="card">
         <div className="cardhead">
           <b>3기 합산 (표시 드론 DPS)</b>
@@ -276,58 +271,6 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
           </div>
         </div>
       </div>
-
-      {focus && (
-        <div className="card">
-          <div className="cardhead">
-            <b>{displayName(focus.name)}</b>
-            <span className="mini">{focus.grade}</span>
-            <span className="mini">{ELEMENT_KO[focus.element] ?? focus.element}</span>
-            <span className="mini">세트 {focus.set}</span>
-          </div>
-          <p className="cardline">
-            <span className="unit">액티브</span> {focus.activeCd}초 충전 · 액티브 {focusPick.activeLv}단계
-          </p>
-          <p className="cardtext">{KO_DRONE_RIDER[focus.id] ?? focus.activeDesc}</p>
-          <p className="carden">{focus.activeDesc}</p>
-          <DataTable
-            head={["액티브", "피해 %"]}
-            rows={focus.activeMults.map((m, i) => [`L${i + 1}`, `${round2(m * 100)}%`])}
-            active={focusPick.activeLv - 1}
-            caption="액티브 8단계 피해 배율(공격력 대비 %). rider 효과는 레벨에 따라 변하지 않습니다. PvP에서는 드론 피해 출력이 PvE의 2.5%로 조정됩니다(atkOutPvP)."
-          />
-          {(() => {
-            const s = dronePickStat(focusPick);
-            if (!s) return null;
-            const lvRow = droneStat(focus.grade, focusPick.level ?? 1, 1);
-            return (
-              <p className="note" style={{ whiteSpace: "normal", marginTop: 6, lineHeight: 1.5 }}>
-                {focus.grade} Lv.{focusPick.level ?? 1} 기본 {lvRow ? `${fmt(lvRow.atk)} / ${fmt(lvRow.hp)}` : "—"} × 성급{" "}
-                {focusPick.star ?? 1}성(+{starStatPct(focusPick.star ?? 1)}%) = <b>공격 {fmt(s.atk)} · HP {fmt(s.hp)}</b>
-              </p>
-            );
-          })()}
-        </div>
-      )}
-
-      {sum.rows.length > 0 && (
-        <div className="linkbox">
-          {sum.rows.map((r, i) => (
-            <p key={i} className={`linkline ${r.kind}`}>
-              <span className="lk">{r.kind === "applied" ? "반영" : "참고"}</span>
-              <b>{r.label}</b> — {r.official} → <span className="mono">{r.engine}</span>
-            </p>
-          ))}
-        </div>
-      )}
-
-      <CdBand draft={draft} onDraft={onDraft} />
-
-      <p className="note" style={{ whiteSpace: "normal", marginTop: 8, lineHeight: 1.5 }}>
-        패시브 1~7레벨: 원본 데이터는 등급별 L1·L7 만 줍니다. 유저 영상 20지점과 대조해 보니 대부분은 선형 보간과
-        정확히 일치했고, 파랑 L4 두 곳만 선형보다 낮았습니다 — 그 지점은 인게임 실측값으로 덮었습니다.
-        <b> (인게임 실측)</b>은 영상에서 확인한 값, <b>(선형 보간 추정)</b>은 L1·L7 사이를 선형으로 채운 값입니다.
-      </p>
     </div>
   );
 }
