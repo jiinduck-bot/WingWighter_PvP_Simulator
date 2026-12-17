@@ -602,9 +602,9 @@ body::before {
    해상도는 무관, 화면 비율·가림만 주의하면 된다는 두 줄 안내. */
 .caphint {
   display: grid;
-  gap: 3px;
-  margin: 8px 2px 0;
-  font-size: 10.5px;
+  gap: 4px;
+  margin: 9px 2px 0;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--dim);
 }
@@ -612,10 +612,10 @@ body::before {
   display: block;
 }
 .caphint .capok {
-  color: #8b9cad;
+  color: #93a4b6;
 }
 .caphint .capwarn {
-  color: #cf9f5e;
+  color: #d9a862;
 }
 
 /* ── alerts ─────────────────────────────────────────── */
