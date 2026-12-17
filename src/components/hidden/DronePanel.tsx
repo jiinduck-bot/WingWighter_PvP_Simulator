@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Draft } from "@/lib/draft";
-import { dronePickStat, dronePickTotals, emptyDronePick, shiftWeaponAtk, starToActiveLv } from "@/lib/draft";
+import { dronePickStat, dronePickTotals, emptyDronePick, starToActiveLv } from "@/lib/draft";
 import { officialDronePatch, type DronePick } from "@/lib/wf-engine-link";
 import {
   DRONE_BY_ID,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/wf-db";
 import { KO_PASSIVE_NAME } from "@/lib/wf-names";
 import { DRONE_STAR_MAX, droneStat, inferDroneStar, starActiveLv, starStatPct } from "@/lib/drone-stats";
-import { CD_QUICKS, type FieldKey } from "@/lib/fields";
+import { CD_QUICKS } from "@/lib/fields";
 import { CD_SLOTS, cdProb } from "@/lib/sim-engine";
 import { DataTable, PvpBadge } from "./DataTable";
 import LevelInput from "./LevelInput";
@@ -30,13 +30,6 @@ function passiveName(cat: number, en: string): string {
   const ko = KO_PASSIVE_NAME[en];
   return ko ? `${ko} (${en})` : en;
 }
-
-const numOf = (v: string | undefined): number | null => {
-  const raw = (v ?? "").replace(/,/g, "").trim();
-  if (raw === "") return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
-};
 
 const fmt = (n: number) => Math.round(n).toLocaleString("ko-KR");
 
@@ -53,10 +46,6 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
   const sum = officialDronePatch(picks);
   const total = dronePickTotals(picks);
 
-  const shownAtk = numOf(draft.fields.droneAtkTotal);
-  const shownHp = numOf(draft.fields.droneHpTotal);
-  const dAtk = shownAtk !== null && total.atk > 0 ? total.atk - shownAtk : null;
-
   const setPick = (slot: number, patch: Partial<DronePick>) => {
     const next = picks.map((p, i) => (i === slot ? { ...p, ...patch } : p));
     onDraft({ ...draft, dronePicks: next });
@@ -65,17 +54,6 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
   /** 성급을 바꾸면 액티브 단계도 원본 표(activeLvl)에 맞춘다 */
   const setStar = (slot: number, star: number) => {
     setPick(slot, { star, activeLv: starToActiveLv(star) });
-  };
-
-  const setTotal = (key: FieldKey, value: string) => {
-    onDraft({ ...draft, fields: { ...draft.fields, [key]: value } });
-  };
-
-  /** 드론 총공격 차이를 무기 표시 공격에 1:1 반영 — W = 기본 + Σ드론 (2026-12-16 확정) */
-  const applyDelta = () => {
-    if (dAtk === null || dAtk === 0) return;
-    const next = shiftWeaponAtk(draft, dAtk);
-    onDraft({ ...next, fields: { ...next.fields, droneAtkTotal: String(total.atk), droneHpTotal: total.hp ? String(total.hp) : next.fields.droneHpTotal } });
   };
 
   const addPassive = (slot: number) => {
@@ -297,63 +275,6 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
             <b className="mono">{total.hp > 0 ? fmt(total.hp) : "—"}</b>
           </div>
         </div>
-        <div className="grid2" style={{ marginTop: 8 }}>
-          <label className="fld">
-            <span className="fld-label">
-              화면 표시 총공격 <span className="unit">드론 탭</span>
-            </span>
-            <input
-              className="fld-input"
-              type="text"
-              inputMode="numeric"
-              value={draft.fields.droneAtkTotal ?? ""}
-              placeholder="예: 28475"
-              onChange={(e) => setTotal("droneAtkTotal", e.target.value)}
-              aria-label="드론 탭 표시 총공격"
-            />
-          </label>
-          <label className="fld">
-            <span className="fld-label">
-              화면 표시 총 HP <span className="unit">드론 탭</span>
-            </span>
-            <input
-              className="fld-input"
-              type="text"
-              inputMode="numeric"
-              value={draft.fields.droneHpTotal ?? ""}
-              placeholder="예: 168108"
-              onChange={(e) => setTotal("droneHpTotal", e.target.value)}
-              aria-label="드론 탭 표시 총 HP"
-            />
-          </label>
-        </div>
-
-        {dAtk !== null && dAtk !== 0 && (
-          <div className="alert warn" style={{ marginTop: 8 }}>
-            계산 총공격 <b>{fmt(total.atk)}</b> · 화면 표시 <b>{fmt(shownAtk as number)}</b> — 차이{" "}
-            <b>
-              {dAtk > 0 ? "+" : ""}
-              {fmt(dAtk)}
-            </b>
-            . 레벨·성급이 맞다면 무기 표시 공격도 1:1로 그만큼 달라집니다(전투기 공격 = 기본 + Σ드론).
-            <div className="row" style={{ marginTop: 6 }}>
-              <button type="button" className="btn sm" onClick={applyDelta}>
-                무기 공격에 {dAtk > 0 ? "+" : ""}
-                {fmt(dAtk)} 반영
-              </button>
-            </div>
-          </div>
-        )}
-        {dAtk === 0 && (
-          <p className="note" style={{ whiteSpace: "normal", marginTop: 6 }}>
-            계산값과 화면 표시가 같습니다 — 레벨·성급 판독이 맞습니다.
-          </p>
-        )}
-        {dAtk === null && total.atk > 0 && (
-          <p className="note" style={{ whiteSpace: "normal", marginTop: 6 }}>
-            드론 탭의 총공격·총 HP를 넣으면 계산값과 대조합니다. 화면에 숫자가 없어도 레벨·성급만으로 계산됩니다.
-          </p>
-        )}
       </div>
 
       {focus && (

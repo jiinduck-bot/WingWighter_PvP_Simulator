@@ -34,7 +34,15 @@ const noop = () => {};
 console.log("숨은 변수 렌더");
 check("HiddenVars 전체", () => renderToString(React.createElement(HiddenVars, { draft, onDraft: noop })));
 check("기혼 패널 (픽 3)", () => renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
-check("드론 패널 (패시브 2)", () => renderToString(React.createElement(DronePanel, { draft, onDraft: noop })));
+check("드론 패널 (패시브 2)", () => {
+  const html = renderToString(React.createElement(DronePanel, { draft, onDraft: noop }));
+  /* 2026-12-17 유저 지시: 3기 합산 카드의 수동 대조 입력창·문구·반영 버튼은 UI에서 제거. 계산값 박스는 유지 */
+  for (const gone of ["화면 표시 총공격", "화면 표시 총 HP", "무기 공격에", "계산값과 화면 표시가 같습니다"]) {
+    if (html.includes(gone)) throw new Error(`3기 합산 카드에 '${gone}' 이 남아 있음`);
+  }
+  if (!html.includes("3기 합산") || !html.includes("총 공격력")) throw new Error("3기 합산 계산값 박스가 렌더되지 않음");
+  return html;
+});
 check("센티넬 패널 (아크 라이트 · 종류/레벨만)", () => {
   const html = renderToString(React.createElement(SentinelPanel, { draft, onDraft: noop }));
   /* 2026-12-16 확정: 패시브 스킬은 스탯총람에 포함 → 입력창 없음 */
