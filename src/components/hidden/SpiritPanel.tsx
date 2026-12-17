@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { Draft } from "@/lib/draft";
 import type { SpiritPick } from "@/lib/wf-engine-link";
 import { SPIRIT_BY_ID, WF, koName, skillLevelOf } from "@/lib/wf-db";
+import LevelInput from "./LevelInput";
 
 const GRADES = ["전체", "UR+", "UR", "SSR", "SR", "R"];
 
@@ -64,14 +65,13 @@ export default function SpiritPanel({ draft, onDraft }: { draft: Draft; onDraft:
                 </span>
                 <label className="numfield">
                   Lv.
-                  <input
-                    className="fld-input"
-                    type="number"
+                  <LevelInput
+                    label={`${s.name} 레벨`}
+                    value={p.level}
                     min={0}
                     max={60}
-                    value={p.level}
-                    onChange={(e) => setLevel(p.id, Number(e.target.value))}
-                    aria-label={`${s.name} 레벨`}
+                    digits={2}
+                    onCommit={(n) => setLevel(p.id, n)}
                   />
                 </label>
                 <button type="button" className="xbtn" onClick={() => toggle(p.id)} aria-label={`${s.name} 빼기`}>
