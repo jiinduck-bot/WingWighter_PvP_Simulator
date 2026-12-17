@@ -246,12 +246,6 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
         );
       })}
 
-      <p className="note" style={{ whiteSpace: "normal", marginTop: 8, lineHeight: 1.5 }}>
-        패시브 1~7레벨: 원본 데이터는 등급별 L1·L7 만 줍니다. 유저 영상 20지점과 대조해 보니 대부분은 선형 보간과
-        정확히 일치했고, 파랑 L4 두 곳만 선형보다 낮았습니다 — 그 지점은 인게임 실측값으로 덮었습니다.
-        <b> (인게임 실측)</b>은 영상에서 확인한 값, <b>(선형 보간 추정)</b>은 L1·L7 사이를 선형으로 채운 값입니다.
-      </p>
-
       <CdBand draft={draft} onDraft={onDraft} />
 
       {/* ── 3기 합산 — 게임 드론 탭의 `공격`·`HP`. 2026-12-17 유저 지시로 드론 탭의 마지막 요소 ── */}
@@ -298,8 +292,7 @@ function CdBand({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void 
       </div>
       {fromDrones ? (
         <div className="alert good">
-          드론 픽의 <b>구사일생</b> 패시브에서 계산했습니다 — {slots.map((v) => `${v}%`).join(" / ")} (실효{" "}
-          {round2(prob * 100)}%). 값을 바꾸려면 위에서 그 드론의 패시브를 수정하세요.
+          드론 패시브에서 계산: {slots.map((v) => `${v}%`).join(" / ")} (실효 {round2(prob * 100)}%)
         </div>
       ) : (
         <>
@@ -340,10 +333,6 @@ function CdBand({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void 
           </div>
         </>
       )}
-      <p className="note" style={{ whiteSpace: "normal", marginTop: 6, lineHeight: 1.5 }}>
-        발동 시 최대 HP 30% 회복 · 3기 확률 1−∏(1−p). 프리셋으로 불러온 값은 이미 기혼 효과가 반영돼 있으니 중복 선택하지
-        마세요.
-      </p>
     </div>
   );
 }

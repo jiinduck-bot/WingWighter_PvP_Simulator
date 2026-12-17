@@ -28,7 +28,7 @@ import {
   round2,
   spiritSkillRow,
 } from "./wf-db";
-import type { PassiveGrade } from "./wf-db";
+import type { PassiveGrade, SentinelPassiveGrade } from "./wf-db";
 import { CONST, type SentinelKey, type SentinelMods } from "./sim-engine";
 import { koOf, KO_SENTINEL_ATTR } from "./wf-names";
 
@@ -65,10 +65,24 @@ export interface DronePick {
   shownHp?: number | null;
 }
 
+export interface SentinelPassivePick {
+  /** 센티넬 패시브 18계열(`wfdb.json` sentinelPassives[].grp) */
+  grp: number;
+  grade: SentinelPassiveGrade;
+  /** 1~10 */
+  level: number;
+}
+
 export interface SentinelPick {
   id: number | null;
   /** 센티넬 레벨 (스킬 단계는 Lv.1/20/40/60/80) */
   level: number;
+  /**
+   * 장착한 센티넬 패시브 스킬 칸 — **UI 입력·표시 전용**.
+   * 패시브 수치는 인게임 속성 총람에 이미 합산되어 스탯 입력으로 들어오므로
+   * `sentinelApply`/`draftToRaw` 는 이 값을 읽지 않는다(이중 합산 방지 · 2026-12-16 확정).
+   */
+  passives?: SentinelPassivePick[];
 }
 
 export interface LinkRow {

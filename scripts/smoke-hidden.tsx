@@ -1,6 +1,10 @@
 /**
  * 숨은 변수 UI 스모크 테스트 — 브라우저 없이 3탭을 서버 렌더해 런타임 오류를 잡는다.
  *   npx tsx scripts/smoke-hidden.tsx
+ *
+ * 2026-12-17 유저 기준: "모든건 스샷/동영상에서 추출해서 입력하되, 잘못 입력되거나 누락된 게 있으면
+ * 수기로 수정할 수 있는 창만 살려두고, 부수적인 정보 테이블과 설명은 다 삭제" — 세 탭에 입력창 말고
+ * 남는 것은 드론의 계산 공격/HP·3기 합산·구사일생뿐이다.
  */
 import React from "react";
 import { renderToString } from "react-dom/server";
@@ -8,9 +12,12 @@ import HiddenVars from "../src/components/HiddenVars";
 import SpiritPanel from "../src/components/hidden/SpiritPanel";
 import DronePanel from "../src/components/hidden/DronePanel";
 import SentinelPanel from "../src/components/hidden/SentinelPanel";
-import { emptyDraft } from "../src/lib/draft";
+import { draftToRaw, emptyDraft, loadMyDraft } from "../src/lib/draft";
 
 let failed = 0;
+/** React 가 텍스트 노드 사이에 넣는 `<!-- -->` 를 지워 문장 검사가 되게 한다 */
+const plain = (html: string) => html.replace(/<!-- -->/g, "");
+
 function check(name: string, fn: () => string) {
   try {
     const html = fn();
@@ -19,6 +26,25 @@ function check(name: string, fn: () => string) {
   } catch (e) {
     failed++;
     console.log(`  FAIL ${name} — ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** 공개 데이터 표·영문 원문·반영/설명 카드가 남아 있지 않은지 — 세 탭 공통 */
+const BANNED = [
+  "wtbl",
+  "cardtext",
+  "carden",
+  "linkbox",
+  "linkline",
+  "badge off",
+  "badge only",
+  "PvP 미적용",
+  "공식 데이터:",
+  "wingfighter.uy.sg",
+];
+function assertLean(html: string, where: string) {
+  for (const gone of BANNED) {
+    if (html.includes(gone)) throw new Error(`${where}에 정보 표/설명/출처 '${gone}' 이 남아 있음`);
   }
 }
 
@@ -41,19 +67,42 @@ draft.cdSlots = [35, 7.5, 0];
 const noop = () => {};
 
 console.log("숨은 변수 렌더");
-check("HiddenVars 전체", () => renderToString(React.createElement(HiddenVars, { draft, onDraft: noop })));
-check("기혼 패널 (픽 3)", () => renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
+check("HiddenVars 전체 (입력창만)", () => {
+  const html = renderToString(React.createElement(HiddenVars, { draft, onDraft: noop }));
+  assertLean(html, "숨은 변수");
+  /* 효과 요약 pill 줄·출처 줄은 없앴다 */
+  for (const gone of ["PvP 채널", "→ Lv.", "원문에 표기된"]) {
+    if (html.includes(gone)) throw new Error(`숨은 변수에 요약/출처 '${gone}' 이 남아 있음`);
+  }
+  if (!html.includes("① 센티넬") || !html.includes("② 기혼") || !html.includes("③ 드론")) {
+    throw new Error("3탭이 렌더되지 않음");
+  }
+  return html;
+});
+check("기혼 패널 (픽 3 · 종류/레벨만)", () => {
+  const html = plain(renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
+  assertLean(html, "기혼 패널");
+  /* 공개 데이터 스킬 설명(한글/영문 원문)·PvP 배지 카드·L1~L13 테이블·반영 줄 삭제 */
+  for (const gone of ["스킬 1~13단계 전부", "엔진 연동", "자리표시자", "인연:", "조각"]) {
+    if (html.includes(gone)) throw new Error(`기혼 패널에 상세 카드 '${gone}' 이 남아 있음`);
+  }
+  if (!html.includes("기혼 검색") || !html.includes("기혼") || !html.includes("Lv.")) {
+    throw new Error("기혼 검색·레벨 입력이 렌더되지 않음");
+  }
+  if (!html.includes("성사") || !html.includes("Star Envoy")) throw new Error("기혼 픽 목록이 렌더되지 않음");
+  if (!html.includes("스킬 3")) throw new Error("기혼 레벨에서 나온 스킬 단계가 표시되지 않음");
+  return html;
+});
 check("드론 패널 (패시브 3)", () => {
-  const html = renderToString(React.createElement(DronePanel, { draft, onDraft: noop }));
-  /* 2026-12-17 유저 지시: 3기 합산 카드의 수동 대조 입력창·문구·반영 버튼은 UI에서 제거. 계산값 박스는 유지 */
+  const html = plain(renderToString(React.createElement(DronePanel, { draft, onDraft: noop })));
+  assertLean(html, "드론 패널");
+  /* 3기 합산 카드의 수동 대조 입력창·문구·반영 버튼은 UI에서 제거. 계산값 박스는 유지 */
   for (const gone of ["화면 표시 총공격", "화면 표시 총 HP", "무기 공격에", "계산값과 화면 표시가 같습니다"]) {
     if (html.includes(gone)) throw new Error(`3기 합산 카드에 '${gone}' 이 남아 있음`);
   }
-  /* 2026-12-17 유저 지시: 드론 상세 창의 `표시 공격/HP` · 패시브 `PvP 미적용` 라벨 · 3기 합산 아래 상세 테이블/영문/반영 줄 제거 */
-  for (const gone of ["표시 공격", "PvP 미적용", "액티브 8단계 피해 배율", "기본 "]) {
-    if (html.includes(gone)) throw new Error(`드론 패널에 '${gone}' 이 남아 있음`);
+  for (const gone of ["표시 공격", "액티브 8단계 피해 배율", "기본 ", "영상 20지점", "프리셋으로 불러온 값"]) {
+    if (html.includes(gone)) throw new Error(`드론 패널에 설명 '${gone}' 이 남아 있음`);
   }
-  if (html.includes("badge off") || html.includes("badge only")) throw new Error("PvP 배지가 남아 있음");
   if (!html.includes("계산") || !html.includes("총 공격력")) throw new Error("계산 공격/HP 또는 3기 합산 계산값이 렌더되지 않음");
   /* 3기 합산 카드가 드론 탭의 마지막 요소 */
   const iSum = html.indexOf("3기 합산");
@@ -63,19 +112,74 @@ check("드론 패널 (패시브 3)", () => {
   if (tail.length > 400) throw new Error(`3기 합산 카드 뒤에 다른 내용이 남아 있음 (${tail.length}자)`);
   return html;
 });
-check("센티넬 패널 (아크 라이트 · 종류/레벨만)", () => {
-  const html = renderToString(React.createElement(SentinelPanel, { draft, onDraft: noop }));
-  /* 2026-12-16 확정: 패시브 스킬은 스탯총람에 포함 → 입력창 없음 */
-  if (html.includes("패시브 스킬 추가") || html.includes("센티넬 패시브 1 종류")) {
-    throw new Error("패시브 스킬 슬롯 입력창이 남아 있음");
+check("센티넬 패널 (아크 라이트 · 종류/레벨/패시브)", () => {
+  const html = plain(renderToString(React.createElement(SentinelPanel, { draft, onDraft: noop })));
+  assertLean(html, "센티넬 패널");
+  /* 공개 액티브/고유 카드·DataTable·반영 줄 삭제, 패시브 입력 UI 신설 */
+  for (const gone of ["공개 데이터의 스킬 1~5단계", "패시브 스킬 슬롯(아이콘)은", "초마다 공격력의"]) {
+    if (html.includes(gone)) throw new Error(`센티넬 패널에 공개 데이터 카드 '${gone}' 이 남아 있음`);
   }
   if (!html.includes("센티넬 Lv.") || !html.includes("스킬 5단계")) throw new Error("센티넬 레벨·스킬 단계가 렌더되지 않음");
+  /* 아크 라이트는 SR → 슬롯 3칸 */
+  if (!html.includes("+ 패시브 칸 추가 (0/3)")) throw new Error("센티넬 패시브 슬롯 추가 버튼(SR 3칸)이 없음");
+  if (!html.includes("스탯총람 포함(계산 미반영)")) throw new Error("패시브가 계산에 안 들어간다는 표기가 없음");
   return html;
 });
-check(
-  "빈 초안 렌더",
-  () => renderToString(React.createElement(HiddenVars, { draft: emptyDraft("상대"), onDraft: noop })),
-);
+check("센티넬 패시브 4칸 (SSR) + 입력값 표시", () => {
+  const d = {
+    ...draft,
+    sentinelPick: { id: 1, level: 150, passives: [{ grp: 2, grade: "Orange" as const, level: 10 }] },
+    sentinel: "arc" as const,
+  };
+  const html = plain(renderToString(React.createElement(SentinelPanel, { draft: d, onDraft: noop })));
+  if (!html.includes("+ 패시브 칸 추가 (1/4)")) throw new Error("SSR 센티넬 패시브 4칸이 아님");
+  if (!html.includes("최대 HP +4000")) throw new Error("패시브 공개 수치(최대 HP 주황 Lv.10 +4000)가 표시되지 않음");
+  if (!/aria-label="센티넬 패시브 1 계열"/.test(html)) throw new Error("패시브 계열 선택이 없음");
+  if (!/aria-label="센티넬 패시브 1 등급"/.test(html)) throw new Error("패시브 등급 선택이 없음");
+  if (!/aria-label="센티넬 패시브 1 레벨"/.test(html)) throw new Error("패시브 레벨 선택이 없음");
+  return html;
+});
+check("센티넬·기혼 픽이 없어도 렌더", () => {
+  const empty = emptyDraft("빈");
+  const html =
+    plain(renderToString(React.createElement(SentinelPanel, { draft: empty, onDraft: noop }))) +
+    plain(renderToString(React.createElement(SpiritPanel, { draft: empty, onDraft: noop })));
+  if (html.length < 400) throw new Error("빈 초안에서 렌더가 비었음");
+  return html;
+});
+check("센티넬 패시브는 엔진 합산에 들어가지 않음", () => {
+  const withP = {
+    ...draft,
+    sentinelPick: { id: 1, level: 150, passives: [{ grp: 2, grade: "Orange" as const, level: 10 }] },
+  };
+  const without = { ...draft, sentinelPick: { id: 1, level: 150 } };
+  const a = JSON.stringify(draftToRaw(withP));
+  const b = JSON.stringify(draftToRaw(without));
+  if (a !== b) throw new Error("패시브 입력이 엔진 입력(raw)을 바꿈 — 이중 합산 위험");
+  return "1".repeat(210);
+});
+check("로컬 저장값의 패시브 칸 복원", () => {
+  /* loadMyDraft → 정규화 경로에서 패시브 칸이 살아남는지 */
+  const store: Record<string, string> = {
+    "wfpvp.me.v1": JSON.stringify({
+      name: "나",
+      fields: { cp: "1000000", hp: "500000" },
+      sentinelPick: { id: 1, level: 150, passives: [{ grp: 2, grade: "Orange", level: 10 }] },
+    }),
+  };
+  const w = { localStorage: { getItem: (k: string) => store[k] ?? null, setItem: () => {}, removeItem: () => {} } };
+  const g = globalThis as unknown as { window?: unknown };
+  g.window = w;
+  try {
+    const d = loadMyDraft();
+    const p = d?.sentinelPick?.passives?.[0];
+    if (!p || p.grp !== 2 || p.grade !== "Orange" || p.level !== 10) throw new Error("패시브 칸이 복원되지 않음");
+    if (d?.sentinelPick?.id !== 1) throw new Error("센티넬 픽이 복원되지 않음");
+  } finally {
+    delete g.window;
+  }
+  return "1".repeat(210);
+});
 
 console.log("");
 if (failed) {

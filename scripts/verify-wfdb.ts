@@ -333,11 +333,11 @@ const clawApply = sentinelApply({ id: 1, level: 150 });
 check("갈퀴 발톱(공격형) → 힐 0 · 크리 +25", clawApply?.mods.healBase === 0 && clawApply?.adds.crit === 25, JSON.stringify(clawApply?.adds));
 const skyApply = sentinelApply({ id: 6, level: 80 });
 check("천공의 기기 → sky · 자체딜 0.33 · 상대 치유 −26%", skyApply?.key === "sky" && skyApply?.mods.skill === 0.33 && (skyApply?.mods.healCut ?? 0) > 0.2, JSON.stringify(skyApply?.mods));
-/* 2026-12-16 확정: 센티넬 패시브 스킬은 스탯총람에 포함 → 입력·합산하지 않는다(이중 합산 방지).
-   예전 저장값에 passives 가 남아 있어도 무시되고, 적용값은 종류·레벨만으로 결정된다. */
+/* 2026-12-16 확정: 센티넬 패시브 스킬은 스탯총람에 포함 → 엔진 합산하지 않는다(이중 합산 방지).
+   2026-12-17: 패시브 칸 입력 UI 는 다시 살렸지만 여전히 **입력·표시 전용** — 엔진 적용값은 종류·레벨만으로 결정된다. */
 const legacyPick = { id: 1, level: 150, passives: [{ grp: 11, grade: "Orange", level: 10 }] } as unknown as SentinelPick;
 check(
-  "패시브 슬롯 합산 없음 — 예전 passives 무시하고 rider 값 그대로",
+  "패시브 슬롯 합산 없음 — passives 를 무시하고 rider 값 그대로",
   JSON.stringify(sentinelApply(legacyPick)?.adds) === JSON.stringify(clawApply?.adds) && sentinelApply(legacyPick)?.adds.crit === 25,
   JSON.stringify(sentinelApply(legacyPick)?.adds),
 );

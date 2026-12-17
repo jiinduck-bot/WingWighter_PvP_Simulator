@@ -9,7 +9,8 @@ import {
   type SentinelPick,
   type SpiritPick,
 } from "./wf-engine-link";
-import { DRONE_BY_ID, PASSIVE_BY_CAT, SPIRIT_BY_ID, SENTINEL_BY_ID, displayName, round2 } from "./wf-db";
+import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVE_BY_GRP, SENTINEL_PASSIVE_GRADES, SPIRIT_BY_ID, displayName, round2 } from "./wf-db";
+import type { SentinelPassiveGrade } from "./wf-db";
 import { DRONE_STAR_MAX, droneStat, droneTotals, starActiveLv } from "./drone-stats";
 
 export interface Draft {
@@ -348,11 +349,30 @@ function parseDronePicks(input: unknown): DronePick[] {
 }
 
 function parseSentinelPick(input: unknown): SentinelPick | null {
-  const o = input as { id?: unknown; level?: unknown } | null | undefined;
+  const o = input as { id?: unknown; level?: unknown; passives?: unknown } | null | undefined;
   if (!o || o.id === null || o.id === undefined) return null;
   const id = Number(o.id);
   if (!SENTINEL_BY_ID.has(id)) return null;
-  return { id, level: Math.round(clampNum(o.level, 1, 150, 1)) };
+  const pick: SentinelPick = { id, level: Math.round(clampNum(o.level, 1, 150, 1)) };
+  /* 패시브 칸은 UI 표시용 — 저장값을 되살리되 엔진 입력에는 쓰지 않는다 */
+  if (Array.isArray(o.passives)) {
+    const rows: NonNullable<SentinelPick["passives"]> = [];
+    for (const p of o.passives) {
+      const q = p as { grp?: unknown; grade?: unknown; level?: unknown };
+      const grp = Number(q?.grp);
+      const grade = String(q?.grade ?? "");
+      if (!SENTINEL_PASSIVE_BY_GRP.has(grp)) continue;
+      if (!(SENTINEL_PASSIVE_GRADES as string[]).includes(grade)) continue;
+      rows.push({
+        grp,
+        grade: grade as SentinelPassiveGrade,
+        level: Math.round(clampNum(q?.level, 1, 10, 1)),
+      });
+      if (rows.length >= 4) break;
+    }
+    if (rows.length > 0) pick.passives = rows;
+  }
+  return pick;
 }
 
 function normalize(input: unknown): Draft {
