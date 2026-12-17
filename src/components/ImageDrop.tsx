@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { fileToDataUrl } from "@/lib/image";
 import { extractVideoFrames } from "@/lib/video-frames";
-import { SHEET_KEYS, VIEW_KEYS } from "@/lib/fields";
+import { SHEET_KEYS, VIEW_KEYS, WINDOW_KEYS } from "@/lib/fields";
 import { MAX_PARSE_IMAGES, type ApiError, type ParseSuccess } from "@/lib/parse-types";
 
 interface Props {
@@ -154,8 +154,9 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
       }
       onParsed(success, target);
       const read = SHEET_KEYS.filter((k) => found[k] !== null).length;
-      /* 인게임 창의 참고 행(PvP 미반영)은 따로 세어 알려 준다 */
+      /* 인게임 창 67행(기본·전투·저항·특수 속성 + 전투력)을 한데 세어 알려 준다 */
       const viewRead = found.view ? VIEW_KEYS.filter((k) => found.view?.[k] !== null).length : 0;
+      const windowRead = read + viewRead;
       const conf = success.meta.confidence === "high" ? "높음" : success.meta.confidence === "low" ? "낮음" : "보통";
       const extra = videoFrames > 0 ? ` · 영상에서 ${videoFrames}장 추출` : "";
       /* 숨은 변수(기혼·센티넬·드론)는 스탯과 따로 세어 알려 준다 */
@@ -165,7 +166,7 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
       const fallbackNote = success.fallback ? " · AI 혼잡으로 예비 모델로 판독" : "";
       setNote({
         tone: videoError && videoFrames === 0 ? "warn" : "good",
-        text: `${success.images}장에서 ${SHEET_KEYS.length}개 중 ${read}개를 읽었어요${extra} · 참고 ${viewRead}/${VIEW_KEYS.length}행 · 신뢰도 ${conf}${hiddenNote}${fallbackNote}${
+        text: `${success.images}장에서 인게임 속성 정보 ${WINDOW_KEYS.length}행 중 ${windowRead}행을 읽었어요${extra} · 신뢰도 ${conf}${hiddenNote}${fallbackNote}${
           success.meta.notes ? ` · ${success.meta.notes}` : ""
         }${videoError ? ` · ${videoError}` : ""}`,
       });

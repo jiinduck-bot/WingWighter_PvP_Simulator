@@ -458,28 +458,6 @@ body::before {
 .srow.miss .srow-label {
   color: var(--amber);
 }
-/* 참고 행 — PvP 계산에 들어가지 않는 값. 톤을 낮추고 칩으로 구분한다 */
-.srow.ref .srow-label {
-  color: #63717f;
-}
-.srow.ref .srow-input {
-  color: #8e9dac;
-}
-.refchip {
-  display: inline-block;
-  flex: none;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0;
-  color: #7d8b99;
-  background: rgba(125, 139, 153, 0.13);
-  border: 1px solid rgba(125, 139, 153, 0.25);
-  border-radius: 5px;
-  padding: 1px 4px;
-  line-height: 1.25;
-  vertical-align: middle;
-  font-family: var(--sans);
-}
 .secbar {
   display: flex;
   align-items: center;

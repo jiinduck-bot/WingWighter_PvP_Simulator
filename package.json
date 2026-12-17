@@ -15,12 +15,14 @@
     "verify:parse": "tsx scripts/verify-parse-route.ts",
     "verify:wfdb": "tsx scripts/verify-wfdb.ts",
     "verify:sheet": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/verify-sheet-order.tsx",
-    "verify:ui": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/smoke-hidden.tsx"
+    "verify:ui": "tsx --tsconfig scripts/tsconfig.smoke.json scripts/smoke-hidden.tsx",
+    "verify:vision": "tsx scripts/verify-drone-vision.ts"
   },
   "dependencies": {
     "next": "^15.5.29",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "sharp": "0.34.5"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

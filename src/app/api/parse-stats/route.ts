@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SHEET_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
 import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
+import { analyzeDroneVision, applyDroneVision } from "@/lib/drone-vision";
 import { MAX_PARSE_IMAGES, type ApiError, type Confidence, type ParseSuccess, type ParsedSide } from "@/lib/parse-types";
 
 export const runtime = "nodejs";
@@ -414,6 +415,21 @@ export async function POST(req: Request) {
     /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
     .filter((p) => p.cp !== null || p.hp !== null || hasHidden(p));
 
+  /* ── 드론 패시브 픽셀 보정 (고리 색·아이콘 템플릿) ─────────────────────
+     모델이 읽은 이름·등급은 드론 상세/탭 화면에서 자주 틀린다. 서버에서 이미지를 직접 훑어
+     아이콘 5칸 줄을 찾고 고리 HSV 색과 23종 아이콘 템플릿으로 계열·등급을 덮어쓴다. */
+  let vision: { rows: number; corrected: number } | undefined;
+  try {
+    const visionRows = await analyzeDroneVision(frames);
+    if (visionRows.length) {
+      const corrected = applyDroneVision(players, visionRows);
+      vision = { rows: visionRows.length, corrected };
+      if (corrected) console.log(`[parse-stats] 드론 패시브 픽셀 보정: 줄 ${visionRows.length}개 중 ${corrected}기 덮어씀`);
+    }
+  } catch (e) {
+    console.warn(`[parse-stats] 드론 패시브 픽셀 보정 건너뜀: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   const sides = deriveSides(players);
 
   const confRaw = String(parsed.confidence ?? "").toLowerCase();
@@ -433,6 +449,7 @@ export async function POST(req: Request) {
         : [],
       missing: { self: missingOf(sides.self), enemy: missingOf(sides.enemy) },
       ms: Date.now() - started,
+      ...(vision ? { vision } : {}),
     },
   };
 

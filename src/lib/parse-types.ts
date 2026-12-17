@@ -102,6 +102,8 @@ export interface ParseMeta {
   screens: string[];
   missing: { self: FieldKey[]; enemy: FieldKey[] };
   ms: number;
+  /** 드론 패시브 픽셀 보정(고리 색·아이콘 템플릿) 결과 — 보정한 줄이 있을 때만 */
+  vision?: { rows: number; corrected: number };
 }
 
 export interface ParseSuccess {

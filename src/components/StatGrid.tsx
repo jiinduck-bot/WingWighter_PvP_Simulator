@@ -22,7 +22,9 @@ const ATK_OPTIONS: { key: AtkType; label: string; hint: string }[] = [
  *
  * 헤더(닉네임·전투력·공격 속성) → 기본 속성 → 전투 속성 → 전투 저항 → 특수 속성.
  * 배열 순서를 그대로 쓰므로 스샷을 위에서 아래로 훑으며 1:1로 대조할 수 있다.
- * PvP 계산에 들어가지 않는 행은 `PvP 미반영` 칩으로 구분하고, 값은 저장만 한다.
+ * 2026-12-17 유저 지시: "스탯입력창에서 참고라는 라벨은 다 빼. 일단 인게임 스탯을 모두다
+ * 읽어와서 있는 그대로 보여줘" — 67행을 구분 표시 없이 같은 모양으로 보여 준다.
+ * (계산에 들어가는 행 구분은 `fields.ts`의 ref 플래그로 그대로 유지된다.)
  */
 export default function StatGrid({ draft, onDraft, missing = [], side }: Props) {
   const setField = (key: FieldKey, value: string) => {
@@ -39,16 +41,9 @@ export default function StatGrid({ draft, onDraft, missing = [], side }: Props) 
         key={f.key}
         htmlFor={id}
         data-k={f.key}
-        className={`srow${isMiss ? " miss" : ""}${f.ref ? " ref" : ""}`}
+        className={`srow${isMiss ? " miss" : ""}`}
       >
-        <span className="srow-label">
-          {f.label}
-          {f.ref ? (
-            <span className="refchip" title="PvP 계산에는 들어가지 않는 참고 값입니다(표시·저장만)">
-              참고
-            </span>
-          ) : null}
-        </span>
+        <span className="srow-label">{f.label}</span>
         <span className="srow-val">
           <input
             id={id}
@@ -123,8 +118,7 @@ export default function StatGrid({ draft, onDraft, missing = [], side }: Props) 
       </div>
 
       <p className="note" style={{ whiteSpace: "normal", margin: "8px 0 0", lineHeight: 1.5 }}>
-        인게임 <b>속성 정보</b> 창과 같은 순서입니다. 스샷을 위에서 아래로 그대로 대조하세요.{" "}
-        <span className="refchip">참고</span> 표시는 PvP 승률 계산에 들어가지 않고 표시·저장만 하는 값입니다.
+        인게임 <b>속성 정보</b> 창과 같은 순서입니다. 스샷을 위에서 아래로 그대로 대조하세요.
       </p>
 
       {SECTIONS.map((s) => (

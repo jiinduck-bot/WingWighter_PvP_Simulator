@@ -10,7 +10,7 @@
  *  [1] 창 행 66개 = PvP 39 + 참고 28 (헤더 전투력 포함)
  *  [2] `FIELDS` 배열 순서 = 인게임 순서(정본) · 라벨도 화면 표기 그대로
  *  [3] StatGrid 서버 렌더의 data-k 순서 = 인게임 순서, 섹션 표시줄 순서도 동일
- *  [4] 참고 행만 'PvP 미반영' 칩 + 낮은 톤, 누락 점선은 PvP 항목에만
+ *  [4] 스탯 입력판에 '참고' 라벨 없음(2026-12-17 유저 지시) — 67행 모두 같은 모양, 누락 점선은 PvP 항목에만
  *  [5] 참고 값은 draftToRaw → 엔진 입력에 들어가지 않는다(계산 불변)
  *  [6] 판독 프롬프트 ①/② 표가 같은 순서·같은 표기를 쓴다
  *  [7] '와랑 중첩'은 화면에 없다
@@ -178,14 +178,14 @@ check(
   secOrder.join(","),
 );
 
-console.log("\n[4] 참고 행 표시 구분");
-const refChips = (html.match(/class="refchip"/g) ?? []).length;
-check(`참고 칩 ${refChips}개 = 창 행 ${VIEW_KEYS.length}개 + 범례 1개`, refChips === VIEW_KEYS.length + 1, String(refChips));
-check("참고 행에 ref 클래스", (html.match(/class="srow ref"/g) ?? []).length === VIEW_KEYS.length);
+console.log("\n[4] 스탯 입력판에 '참고' 라벨 없음");
+const refChips = (html.match(/refchip/g) ?? []).length;
+check("참고 칩 0개 (2026-12-17 라벨 제거)", refChips === 0, String(refChips));
+check("ref 클래스 행 0개 — 67행 같은 모양", (html.match(/class="srow ref"/g) ?? []).length === 0);
+check("StatGrid HTML에 '참고' 글자 없음", !html.includes("참고"));
 const refRow = html.slice(html.indexOf('data-k="viewElecUp"') - 60, html.indexOf('data-k="viewElecUp"') + 400);
-check("참고 행에만 '참고' 칩", refRow.includes(">참고<"));
-const coreRow = html.slice(html.indexOf('data-k="elecUp"') - 60, html.indexOf('data-k="elecUp"') + 200);
-check("PvP 항목 행에는 칩 없음", !coreRow.includes("refchip"));
+check("전기 강화 행은 라벨과 입력칸만", refRow.includes("전기 강화") && refRow.includes("srow-input") && !refRow.includes("참고"));
+check("창 67행 모두 data-k 렌더", rendered.length === WINDOW_KEYS.length + 1, `${rendered.length}행`);
 
 /* 누락 점선은 PvP 항목에만 붙는다 */
 const missHtml = renderToString(
@@ -254,7 +254,7 @@ check(
 
 console.log("\n[7] 와랑 중첩은 화면에 없다");
 check("StatGrid에 '와랑' 없음", !html.includes("와랑"));
-check("범례가 PvP 미반영을 설명", html.includes("PvP 승률 계산에 들어가지 않고"));
+check("StatGrid 안내문은 인게임 순서만 안내", html.includes("인게임 <b>속성 정보</b> 창과 같은 순서"));
 check("StatGrid에 게임 창에 없는 내부 값(빈 슬롯·전투기 1발) 없음", !html.includes("무기 미장착") && !html.includes("전투기 1발"));
 
 console.log("");
