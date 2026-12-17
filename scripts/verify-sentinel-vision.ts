@@ -79,6 +79,32 @@ async function main() {
       after === "센티넬 강화:Blue:10 · 센티넬 강화:Orange:10 · 치료 강화:Orange:10 · 치료 약화:Orange:10",
       after,
     );
+
+    /* 같은 화면에서 계열을 못 본 줄(배지 줄 등)이 섞여도 계열 있는 줄을 골라 합치는지 */
+    const badgeRow = {
+      frame: 0,
+      y: 1024,
+      quality: 0.1,
+      slots: [
+        { index: 0, cx: 126, cy: 1024, grade: null, hue: null, label: null, templateId: null, templateScore: 0, templateMargin: 0 },
+        { index: 1, cx: 233, cy: 1023, grade: null, hue: null, label: null, templateId: null, templateScore: 0, templateMargin: 0 },
+        { index: 2, cx: 340, cy: 1025, grade: null, hue: null, label: null, templateId: null, templateScore: 0, templateMargin: 0 },
+        { index: 3, cx: 447, cy: 1025, grade: null, hue: null, label: null, templateId: null, templateScore: 0, templateMargin: 0 },
+      ],
+    };
+    const player2 = {
+      hidden: {
+        sentinelPassives: [
+          { label: "센티넬 강화", grade: "Blue" as const, level: 10 },
+          { label: "센티넬 약화", grade: "Orange" as const, level: 10 },
+          { label: "치료 강화", grade: "Orange" as const, level: 10 },
+          { label: "치료 강화", grade: "Orange" as const, level: 10 },
+        ],
+      },
+    };
+    applySentinelVision([player2], [badgeRow, ...visionRows]);
+    const after2 = player2.hidden.sentinelPassives.map((p) => p.label).join("·");
+    check(`줄이 섞여도 계열 보정 (${after2})`, after2 === "센티넬 강화·센티넬 강화·치료 강화·치료 약화", after2);
   }
 
   console.log(failed === 0 ? "\n결과: 센티넬 패시브 픽셀 판독 전부 통과" : `\n결과: ${failed}건 실패`);

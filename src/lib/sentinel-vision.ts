@@ -490,26 +490,59 @@ export async function analyzeSentinelVision(images: VisionImageLike[]): Promise<
  */
 export function applySentinelVision(players: { hidden?: { sentinelPassives?: ParsedHiddenPassive[] } }[], rows: SentinelVisionRow[]): number {
   if (!rows.length) return 0;
+  /* 같은 화면에서 두 줄(아이콘 줄 + 배지 줄)이 잡힐 수 있다.
+     계열을 많이 본 줄을 앞세우고, 칸별로 **첫 번째로 이름을 준 줄**을 채택해 합친다. */
+  const ranked = rows
+    .map((r) => ({ r, labels: r.slots.filter((s) => s.label).length }))
+    .sort((a, b) => b.labels - a.labels || b.r.quality - a.r.quality)
+    .map((x) => x.r);
+  const merged: SentinelVisionSlot[] = [];
+  const width = Math.max(...ranked.map((r) => r.slots.length));
+  for (let i = 0; i < width; i++) {
+    let label: string | null = null;
+    let grade: PassiveGradeName | null = null;
+    let hue: number | null = null;
+    let templateId: number | null = null;
+    let score = 0;
+    let margin = 0;
+    let cx = 0;
+    let cy = 0;
+    for (const r of ranked) {
+      const s = r.slots[i];
+      if (!s) continue;
+      if (cx === 0) {
+        cx = s.cx;
+        cy = s.cy;
+      }
+      if (!label && s.label) {
+        label = s.label;
+        templateId = s.templateId;
+        score = s.templateScore;
+        margin = s.templateMargin;
+      }
+      if (!grade && s.grade) {
+        grade = s.grade;
+        hue = s.hue;
+      }
+    }
+    if (!label && !grade) continue;
+    merged.push({ index: i, cx, cy, grade, hue, label, templateId, templateScore: score, templateMargin: margin });
+  }
+  if (!merged.length) return 0;
+
   let corrected = 0;
-  let rowIdx = 0;
   for (const p of players) {
     const list = p.hidden?.sentinelPassives;
     if (!list || !list.length) continue;
-    const row = rows[rowIdx] ?? rows[0];
-    rowIdx++;
-    if (!row) continue;
-    for (let i = 0; i < Math.min(list.length, row.slots.length); i++) {
-      const slot = row.slots[i];
+    for (let i = 0; i < Math.min(list.length, merged.length); i++) {
+      const slot = merged[i];
       const cur = list[i];
       let touched = false;
       if (slot.label && slot.label !== cur.label) {
         cur.label = slot.label;
         touched = true;
       }
-      if (slot.grade && slot.grade !== cur.grade && cur.grade === null) {
-        cur.grade = slot.grade;
-        touched = true;
-      } else if (slot.grade && cur.grade && slot.grade !== cur.grade) {
+      if (slot.grade && slot.grade !== cur.grade) {
         /* 테두리 색은 픽셀이 더 정확하다 — 다르면 픽셀을 채택 */
         cur.grade = slot.grade;
         touched = true;
