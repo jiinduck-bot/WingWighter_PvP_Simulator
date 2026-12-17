@@ -182,10 +182,20 @@ interface Candidate {
   x: number;
   y: number;
   score: number;
+  /** 고리 반지름(px) */
+  r?: number;
 }
 
-function findRingPeaks(mask: Uint8Array, W: number, H: number): Candidate[] {
-  const r0 = RING_R_FRAC * W;
+/**
+ * 고리 반지름 후보 (폭 대비).
+ * 기본값은 590px 영상 프레임·945px 스크린샷에서 확인한 0.0532이고,
+ * 캡처 배율이 다르거나(작은 폰 미리보기·확대 화면) 상하 레터박스가 끼면 같은 화면도 비율이 달라진다.
+ * 그래서 기본값에서 5칸 줄을 못 찾으면 다른 반지름으로 한 번 더 훑는다.
+ */
+const RING_R_CANDIDATES = [RING_R_FRAC, 0.045, 0.04, 0.062, 0.07, 0.033, 0.078];
+
+function findRingPeaks(mask: Uint8Array, W: number, H: number, rFrac: number = RING_R_FRAC): Candidate[] {
+  const r0 = rFrac * W;
   const offs = ringOffsets(r0);
   const step = 2;
   const lenX = Math.floor(W / step) + 1;
@@ -220,7 +230,7 @@ function findRingPeaks(mask: Uint8Array, W: number, H: number): Candidate[] {
   for (let yi = 0; yi < lenY; yi++) {
     for (let xi = 0; xi < lenX; xi++) {
       const s = scores[yi * lenX + xi];
-      if (s >= 0.55) cands.push({ x: xs[xi], y: yStart + yi * step, score: s });
+      if (s >= 0.5) cands.push({ x: xs[xi], y: yStart + yi * step, score: s, r: r0 });
     }
   }
   cands.sort((a, b) => b.score - a.score);
@@ -244,58 +254,85 @@ interface RowCandidate {
   xs: number[];
   centers: { x: number; y: number }[];
   score: number;
+  /** 고리 반지름(px) */
+  r: number;
+  /** 실제로 고리가 확인된 칸 수 */
+  hits: number;
 }
 
+/**
+ * 같은 y 줄에서 5칸 등간격 고리 줄을 찾는다.
+ *
+ * 5개 고리가 모두 잡히면 그대로 쓰고, 한두 칸이 임계값 아래로 떨어져 4개·3개만 잡혀도
+ * 등간격 가정으로 빠진 자리를 채워 **5칸 줄로 복원**한다. (한 칸 때문에 줄 전체를 버리지 않는다)
+ */
 function findRowCandidates(picked: Candidate[], mask: Uint8Array, W: number, H: number): RowCandidate[] {
-  const r0 = RING_R_FRAC * W;
-  const offs = ringOffsets(r0);
   const rows: RowCandidate[] = [];
   const seen: string[] = [];
   for (const c of picked) {
     const same = picked.filter((p) => Math.abs(p.y - c.y) < 0.03 * W).sort((a, b) => a.x - b.x);
-    for (let i = 0; i + 4 < same.length; i++) {
-      const five = same.slice(i, i + 5);
-      const xs5 = five.map((p) => p.x);
-      const d: number[] = [];
-      for (let k = 0; k < 4; k++) d.push(xs5[k + 1] - xs5[k]);
-      const mean = d.reduce((a, b) => a + b, 0) / 4;
+    const r0 = c.r ?? RING_R_FRAC * W;
+    const offs = ringOffsets(r0);
+    /* 5개 연속 창과, 4개·3개 창(빠진 칸 복원)을 모두 시도한다 */
+    const windows: Candidate[][] = [];
+    for (let i = 0; i + 4 < same.length; i++) windows.push(same.slice(i, i + 5));
+    for (let i = 0; i + 3 < same.length; i++) windows.push(same.slice(i, i + 4));
+    for (let i = 0; i + 2 < same.length; i++) windows.push(same.slice(i, i + 3));
+    for (const win of windows) {
+      const xs = win.map((p) => p.x);
+      const gaps: number[] = [];
+      for (let k = 0; k < xs.length - 1; k++) gaps.push(xs[k + 1] - xs[k]);
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
       if (mean < 0.13 * W || mean > 0.17 * W) continue;
-      if (d.some((v) => Math.abs(v - mean) > 0.025 * W)) continue;
+      if (gaps.some((v) => Math.abs(v - mean) > 0.03 * W)) continue;
+      /* 등간격 가정으로 5칸 위치를 만든다(창의 첫 칸을 0번으로 두고, 앞쪽 빈칸은 당겨서 채움) */
+      let xs5: number[] = [];
+      if (win.length === 5) {
+        xs5 = xs.slice();
+      } else {
+        xs5 = xs.slice();
+        while (xs5.length < 5) xs5.push(xs5[xs5.length - 1] + mean);
+      }
       if (Math.abs((xs5[0] + xs5[4]) / 2 - W / 2) > 0.12 * W) continue;
-      const key = `${five[0].y}:${xs5[0]}`;
+      const key = `${Math.round(c.y)}:${Math.round(xs5[0])}:${Math.round(mean)}`;
       if (seen.includes(key)) continue;
-      /* 중심을 ±3px 안에서 고리 점수가 가장 높은 위치로 보정 */
+      /* 중심을 ±4px 안에서 고리 점수가 가장 높은 위치로 보정 */
       const centers: { x: number; y: number }[] = [];
       let q = 0;
-      for (const p of five) {
-        let best = { x: p.x, y: p.y, s: -1 };
-        for (let oy = -3; oy <= 3; oy++) {
-          for (let ox = -3; ox <= 3; ox++) {
-            const s = ringScoreAt(mask, W, H, p.x + ox, p.y + oy, offs);
-            if (s > best.s) best = { x: p.x + ox, y: p.y + oy, s };
+      let hits = 0;
+      for (const x of xs5) {
+        let best = { x, y: c.y, s: -1 };
+        for (let oy = -4; oy <= 4; oy++) {
+          for (let ox = -4; ox <= 4; ox++) {
+            const s = ringScoreAt(mask, W, H, x + ox, c.y + oy, offs);
+            if (s > best.s) best = { x: x + ox, y: c.y + oy, s };
           }
         }
         centers.push({ x: best.x, y: best.y });
         q += best.s;
+        if (best.s >= 0.5) hits++;
       }
+      /* 고리가 확인된 칸이 3개 미만이면 줄로 보지 않는다 */
+      if (hits < 3) continue;
       seen.push(key);
-      rows.push({ y: five[0].y, xs: xs5, centers, score: q / 5 });
+      rows.push({ y: c.y, xs: xs5, centers, score: q / 5, r: r0, hits });
     }
   }
   return rows;
 }
 
-/** 고리 픽셀(HSV)로 등급 판정 */
+/** 고리 픽셀(HSV)로 등급 판정 — radius 는 그 줄의 고리 반지름(px) */
 function detectGrade(
   rgb: Uint8Array | Buffer,
   W: number,
   H: number,
   cx: number,
   cy: number,
+  radius: number = RING_R_FRAC * W,
 ): { grade: PassiveGradeName | null; hue: number | null; pixels: number } {
-  const rad = 0.062 * W;
-  const rMin = 0.043 * W;
-  const rMax = 0.061 * W;
+  const rad = radius * 1.17;
+  const rMin = radius * 0.8;
+  const rMax = radius * 1.16;
   const x0 = Math.max(0, Math.floor(cx - rad));
   const x1 = Math.min(W - 1, Math.ceil(cx + rad));
   const y0 = Math.max(0, Math.floor(cy - rad));
@@ -370,6 +407,34 @@ function extractPatch(gray: Float32Array, W: number, H: number, cx: number, cy: 
   return z;
 }
 
+/** 모든 템플릿의 점수(진단용) */
+export function templateScores(
+  gray: Float32Array,
+  W: number,
+  H: number,
+  cx: number,
+  cy: number,
+  R: number,
+): { id: number; ko: string; score: number }[] {
+  const { tpl, mask } = getTemplates();
+  const scales = [0.94, 0.97, 1.0, 1.03, 1.06];
+  const best = new Float32Array(tpl.length);
+  best.fill(-2);
+  for (const k of scales) {
+    const z = extractPatch(gray, W, H, cx, cy, R * k, mask);
+    for (let t = 0; t < tpl.length; t++) {
+      const tp = tpl[t];
+      let s = 0;
+      for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
+      s /= mask.length;
+      if (s > best[t]) best[t] = s;
+    }
+  }
+  return PASSIVE_LABELS.map((l, t) => ({ id: l.id, ko: l.ko, score: Math.round(best[t] * 1000) / 1000 })).sort(
+    (a, b) => b.score - a.score,
+  );
+}
+
 function matchTemplate(
   gray: Float32Array,
   W: number,
@@ -421,22 +486,39 @@ export function detectDronePassiveRowsFromRgb(rgb: Uint8Array | Buffer, W: numbe
   if (W < 240 || H < 240) return [];
   const mask = colorfulMask(rgb, W, H);
   const gray = toGray(rgb, W, H);
-  const picked = findRingPeaks(mask, W, H);
-  if (picked.length < 5) return [];
-  const rowCands = findRowCandidates(picked, mask, W, H);
+
+  /* 기본 반지름 → 안 되면 다른 반지름으로 한 번 더 (캐프처 배율이 다른 경우) */
+  const rowCands: RowCandidate[] = [];
+  for (const rFrac of RING_R_CANDIDATES) {
+    const picked = findRingPeaks(mask, W, H, rFrac);
+    if (picked.length < 3) continue;
+    for (const rc of findRowCandidates(picked, mask, W, H)) {
+      /* 다른 반지름에서 같은 줄을 다시 찾은 경우는 품질이 높은 것만 남긴다 */
+      const dup = rowCands.findIndex(
+        (x) => Math.abs(x.y - rc.y) < 0.04 * W && Math.abs(x.xs[0] - rc.xs[0]) < 0.05 * W,
+      );
+      if (dup < 0) rowCands.push(rc);
+      else if (rc.score > rowCands[dup].score) rowCands[dup] = rc;
+    }
+    if (rowCands.some((rc) => rc.hits >= 5)) break;
+  }
+
   const out: Omit<DroneVisionRow, "frame">[] = [];
-  const R = RING_R_FRAC * W;
   for (const rc of rowCands) {
+    /* 5칸을 항상 만들되, 실패한 칸은 null(등급·이름 미확인)으로 남겨 다른 장/모델 값과 합칠 수 있게 한다 */
     const slots: DroneVisionSlot[] = [];
-    let ok = true;
     let q = 0;
+    let labels = 0;
+    let grades = 0;
     for (let i = 0; i < 5; i++) {
       const { x, y } = rc.centers[i];
-      const g = detectGrade(rgb, W, H, x, y);
-      const m = matchTemplate(gray, W, H, x, y, R);
-      if (!g.grade || !m.label || m.score < 0.62 || m.margin < 0.03) {
-        ok = false;
-        break;
+      const g = detectGrade(rgb, W, H, x, y, rc.r);
+      const m = matchTemplate(gray, W, H, x, y, rc.r);
+      const confident = m.score >= 0.62 && m.margin >= 0.03;
+      if (g.grade) grades++;
+      if (g.grade && m.label && confident) {
+        labels++;
+        q += m.score;
       }
       slots.push({
         index: i,
@@ -444,16 +526,20 @@ export function detectDronePassiveRowsFromRgb(rgb: Uint8Array | Buffer, W: numbe
         cy: y,
         grade: g.grade,
         hue: g.hue,
-        label: m.label,
-        templateId: m.id,
+        label: g.grade && m.label && confident ? m.label : null,
+        templateId: g.grade && m.label && confident ? m.id : null,
         templateScore: m.score,
         templateMargin: m.margin,
         level: null,
       });
-      q += m.score;
     }
-    if (!ok || slots.length !== 5) continue;
-    out.push({ y: rc.centers[0].y, slots, quality: Math.round((q / 5) * 1000) / 1000 });
+    /* 등급 4칸 이상·이름 3칸 이상이면 그 줄은 드론 패시브 줄이다 */
+    if (grades < 4 || labels < 3) continue;
+    out.push({
+      y: rc.centers[0].y,
+      slots,
+      quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000,
+    });
   }
   return out;
 }
@@ -508,6 +594,50 @@ export async function analyzeDroneVision(images: VisionImage[]): Promise<DroneVi
 
 /* ────────────────────────── 모델 결과 보정 ────────────────────────── */
 
+/**
+ * 패시브 줄만 잘라 확대한 이미지(레벨 숫자 판독용).
+ *
+ * 아이콘 왼쪽 아래 검은 원 안의 레벨 숫자는 600px 기준 폭 5×높이 9px 밖에 되지 않아 픽셀 매칭으로는
+ * 읽을 수 없다(23종 아이콘처럼 생김새가 다른 대상이 아니라 같은 글꼴 숫자라 더 어렵다).
+ * 대신 줌인 이미지를 모델에 따로 보내면 5칸 레벨을 정확히 읽는다 — 이때는 **장 순서 = 줄 순서**로
+ * 1:1 대응되므로 어느 드론인지 섞일 여지가 없다.
+ */
+export async function cropPassiveRows(
+  images: VisionImage[],
+  rows: DroneVisionRow[],
+  width = VISION_WIDTH,
+): Promise<{ mime: string; data: string }[]> {
+  const out: { mime: string; data: string }[] = [];
+  for (const row of rows) {
+    const img = images[row.frame];
+    if (!img) continue;
+    try {
+      const base = await sharp(Buffer.from(img.data, "base64"))
+        .resize({ width })
+        .toColourspace("srgb")
+        .removeAlpha()
+        .png();
+      const W = width;
+      const R = RING_R_FRAC * W;
+      const left = Math.max(0, Math.round(row.slots[0].cx - 1.3 * R));
+      const right = Math.min(W - 1, Math.round(row.slots[4].cx + 1.3 * R));
+      const top = Math.max(0, Math.round(row.slots[0].cy - 1.25 * R));
+      const bottom = Math.round(row.slots[0].cy + 1.25 * R);
+      const cropW = Math.max(40, right - left);
+      const cropH = Math.max(40, bottom - top);
+      const buf = await sharp(await base.toBuffer())
+        .extract({ left, top, width: cropW, height: cropH })
+        .resize({ width: Math.min(1400, cropW * 3), kernel: "lanczos3" })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      out.push({ mime: "image/jpeg", data: buf.toString("base64") });
+    } catch {
+      /* 자를 수 없는 줄은 건너뛴다 */
+    }
+  }
+  return out;
+}
+
 function normLabel(s: string): string {
   return s.replace(/\s+/g, "").replace(/[·・\-_()]/g, "").toLowerCase();
 }
@@ -535,10 +665,18 @@ function pairScore(d: ParsedHiddenDrone, r: DroneVisionRow): number {
   return s;
 }
 
-/** 드론 → 패시브 줄 할당: 가능한 모든 대응 중 점수가 가장 높은 것(드론·줄 최대 3) */
+/**
+ * 드론 → 패시브 줄 할당.
+ *
+ * 2026-12-17 사고: 모델이 세 드론의 상세 화면을 볼 때 **이름·등급은 다른 드론 화면 것과 섞어서** 읽었다
+ * (궁수자리 자리에 거문고자리 아이콘). 그 상태로 이름 유사도로 줄을 맞추면 픽셀 판독이 오히려
+ * 엉뚱한 드론에 붙는다. 그래서 줄 수와 드론 수가 같으면 **영상에 나온 순서(프레임 순) ↔ 드론 배열 순서**로
+ * 맞추고, 수가 다를 때만 이름 유사도 할당을 쓴다.
+ */
 function bestAssignment(drones: ParsedHiddenDrone[], rows: DroneVisionRow[]): { drone: number; row: number }[] {
   const D = drones.length;
   const R = rows.length;
+  if (D === R && R > 0) return drones.map((_, i) => ({ drone: i, row: i }));
   let bestScore = -1;
   let best: number[] = [];
   const cur: number[] = new Array(D).fill(-1);
@@ -572,7 +710,11 @@ function bestAssignment(drones: ParsedHiddenDrone[], rows: DroneVisionRow[]): { 
 
 /**
  * 모델이 읽은 플레이어의 드론 패시브를 픽셀 판독 결과로 덮어쓴다.
- * 레벨은 모델이 읽은 같은 이름의 값을 우선 쓰고, 없으면 같은 자리(순서)의 레벨을 쓴다.
+ *
+ * - 칸별로 합친다: 픽셀이 이름·등급을 확실히 본 칸은 픽셀 값, 못 본 칸은 모델이 같은 자리에 적은 값을 남긴다.
+ *   (한 칸이 에매해도 줄 전체를 버리지 않는다 — 2026-12-17 제보: 4/5로 들어오던 원인)
+ * - 레벨은 모델이 칸 순서대로 읽은 값을 쓴다(모델은 이름·등급을 틀려도 레벨은 잘 읽는다).
+ * - 픽셀이 이름을 준 칸이 3개 이상이면 그 줄을 신뢰하고, 5칸을 넘기지 않는다.
  * @returns 실제로 보정한 드론 수
  */
 export function applyDroneVision(players: { hidden?: { drones?: ParsedHiddenDrone[] } }[], rows: DroneVisionRow[]): number {
@@ -591,6 +733,8 @@ export function applyDroneVision(players: { hidden?: { drones?: ParsedHiddenDron
     for (const { drone, row } of pairs) {
       const d = drones[drone];
       const r = avail[row].r;
+      const labelled = r.slots.filter((s) => s.label).length;
+      if (labelled < 3) continue;
       const prev = d.passives.slice(0, 5);
       /* 레벨은 모델이 읽은 '같은 자리(왼쪽부터 순서)' 값을 그대로 쓴다.
          모델은 이름·등급을 틀려도 레벨은 칸 순서대로 정확히 읽는 경우가 많다(2026-12-17 제보 사례). */
@@ -601,10 +745,10 @@ export function applyDroneVision(players: { hidden?: { drones?: ParsedHiddenDron
         const label = vs.label ?? mp?.label ?? null;
         if (!label) continue;
         const grade = vs.grade ?? mp?.grade ?? null;
-        const level = mp?.level ?? vs.level ?? null;
+        const level = vs.level ?? mp?.level ?? null;
         next.push({ label, grade, level });
       }
-      if (next.length === 5) {
+      if (next.length >= 3) {
         d.passives = next;
         corrected++;
         usedRows.add(avail[row].i);

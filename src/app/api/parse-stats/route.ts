@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { SHEET_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
 import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
-import { analyzeDroneVision, applyDroneVision } from "@/lib/drone-vision";
+import { analyzeDroneVision, applyDroneVision, cropPassiveRows } from "@/lib/drone-vision";
 import { MAX_PARSE_IMAGES, type ApiError, type Confidence, type ParseSuccess, type ParsedSide } from "@/lib/parse-types";
 
 export const runtime = "nodejs";
@@ -41,6 +41,15 @@ const MAX_TOTAL_CHARS = 4_200_000;
 const GEMINI_TIMEOUT_MS = 52_000;
 /** 셀프호스트·프록시·테스트용 엔드포인트 오버라이드 (기본: Google 공식) */
 const GEMINI_BASE = (process.env.GEMINI_API_BASE_URL || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
+
+/** 드론 패시브 줄 확대 사진에서 5칸 레벨만 읽는 요청 */
+const ROW_LEVEL_PROMPT = `아래 이미지는 게임 '윙파이터' 드론의 '드론 패시브 스킬' 5칸 줄을 잘라 확대한 것입니다.
+각 이미지마다 아이콘 5개의 **왼쪽 아래 검은 원 안의 숫자(레벨 1~7)** 를 왼쪽부터 순서대로 읽으세요.
+- 장 순서와 rows 배열 순서를 반드시 맞추세요(첫 번째 이미지 → rows[0]).
+- 숫자가 정말 안 보이면 null로 두세요(추측 금지).
+- 다른 설명 없이 JSON만 출력하세요.
+
+{"rows": [{"levels": [숫자|null, 숫자|null, 숫자|null, 숫자|null, 숫자|null]}]}`;
 
 interface Frame {
   mime: string;
@@ -182,7 +191,61 @@ function generationConfigFor(model: string): Record<string, unknown> {
 }
 
 async function callGemini(apiKey: string, model: string, frames: Frame[], timeoutMs: number = GEMINI_TIMEOUT_MS) {
-  const parts: Record<string, unknown>[] = [{ text: SHEET_PROMPT }];
+  return callGeminiWithPrompt(apiKey, model, frames, SHEET_PROMPT, timeoutMs);
+}
+
+/**
+ * 드론 패시브 줄 확대 사진으로 5칸 레벨을 읽는다(장 순서 = 줄 순서).
+ * 실패하면 null — 그러면 모델이 읽은 레벨을 그대로 쓴다.
+ */
+async function readRowLevels(
+  apiKey: string,
+  model: string,
+  frames: Frame[],
+  rows: Awaited<ReturnType<typeof analyzeDroneVision>>,
+  started: number,
+): Promise<(number | null)[][] | null> {
+  try {
+    const crops = await cropPassiveRows(frames, rows);
+    if (!crops.length) return null;
+    const budget = OVERALL_BUDGET_MS - (Date.now() - started);
+    if (budget < 6_000) return null;
+    const res = await callGeminiWithPrompt(
+      apiKey,
+      model,
+      crops.map((c) => ({ mime: c.mime, data: c.data })),
+      ROW_LEVEL_PROMPT,
+      Math.min(12_000, budget - 2_000),
+    );
+    if (!res.ok) return null;
+    const parsed = extractJson(res.text) as { rows?: { levels?: unknown }[] } | null;
+    const list = parsed?.rows;
+    if (!Array.isArray(list)) return null;
+    const out: (number | null)[][] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const raw = list[i]?.levels;
+      const arr = Array.isArray(raw) ? raw : [];
+      out.push(
+        Array.from({ length: 5 }, (_, j) => {
+          const n = Number(arr[j]);
+          return Number.isFinite(n) && n >= 1 && n <= 7 ? Math.round(n) : null;
+        }),
+      );
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function callGeminiWithPrompt(
+  apiKey: string,
+  model: string,
+  frames: Frame[],
+  prompt: string,
+  timeoutMs: number = GEMINI_TIMEOUT_MS,
+) {
+  const parts: Record<string, unknown>[] = [{ text: prompt }];
   for (const f of frames) parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
 
   const payload = {
@@ -417,13 +480,26 @@ export async function POST(req: Request) {
 
   /* ── 드론 패시브 픽셀 보정 (고리 색·아이콘 템플릿) ─────────────────────
      모델이 읽은 이름·등급은 드론 상세/탭 화면에서 자주 틀린다. 서버에서 이미지를 직접 훑어
-     아이콘 5칸 줄을 찾고 고리 HSV 색과 23종 아이콘 템플릿으로 계열·등급을 덮어쓴다. */
-  let vision: { rows: number; corrected: number } | undefined;
+     아이콘 5칸 줄을 찾고 고리 HSV 색과 23종 아이콘 템플릿으로 계열·등급을 덮어쓴다.
+     레벨은 5칸 전부를 맞추기 위해 줄 확대 사진으로 따로 읽는다(모델이 5번째 칸을 빠뜨리는 문제). */
+  let vision: { rows: number; corrected: number; levels?: string } | undefined;
   try {
     const visionRows = await analyzeDroneVision(frames);
     if (visionRows.length) {
+      const rowLevels = await readRowLevels(apiKey, model, frames, visionRows, started);
+      if (rowLevels) {
+        for (let i = 0; i < visionRows.length; i++) {
+          const lv = rowLevels[i];
+          if (!lv) continue;
+          for (let j = 0; j < 5; j++) if (lv[j] != null) visionRows[i].slots[j].level = lv[j];
+        }
+      }
       const corrected = applyDroneVision(players, visionRows);
-      vision = { rows: visionRows.length, corrected };
+      vision = {
+        rows: visionRows.length,
+        corrected,
+        ...(rowLevels ? { levels: rowLevels.filter(Boolean).length ? "ok" : "empty" } : { levels: "skipped" }),
+      };
       if (corrected) console.log(`[parse-stats] 드론 패시브 픽셀 보정: 줄 ${visionRows.length}개 중 ${corrected}기 덮어씀`);
     }
   } catch (e) {

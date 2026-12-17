@@ -23,6 +23,11 @@ import {
   type DroneVisionRow,
 } from "../src/lib/drone-vision";
 import type { ParsedHiddenDrone } from "../src/lib/parse-types";
+import { sanitizeHidden } from "../src/lib/gemini-prompt";
+import { passiveName } from "../src/lib/wf-match";
+import { applyHidden } from "../src/lib/hidden-apply";
+import { emptyDraft } from "../src/lib/draft";
+import type { ParsedSide } from "../src/lib/parse-types";
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -116,7 +121,7 @@ async function main() {
     check("analyzeDroneVision으로도 1줄", viaApi.length === 1 && viaApi[0].slots.length === 5, String(viaApi.length));
   }
 
-  const videoCases: { dir: string; expect: string }[] = [
+  const videoCases: { dir: string; expect: string; grade?: string }[] = [
     {
       dir: "../../.tmp/wffix/new26_18857",
       expect: "20,9,21,11,7 | 21,6,5,19,8 | 21,20,6,11,8",
@@ -124,6 +129,12 @@ async function main() {
     {
       dir: "../../.tmp/wffix/new26_18860",
       expect: "6,1,8,4,19 | 6,13,21,16,5 | 21,8,6,5,10",
+    },
+    {
+      /* 2026-12-17 제보 영상 1000018916 — 드론 3기 상세(궁수자리·화로자리·거문고자리)가 모두 들어간 프레임 */
+      dir: "../../.tmp/wffix/new26_18916",
+      expect: "20,9,21,11,7 | 21,6,5,19,8 | 21,20,6,11,8",
+      grade: "Green,Green,Orange,Orange,Orange | Purple,Blue,Purple,Green,Orange | Orange,Orange,Blue,Blue,Blue",
     },
   ];
   for (const vc of videoCases) {
@@ -139,10 +150,84 @@ async function main() {
     check(`${vc.dir.split("/").pop()} 아이콘 계열 15/15`, ids === vc.expect, ids);
     const grades = rows.map((r) => r.slots.map((s) => s.grade).join(",")).join(" | ");
     const expGrade =
-      vc.dir.includes("18857")
+      vc.grade ??
+      (vc.dir.includes("18857")
         ? "Green,Green,Orange,Orange,Orange | Purple,Blue,Purple,Green,Orange | Orange,Orange,Blue,Blue,Blue"
-        : "Orange,Blue,Orange,Blue,Blue | Blue,Green,Orange,Green,Blue | Orange,Purple,Green,Green,Blue";
+        : "Orange,Blue,Orange,Blue,Blue | Blue,Green,Orange,Green,Blue | Orange,Purple,Green,Green,Blue");
     check(`${vc.dir.split("/").pop()} 고리 등급 15/15`, grades === expGrade, grades);
+  }
+
+  console.log("\n[4] 2026-12-17 제보 영상 1000018916 — 4/5·0/5 모델 출력을 15/15 로 복구");
+  {
+    const dir = path.resolve(__dirname, "../../.tmp/wffix/new26_18916");
+    if (!fs.existsSync(dir)) {
+      console.log("  skip 영상 프레임 없음:", dir);
+    } else {
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".jpg")).sort();
+      const imgs = files.map((f) => ({ mime: "image/jpeg", data: fs.readFileSync(path.join(dir, f)).toString("base64") }));
+      const rows = await analyzeDroneVision(imgs);
+      /* 줄 확대 판독이 돌려줬을 레벨(왼쪽부터) */
+      const levels = [
+        [6, 6, 6, 7, 4],
+        [6, 7, 7, 4, 7],
+        [6, 7, 4, 4, 4],
+      ];
+      rows.forEach((r, i) => r.slots.forEach((s, j) => (s.level = levels[i]?.[j] ?? null)));
+
+      /* 유저 화면과 같은 모델 출력: 1·2번은 4칸만, 3번은 탭 카드만 읽어 패시브·공격 없음 */
+      const model = sanitizeHidden({
+        drones: [
+          {
+            label: "궁수자리",
+            level: 103,
+            star: 5,
+            activeLv: 6,
+            atk: 7220,
+            hp: 43320,
+            passives: [
+              { label: "폭발 장전 실험형", grade: "Green", level: 6 },
+              { label: "보스에게 데미지 증가", grade: "Green", level: 6 },
+              { label: "고폭 탄환", grade: "Orange", level: 6 },
+              { label: "물리 피해 증가", grade: "Orange", level: 7 },
+            ],
+          },
+          {
+            label: "화로자리",
+            level: 200,
+            star: 5,
+            activeLv: 7,
+            atk: 20160,
+            hp: 120960,
+            passives: [
+              { label: "고폭 탄환", grade: "Purple", level: 6 },
+              { label: "드론 데미지 향상", grade: "Blue", level: 7 },
+              { label: "쿨타임 감축", grade: "Purple", level: 7 },
+              { label: "탄환 증폭 실험형", grade: "Green", level: 4 },
+            ],
+          },
+          { label: "거문고자리", level: 82, star: 5, activeLv: 2, atk: null, hp: null, passives: [] },
+        ],
+        droneTotals: { atk: 32521, hp: 195125 },
+      });
+      const holder = { hidden: model };
+      check("보정 3기", applyDroneVision([holder], rows) === 3);
+      const side = { position: "only" as const, hidden: model } as unknown as ParsedSide;
+      const { draft } = applyHidden(emptyDraft(), side);
+      const gotText = draft.dronePicks
+        .filter((p) => p.id)
+        .map((p) => p.passives.map((x) => `${passiveName(x.cat)}:${x.grade}:${x.level}`).join(", "))
+        .join(" | ");
+      check(
+        "패시브 15/15 (이름·등급·레벨)",
+        gotText ===
+          "Experimental Quick Reload:Green:6, Overload Strike:Green:6, Explosive Shell:Orange:6, Physical Boost:Orange:7, Resistance Boost:Orange:4 | " +
+            "Explosive Shell:Purple:6, Drone Damage Boost:Blue:7, Cooldown Cut:Purple:7, Experimental Trajectory Refined:Green:4, Cheating Death:Orange:7 | " +
+            "Explosive Shell:Orange:6, Experimental Quick Reload:Orange:7, Drone Damage Boost:Blue:4, Physical Boost:Blue:4, Cheating Death:Blue:4",
+        gotText,
+      );
+      const third = draft.dronePicks.filter((p) => p.id)[2];
+      check("거문고자리 성급·액티브 = 25성·Lv.6 (3기 합산 역산)", third?.star === 25 && third?.activeLv === 6, `${third?.star}/${third?.activeLv}`);
+    }
   }
 
   console.log("");

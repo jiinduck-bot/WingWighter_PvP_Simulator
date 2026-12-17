@@ -4,13 +4,71 @@ import type { ParsedSide } from "./parse-types";
 import { matchDrone, matchPassive, matchSentinel, matchSpirit } from "./wf-match";
 import { engineKeyOfSentinel, type SpiritPick } from "./wf-engine-link";
 import { DRONE_BY_ID } from "./wf-db";
-import { inferDroneStar, starActiveLv } from "./drone-stats";
+import { inferDroneStar, droneStat, starActiveLv, DRONE_STAR_MAX } from "./drone-stats";
 
 /** 목록 요약 — 같은 이름은 한 번만, 앞 3개 + '등 N개' */
 function summarizeNames(names: string[], max = 3): string {
   const uniq = Array.from(new Set(names));
   const head = uniq.slice(0, max).join("·");
   return uniq.length > max ? `${head} 등 ${uniq.length}개` : head;
+}
+
+type DronePickLike = Draft["dronePicks"][number];
+
+/**
+ * 표시 공격/HP 를 못 읽은 드론의 성급을 "3기 합산 − 나머지 두 기" 로 역산한다.
+ *
+ * 드론 탭의 `공격`·`HP` 합계는 세 기의 표시값 합이다(2026-12-16 실측 1원 단위 일치).
+ * 한 기만 공격을 못 읽었으면 남는 값이 그 기의 표시 공격이므로, 등급·레벨 표와 맞춰 성급을 되찾는다.
+ * 오차 3% 를 넘으면 추정하지 않고 기존 값을 둔다(오판 방지).
+ */
+function resolveStarsFromTotals(
+  picks: DronePickLike[],
+  totals: { atk: number | null; hp: number | null } | null | undefined,
+): void {
+  if (!totals) return;
+  const withId = picks.filter((p) => p.id);
+  if (withId.length < 2) return;
+  const unknown = withId.filter((p) => !p.shownAtk && !p.shownHp);
+  if (unknown.length !== 1) return;
+  const target = unknown[0];
+  const dr = DRONE_BY_ID.get(target.id as number);
+  if (!dr) return;
+  const level = target.level ?? 1;
+  const atkOf = (p: DronePickLike): number =>
+    droneStat(DRONE_BY_ID.get(p.id as number)?.grade ?? dr.grade, p.level ?? 1, p.star ?? 1)?.atk ?? 0;
+  const hpOf = (p: DronePickLike): number =>
+    droneStat(DRONE_BY_ID.get(p.id as number)?.grade ?? dr.grade, p.level ?? 1, p.star ?? 1)?.hp ?? 0;
+  const others = withId.filter((p) => p !== target);
+  const wantAtk = totals.atk !== null && totals.atk > 0 ? totals.atk - others.reduce((s, p) => s + atkOf(p), 0) : null;
+  const wantHp = totals.hp !== null && totals.hp > 0 ? totals.hp - others.reduce((s, p) => s + hpOf(p), 0) : null;
+  if (!wantAtk && !wantHp) return;
+  let best: number | null = null;
+  let bestErr = Number.POSITIVE_INFINITY;
+  for (let star = 1; star <= DRONE_STAR_MAX; star++) {
+    const s = droneStat(dr.grade, level, star);
+    if (!s) continue;
+    let err = 0;
+    let n = 0;
+    if (wantAtk && s.atk > 0) {
+      err += Math.abs(s.atk - wantAtk) / wantAtk;
+      n++;
+    }
+    if (wantHp && s.hp > 0) {
+      err += Math.abs(s.hp - wantHp) / wantHp;
+      n++;
+    }
+    if (!n) continue;
+    err /= n;
+    if (err < bestErr) {
+      bestErr = err;
+      best = star;
+    }
+  }
+  if (best === null || bestErr > 0.03) return;
+  const derivedActive = target.activeLv === null || target.activeLv === starActiveLv(target.star ?? 1);
+  target.star = best;
+  if (derivedActive) target.activeLv = starActiveLv(best);
 }
 
 /**
@@ -114,6 +172,11 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
       }
     }
     draft.dronePicks = picks;
+    /* 성급 미정 드론을 3기 합산(드론 탭 표시 공격/HP)에서 역산한다.
+       2026-12-17 제보: 거문고자리 상세 화면이 프레임에 없어 표시 공격을 못 읽고 '별 5개 = 5성(+40%)'으로
+       잡혀 합산이 -3,024 어긋났다. 다른 두 기의 공격을 합계에서 빼면 남는 값이 그 드론의 공격이므로
+       등급·레벨로 성급을 되찾을 수 있다. */
+    resolveStarsFromTotals(picks, h.droneTotals);
     /* 패시브 확정 + 등급·레벨 미확인 경고 집계 */
     for (const g of picks) {
       if (!g.id) continue;
