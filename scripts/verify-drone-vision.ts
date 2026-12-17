@@ -10,6 +10,7 @@
  *  [3] (파일이 있으면) 실제 이미지에서 5칸 줄·고리 등급·아이콘 계열을 맞추는지
  *      — attachments/2026-12-17/1000018912…jpg (화로자리: 고폭 탄환 보라6 · 드론 데미지 향상 파랑7 ·
  *        쿨타임 감축 보라7 · 탄환 증폭 실험형 초록4 · 구사일생 오렌지7)
+ *  [5] 2026-12-17 1000018978 (극락조자리) — 패시브 5칸 레벨을 배지 숫자 픽셀로 **5·3·2·3·3** 으로 읽는지
  */
 
 import fs from "node:fs";
@@ -227,6 +228,47 @@ async function main() {
       );
       const third = draft.dronePicks.filter((p) => p.id)[2];
       check("거문고자리 성급·액티브 = 25성·Lv.6 (3기 합산 역산)", third?.star === 25 && third?.activeLv === 6, `${third?.star}/${third?.activeLv}`);
+    }
+  }
+
+  console.log("\n[5] 2026-12-17 1000018978 — 드론 패시브 레벨 배지 숫자 픽셀 판독(5·3·2·3·3)");
+  {
+    const p978 = path.join(root, "attachments/2026-12-17/1000018978-4451d6846270411b871e41aaa0205b98.jpg");
+    if (!fs.existsSync(p978)) {
+      console.log("  skip 스크린샷 없음:", p978);
+    } else {
+      const buf = fs.readFileSync(p978);
+      const imgs = [{ mime: "image/jpeg", data: buf.toString("base64") }];
+      const rows = await analyzeDroneVision(imgs);
+      check("줄 1개", rows.length === 1, String(rows.length));
+      if (rows.length === 1) {
+        const levels = rows[0].slots.map((s) => s.level);
+        check("5칸 레벨 = 5·3·2·3·3", levels.join(",") === "5,3,2,3,3", levels.join(","));
+        const ids = rows[0].slots.map((s) => s.templateId).join(",");
+        check("5칸 계열 확인(23종 템플릿)", rows[0].slots.every((s) => s.templateId !== null), ids);
+        check("5칸 등급 확인(고리 색)", rows[0].slots.every((s) => s.grade !== null), rows[0].slots.map((s) => s.grade).join(","));
+      }
+      /* 모델이 레벨을 7로 잘못 읽어도 픽셀 값이 이긴다 — 성급(합)이 흔들리지 않아야 한다 */
+      const model = sanitizeHidden({
+        drones: [
+          {
+            label: "극락조자리",
+            level: 144,
+            star: 16,
+            activeLv: 4,
+            atk: null,
+            hp: null,
+            passives: rows[0].slots.map((s) => ({ label: s.label, grade: s.grade, level: 7 })),
+          },
+        ],
+      });
+      const holder = { hidden: model };
+      check("픽셀 보정 1기", applyDroneVision([holder], rows) === 1);
+      check(
+        "모델이 7로 읽은 레벨을 픽셀 5·3·2·3·3 으로 교체",
+        model.drones[0].passives.map((p) => p.level).join(",") === "5,3,2,3,3",
+        model.drones[0].passives.map((p) => p.level).join(","),
+      );
     }
   }
 

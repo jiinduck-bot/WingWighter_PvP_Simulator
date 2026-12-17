@@ -527,15 +527,14 @@ export async function POST(req: Request) {
   /* ── 드론 패시브 픽셀 보정 (고리 색·아이콘 템플릿) ─────────────────────
      모델이 읽은 이름·등급은 드론 상세/탭 화면에서 자주 틀린다. 서버에서 이미지를 직접 훑어
      아이콘 5칸 줄을 찾고 고리 HSV 색과 23종 아이콘 템플릿으로 계열·등급을 덮어쓴다.
-     레벨은 5칸 전부를 맞추기 위해 줄 확대 사진으로 따로 읽는다(모델이 5번째 칸을 빠뜨리는 문제). */
+     레벨(1~7)도 원본 해상도에서 배지 숫자 픽셀 판독으로 먼저 채우고,
+     그래도 빈 칸이 남을 때만 줄 확대 사진을 모델에 보낸다(응답 시간·쿼터 절약). */
   let vision: { rows: number; corrected: number; levels?: string } | undefined;
   try {
     const visionRows = await analyzeDroneVision(frames);
     if (visionRows.length) {
-      /* 모델이 5칸을 다 읽고 레벨도 다 적었으면 줄 확대 판독을 부를 필요가 없다(응답 시간·쿼터 절약) */
-      const needLevels = players.some((p) =>
-        (p.hidden?.drones ?? []).some((d) => d.passives.length < 5 || d.passives.some((x) => x.level === null)),
-      );
+      /* 픽셀 판독이 5칸 레벨을 다 채웠으면 줄 확대 판독을 부를 필요가 없다 */
+      const needLevels = visionRows.some((r) => r.slots.some((s) => s.level === null));
       const rowLevels = needLevels ? await readRowLevels(apiKey, model, frames, visionRows, started) : null;
       if (rowLevels) {
         for (let i = 0; i < visionRows.length; i++) {

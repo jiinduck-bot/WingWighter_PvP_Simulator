@@ -6,9 +6,9 @@
  * 그래서 서버에서 이미지를 직접 훑어:
  *   1) 아이콘 5개가 가로로 등간격으로 놓인 '드론 패시브 줄'을 찾고,
  *   2) 각 아이콘의 원형 테두리 고리 픽셀(HSV)의 색상을 계산해 등급을 내고,
- *   3) 아이콘 안 그림을 23종 기준 템플릿(2026-12-17 도감·툴팁 확정)과 대조해 계열 이름을 정한다.
- * 그리고 모델이 읽은 드론 패시브를 이 결과로 덮어쓴다(레벨은 모델이 읽은 값을 순서대로 쓰되,
- * 같은 이름이 있으면 그 레벨을 우선 사용한다).
+ *   3) 아이콘 안 그림을 23종 기준 템플릿(2026-12-17 도감·툴팁 확정)과 대조해 계열 이름을 정하고,
+ *   4) 원본 해상도에서 아이콘 왼쪽 아래 검은 배지 원의 숫자(레벨 1~7)를 읽는다.
+ * 그리고 모델이 읽은 드론 패시브를 이 결과로 덮어쓴다(레벨은 픽셀이 확실히 읽은 칸이 우선, 아니면 모델 값).
  *
  * - 기준 템플릿: `src/lib/wf-data/passive-templates.json`
  *   (downloads/wf_1215_passives_4fps/f_060.jpg 23칸 표 에서 48×48 정규화 패치로 추출,
@@ -19,11 +19,24 @@
 
 import sharp from "sharp";
 import templateData from "./wf-data/passive-templates.json";
+import { readBadgeLevel, toGrayBuffer } from "./level-digits";
 import type { ParsedHiddenDrone, ParsedHiddenPassive, PassiveGradeName } from "./parse-types";
 
 export const VISION_WIDTH = 600;
 /** 고리 중심 반지름 — 폭 대비(참조 스크린샷 945px에서 50px, 590px 프레임에서 31.5px 실측) */
 const RING_R_FRAC = 0.0532;
+/**
+ * 레벨 배지(아이콘 왼쪽 아래 검은 원) — 고리 반지름 R 기준 실측값.
+ * 945px 스크린샷: 배지 중심 (-36.5px, +37px) = (-0.69R, +0.70R), 반지름 15px = 0.283R.
+ */
+const BADGE_OFF_X = 0.69;
+const BADGE_OFF_Y = 0.7;
+const BADGE_R_FRAC = 0.283;
+/** 레벨 숫자를 읽는 해상도 상한 — 600px 로 줄이면 숫자가 5×9px 라 원본을 쓴다 */
+const LEVEL_MAX_WIDTH = 1200;
+/** 픽셀 레벨을 채택하는 문턱(오독으로 성급을 흔들지 않게 보수적으로) */
+const LEVEL_MIN_SCORE = 0.85;
+const LEVEL_MIN_MARGIN = 0.25;
 /** 템플릿 패치 한 변 */
 const TPL_N = templateData.size;
 /** 템플릿 인코딩 스케일(정규화 값 × 50 → int8) */
@@ -530,6 +543,7 @@ export function detectDronePassiveRowsFromRgb(rgb: Uint8Array | Buffer, W: numbe
         templateId: g.grade && m.label && confident ? m.id : null,
         templateScore: m.score,
         templateMargin: m.margin,
+        /* 레벨은 600px 에서는 읽을 수 없어 호출부가 원본 해상도로 채운다(readDroneRowLevels) */
         level: null,
       });
     }
@@ -542,6 +556,70 @@ export function detectDronePassiveRowsFromRgb(rgb: Uint8Array | Buffer, W: numbe
     });
   }
   return out;
+}
+
+/**
+ * 패시브 칸의 레벨 숫자(1~7)를 **원본 해상도**에서 읽어 슬롯에 채운다.
+ *
+ * 줄·아이콘·등급은 폭 600px 정규화 이미지에서 찾지만, 레벨 배지 숫자는 600px 에서 5×9px 밖에 되지 않아
+ * 글리프가 뭉개진다. 그래서 같은 이미지를 폭 `LEVEL_MAX_WIDTH`(원본이 더 작으면 원본 폭)로 다시 디코드해
+ * 검출된 중심을 비율로 옮기고, 배지 원 안의 숫자를 `level-digits` 템플릿과 대조한다.
+ *
+ * - 확실할 때만 쓴다: 한 자리(1~7) + 점수·여유 문턱 통과. 못 넘으면 null 로 두어 모델이 읽은 레벨이 남는다.
+ * - 실측(2026-12-17): 945px 스크린샷 5/5, 590px 영상 프레임 15/15, 1080px 영상 5/5.
+ * @returns 실제로 레벨을 채운 칸 수
+ */
+export async function readDroneRowLevels(
+  img: VisionImage,
+  rows: Omit<DroneVisionRow, "frame">[] | DroneVisionRow[],
+  detectedWidth = VISION_WIDTH,
+): Promise<number> {
+  if (!rows.length) return 0;
+  let detail: Buffer;
+  let W = 0;
+  let H = 0;
+  try {
+    const buf = Buffer.from(img.data, "base64");
+    if (!buf.length) return 0;
+    const meta = await sharp(buf).metadata();
+    const nativeW = meta.width ?? detectedWidth;
+    const res = await sharp(buf)
+      .resize({ width: Math.min(nativeW, LEVEL_MAX_WIDTH), withoutEnlargement: false })
+      .toColourspace("srgb")
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    detail = res.data;
+    W = res.info.width;
+    H = res.info.height;
+    if (res.info.channels < 3 || W < 240 || H < 240) return 0;
+  } catch {
+    return 0;
+  }
+  const k = W / detectedWidth;
+  const R = RING_R_FRAC * W;
+  const rb = BADGE_R_FRAC * R;
+  let gray: Float32Array | null = null;
+  let filled = 0;
+  for (const row of rows) {
+    for (const slot of row.slots) {
+      if (slot.level !== null) continue;
+      const bx = slot.cx * k - BADGE_OFF_X * R;
+      const by = slot.cy * k + BADGE_OFF_Y * R;
+      if (bx - rb < 1 || by - rb < 1 || bx + rb > W - 1 || by + rb > H - 1) continue;
+      try {
+        if (!gray) gray = toGrayBuffer(detail, W, H);
+        const read = readBadgeLevel(detail, W, H, bx, by, rb, gray);
+        if (read.value === null || read.value < 1 || read.value > 7) continue;
+        if (read.score < LEVEL_MIN_SCORE || read.margin < LEVEL_MIN_MARGIN) continue;
+        slot.level = read.value;
+        filled++;
+      } catch {
+        /* 한 칸 판독 실패가 줄 전체를 막지 않게 */
+      }
+    }
+  }
+  return filled;
 }
 
 function signatureOf(row: Omit<DroneVisionRow, "frame"> | DroneVisionRow): string {
@@ -577,6 +655,10 @@ export async function analyzeDroneVision(images: VisionImage[]): Promise<DroneVi
     }
     try {
       const rows = detectDronePassiveRowsFromRgb(rgb, W, H);
+      if (rows.length) {
+        /* 레벨 숫자는 600px 에서 읽을 수 없다 — 같은 이미지를 원본 해상도로 한 번 더 디코드해 채운다 */
+        await readDroneRowLevels(images[i], rows, W);
+      }
       for (const r of rows) all.push({ ...r, frame: i });
     } catch {
       /* 한 장의 분석 오류가 전체 판독을 막지 않게 */
@@ -713,7 +795,7 @@ function bestAssignment(drones: ParsedHiddenDrone[], rows: DroneVisionRow[]): { 
  *
  * - 칸별로 합친다: 픽셀이 이름·등급을 확실히 본 칸은 픽셀 값, 못 본 칸은 모델이 같은 자리에 적은 값을 남긴다.
  *   (한 칸이 에매해도 줄 전체를 버리지 않는다 — 2026-12-17 제보: 4/5로 들어오던 원인)
- * - 레벨은 모델이 칸 순서대로 읽은 값을 쓴다(모델은 이름·등급을 틀려도 레벨은 잘 읽는다).
+ * - 레벨은 픽셀 판독이 확실히 읽은 값(슬롯 level)이 있으면 그것, 없으면 모델이 칸 순서대로 읽은 값.
  * - 픽셀이 이름을 준 칸이 3개 이상이면 그 줄을 신뢰하고, 5칸을 넘기지 않는다.
  * @returns 실제로 보정한 드론 수
  */
@@ -736,8 +818,7 @@ export function applyDroneVision(players: { hidden?: { drones?: ParsedHiddenDron
       const labelled = r.slots.filter((s) => s.label).length;
       if (labelled < 3) continue;
       const prev = d.passives.slice(0, 5);
-      /* 레벨은 모델이 읽은 '같은 자리(왼쪽부터 순서)' 값을 그대로 쓴다.
-         모델은 이름·등급을 틀려도 레벨은 칸 순서대로 정확히 읽는 경우가 많다(2026-12-17 제보 사례). */
+      /* 레벨: 픽셀 판독이 확실히 읽은 칸은 그 값, 아니면 모델이 같은 자리에 적은 값. */
       const next: ParsedHiddenPassive[] = [];
       for (let i = 0; i < 5; i++) {
         const vs = r.slots[i];
