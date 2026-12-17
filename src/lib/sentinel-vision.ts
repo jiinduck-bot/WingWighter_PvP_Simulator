@@ -13,20 +13,30 @@
  * 레벨(배지 숫자 1~10)은 픽셀로 읽기 어려워 모델 값을 그대로 쓴다.
  *
  * - 기준 템플릿: `src/lib/wf-data/sentinel-passive-templates.json`
- *   (2026-12-17 유저 확인: ①센티넬 강화 Blue10 ②센티넬 강화 Orange10 ③치료 강화 Orange10 ④치료 약화 Orange10
- *    — `scripts/gen-sentinel-templates.mjs` 로 그 영상 프레임에서 48×48 패치를 뽑았다)
+ *   **18계열 전종** — 2026-12-17 영상 1000018970 의 '센티넬 패시브 도감'(18계열 × 주황·보라·파랑 3등급 = 54칸)에서
+ *   계열마다 3등급 패치를 정렬·평균해 48×48 정규화 템플릿으로 뽑았다(`scripts/gen-sentinel-templates.ts`).
+ *   도감 목록은 게임 내부 계열 번호 내림차순(치료 약화 → … → 공격력)이라 18계열이 모두 1:1로 붙는다.
+ *   유저 확인 4칸(1000018960: ①센티넬 강화 Blue10 ②센티넬 강화 Orange10 ③치료 강화 Orange10 ④치료 약화 Orange10)은
+ *   `npm run verify:vision` 이 픽스처로 계속 검증한다.
  * - 모든 이미지는 폭 600px 로 정규화해 처리한다(프레임·스크린샷 해상도 무관).
  */
 
 import sharp from "sharp";
 import templateData from "./wf-data/sentinel-passive-templates.json";
+import { findBadge, readBadgeLevel } from "./level-digits";
 import type { ParsedHiddenPassive, PassiveGradeName } from "./parse-types";
 
 export const SENTINEL_VISION_WIDTH = 600;
 /** 아이콘 육각형 중심의 대략 반지름(폭 대비) — 600px 에서 약 30px */
 const HEX_R_FRAC = 0.05;
-/** 계열 그림 패치 반지름(폭 대비) */
-const GLYPH_R_FRAC = 0.033;
+/** 계열 그림 패치 반지름(폭 대비) — 육각 아이콘 전체를 덮는다(600px 에서 30px, 지름 60px) */
+const GLYPH_R_FRAC = (templateData as { glyphRFrac?: number }).glyphRFrac ?? 0.05;
+/** 레벨 배지(왼쪽 위 검은 원)를 패치에서 빼는 영역 — 템플릿 생성과 같은 값이어야 한다 */
+const BADGE_EX = (templateData as { badgeExclude?: { bx: number; by: number; br: number } }).badgeExclude ?? {
+  bx: 0.88,
+  by: 0.68,
+  br: 0.62,
+};
 /** 템플릿 패치 한 변 */
 const TPL_N = templateData.size;
 const TPL_SCALE = templateData.scale;
@@ -41,11 +51,19 @@ export interface SentinelLabelDef {
 export const SENTINEL_LABELS: SentinelLabelDef[] = templateData.labels;
 const LABEL_BY_ID = new Map<number, SentinelLabelDef>(SENTINEL_LABELS.map((l) => [l.id, l]));
 
-let TPL_CACHE: Float32Array[] | null = null;
+let TPL_CACHE: { vec: Float32Array; family: number }[] | null = null;
 let MASK_CACHE: Int32Array | null = null;
 
-function getTemplates(): { tpl: Float32Array[]; mask: Int32Array } {
-  if (TPL_CACHE && MASK_CACHE) return { tpl: TPL_CACHE, mask: MASK_CACHE };
+/**
+ * 템플릿 뱅크 — 계열(1~18)마다 예시 패치가 1~2장씩 있다.
+ *   · `catalog` : 도감 화면(18계열 × 3등급 평균) — 18계열 전부
+ *   · `live`    : 센티넬 상세 화면 4칸(유저 확인값) — 가장 자주 보는 계열의 실화면 기준
+ * 같은 계열의 예시 중 **가장 잘 맞는 하나**를 그 계열의 점수로 쓴다(등급·화면 배율 차이 흡수).
+ */
+function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Array } {
+  if (TPL_CACHE && MASK_CACHE) {
+    return { vec: TPL_CACHE.map((x) => x.vec), family: TPL_CACHE.map((x) => x.family), mask: MASK_CACHE };
+  }
   const bytes = Buffer.from(templateData.data, "base64");
   const q = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const n = TPL_N;
@@ -57,23 +75,26 @@ function getTemplates(): { tpl: Float32Array[]; mask: Int32Array } {
       const oy = j - half;
       const rr = Math.sqrt(ox * ox + oy * oy) / half;
       if (rr > 1) continue;
-      /* 왼쪽 위 레벨 배지(검은 원)는 그림이 아니다 — 대각선 방향으로 제외 */
-      const bx = ox / (n / 2) + 0.62;
-      const by = oy / (n / 2) + 0.62;
-      if (bx * bx + by * by <= 0.34 * 0.34) continue;
+      /* 왼쪽 위 레벨 배지(검은 원 + 숫자)는 그림이 아니다 — 배지가 큰 도감 화면까지 덮도록 넓게 제외 */
+      const bx = ox / (n / 2) + BADGE_EX.bx;
+      const by = oy / (n / 2) + BADGE_EX.by;
+      if (bx * bx + by * by <= BADGE_EX.br * BADGE_EX.br) continue;
       idx.push(j * n + i);
     }
   }
   const mask = Int32Array.from(idx);
-  const tpl = SENTINEL_LABELS.map((_, t) => {
+  const exemplars = (templateData as { exemplars?: { family: number }[] }).exemplars;
+  const count = exemplars?.length ?? SENTINEL_LABELS.length;
+  const bank: { vec: Float32Array; family: number }[] = [];
+  for (let t = 0; t < count; t++) {
     const f = new Float32Array(n * n);
     const base = t * n * n;
     for (let k = 0; k < n * n; k++) f[k] = q[base + k] / TPL_SCALE;
-    return f;
-  });
-  TPL_CACHE = tpl;
+    bank.push({ vec: f, family: exemplars ? exemplars[t].family : t + 1 });
+  }
+  TPL_CACHE = bank;
   MASK_CACHE = mask;
-  return { tpl, mask };
+  return { vec: bank.map((x) => x.vec), family: bank.map((x) => x.family), mask };
 }
 
 export interface SentinelVisionSlot {
@@ -86,6 +107,8 @@ export interface SentinelVisionSlot {
   templateId: number | null;
   templateScore: number;
   templateMargin: number;
+  /** 배지 숫자(1~10) 픽셀 판독 — 확실치 않으면 null */
+  level?: number | null;
 }
 
 export interface SentinelVisionRow {
@@ -362,42 +385,58 @@ function matchTemplate(
   cy: number,
   R: number,
 ): { id: number | null; label: string | null; score: number; margin: number } {
-  const { tpl, mask } = getTemplates();
-  if (!tpl.length) return { id: null, label: null, score: 0, margin: 0 };
-  const scales = [0.92, 0.96, 1.0, 1.04, 1.08];
-  const best = new Float32Array(tpl.length);
-  const second = new Float32Array(tpl.length);
-  best.fill(-2);
-  second.fill(-2);
+  const { vec, family, mask } = getTemplates();
+  if (!vec.length) return { id: null, label: null, score: 0, margin: 0 };
+  const scales = [0.86, 0.9, 0.94, 0.98, 1.02, 1.06, 1.1];
+
+  /* 1) 중심 미세 보정 — 이 줄의 4칸이 공유하는 이동량을 먼저 고른다(칸마다 다른 이동을 고르면 오판이 생긴다). */
+  let bestShift = { dx: 0, dy: 0, s: -2 };
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dy = -2; dy <= 2; dy++) {
+      const z = extractPatch(gray, W, H, cx + dx, cy + dy, R, mask);
+      let s = -2;
+      for (let t = 0; t < vec.length; t++) {
+        const tp = vec[t];
+        let acc = 0;
+        for (let m = 0; m < mask.length; m++) acc += z[m] * tp[mask[m]];
+        acc /= mask.length;
+        if (acc > s) s = acc;
+      }
+      if (s > bestShift.s) bestShift = { dx, dy, s };
+    }
+  }
+
+  const famScore = new Map<number, number>();
   for (const k of scales) {
-    const z = extractPatch(gray, W, H, cx, cy, R * k, mask);
-    for (let t = 0; t < tpl.length; t++) {
-      const tp = tpl[t];
+    const z = extractPatch(gray, W, H, cx + bestShift.dx, cy + bestShift.dy, R * k, mask);
+    for (let t = 0; t < vec.length; t++) {
+      const tp = vec[t];
       let s = 0;
       for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
       s /= mask.length;
-      if (s > best[t]) {
-        second[t] = best[t];
-        best[t] = s;
-      } else if (s > second[t]) {
-        second[t] = s;
-      }
+      const f = family[t];
+      const cur = famScore.get(f);
+      if (cur === undefined || s > cur) famScore.set(f, s);
     }
   }
   let bi = 0;
   let bs = -2;
-  for (let t = 0; t < best.length; t++) {
-    if (best[t] > bs) {
-      bs = best[t];
-      bi = t;
+  let second = -2;
+  for (const [f, s] of famScore) {
+    if (s > bs) {
+      second = bs;
+      bs = s;
+      bi = f;
+    } else if (s > second) {
+      second = s;
     }
   }
-  const def = LABEL_BY_ID.get(bi + 1) ?? null;
+  const def = LABEL_BY_ID.get(bi) ?? null;
   return {
-    id: bi + 1,
+    id: bi,
     label: def ? def.ko : null,
     score: Math.round(bs * 1000) / 1000,
-    margin: Math.round((bs - second[bi]) * 1000) / 1000,
+    margin: Math.round((bs - second) * 1000) / 1000,
   };
 }
 
@@ -424,6 +463,15 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
       const g = detectGrade(rgb, W, H, c.x, c.y);
       const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
       const confident = m.score >= 0.45 && m.margin >= 0.015;
+      /* 레벨 배지(육각 왼쪽 위 검은 원) 숫자 — 픽셀로 확실히 읽힐 때만 */
+      let level: number | null = null;
+      try {
+        const b = findBadge(rgb, W, H, c.x, c.y, 0.62 * HEX_R_FRAC * W, "tl");
+        const read = readBadgeLevel(rgb, W, H, b.x, b.y, b.r);
+        if (read.value !== null && read.value >= 1 && read.value <= 10 && read.score >= 0.8 && read.margin >= 0.2) level = read.value;
+      } catch {
+        level = null;
+      }
       if (g.grade) grades++;
       if (g.grade && m.label && confident) {
         labels++;
@@ -439,6 +487,7 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
         templateId: g.grade && m.label && confident ? m.id : null,
         templateScore: m.score,
         templateMargin: m.margin,
+        level,
       });
     });
     /* 등급 3칸 이상 + 계열 2칸 이상이면 센티넬 패시브 줄로 본다 */
@@ -511,6 +560,7 @@ export function applySentinelVision(players: { hidden?: { sentinelPassives?: Par
     let templateId: number | null = null;
     let score = 0;
     let margin = 0;
+    let level: number | null = null;
     let cx = 0;
     let cy = 0;
     for (const r of ranked) {
@@ -530,9 +580,10 @@ export function applySentinelVision(players: { hidden?: { sentinelPassives?: Par
         grade = s.grade;
         hue = s.hue;
       }
+      if (level === null && s.level != null) level = s.level;
     }
     if (!label && !grade) continue;
-    merged.push({ index: i, cx, cy, grade, hue, label, templateId, templateScore: score, templateMargin: margin });
+    merged.push({ index: i, cx, cy, grade, hue, label, templateId, templateScore: score, templateMargin: margin, level });
   }
   if (!merged.length) return 0;
 
@@ -546,6 +597,11 @@ export function applySentinelVision(players: { hidden?: { sentinelPassives?: Par
       let touched = false;
       if (slot.label && slot.label !== cur.label) {
         cur.label = slot.label;
+        touched = true;
+      }
+      if (slot.level != null && slot.level !== cur.level) {
+        /* 배지 숫자는 픽셀이 더 정확하다 — 다르면 픽셀을 채택 */
+        cur.level = slot.level;
         touched = true;
       }
       if (slot.grade && slot.grade !== cur.grade) {

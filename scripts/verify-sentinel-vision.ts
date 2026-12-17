@@ -32,10 +32,12 @@ function check(name: string, cond: boolean, detail = "") {
 }
 
 async function main() {
-  console.log("[1] 계열 템플릿");
-  const want = ["센티넬 강화", "치료 강화", "치료 약화"];
-  check(`템플릿 3개 (${SENTINEL_LABELS.length})`, SENTINEL_LABELS.length === 3);
+  console.log("[1] 계열 템플릿 (18계열 전종)");
+  const want = ["치료 약화", "치료 강화", "센티넬 약화", "센티넬 강화"];
+  check(`템플릿 18개 (${SENTINEL_LABELS.length})`, SENTINEL_LABELS.length === 18, String(SENTINEL_LABELS.length));
   want.forEach((ko, i) => check(`#${i + 1} = ${ko}`, SENTINEL_LABELS[i]?.ko === ko, SENTINEL_LABELS[i]?.ko));
+  const grps = SENTINEL_LABELS.map((l) => (l as { grp?: number }).grp);
+  check(`계열 번호 내림차순 18..1 (${grps.slice(0, 3).join(",")}…)`, grps.every((g, i) => g === 18 - i), grps.join(","));
 
   const fixture = path.join("scripts", "fixtures", "sentinel-18960.jpg");
   if (!fs.existsSync(fixture)) {
