@@ -217,7 +217,7 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
         }}
         disabled={busy}
         aria-busy={busy}
-        aria-describedby={`upload-hint-${target}`}
+        aria-describedby={`upload-hint-${target} cap-hint-${target}`}
       >
         {busy ? (
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="animate-spin">
@@ -240,6 +240,15 @@ export default function ImageDrop({ target, title, sub, onParsed, aiConfigured }
           </span>
         )}
       </button>
+
+      {/* 2026-12-17 유저 요청: 해상도 자체는 괜찮고, 화면 비율·가림이 인식에 영향을 준다는 안내 */}
+      <p className="caphint" id={`cap-hint-${target}`}>
+        <span className="capok">✓ 아이폰·갤럭시 세로 화면(약 19:9~21:9)은 해상도가 달라도 정상 인식됩니다.</span>
+        <span className="capwarn">
+          ⚠ 폴드 펼친 화면·태블릿(넓은 화면 비율), 화면 분할·팝업 캡처, 알림·플로팅 버튼이 아이콘·숫자를 가린 화면은 인식이
+          흔들릴 수 있어요.
+        </span>
+      </p>
 
       {thumbs.length > 0 && (
         <div className="thumbs">

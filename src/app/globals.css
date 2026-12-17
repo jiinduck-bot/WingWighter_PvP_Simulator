@@ -598,6 +598,26 @@ body::before {
   background: var(--panel3);
 }
 
+/* ── 업로드 화면 조건 안내 (2026-12-17) ──────────────────
+   해상도는 무관, 화면 비율·가림만 주의하면 된다는 두 줄 안내. */
+.caphint {
+  display: grid;
+  gap: 3px;
+  margin: 8px 2px 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.caphint span {
+  display: block;
+}
+.caphint .capok {
+  color: #8b9cad;
+}
+.caphint .capwarn {
+  color: #cf9f5e;
+}
+
 /* ── alerts ─────────────────────────────────────────── */
 .alert {
   border-radius: 11px;

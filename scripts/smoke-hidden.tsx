@@ -9,6 +9,7 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
 import HiddenVars from "../src/components/HiddenVars";
+import ImageDrop from "../src/components/ImageDrop";
 import SpiritPanel from "../src/components/hidden/SpiritPanel";
 import DronePanel from "../src/components/hidden/DronePanel";
 import SentinelPanel from "../src/components/hidden/SentinelPanel";
@@ -194,6 +195,36 @@ check("로컬 저장값의 패시브 칸 복원", () => {
     delete g.window;
   }
   return "1".repeat(210);
+});
+
+check("업로드 화면 조건 안내 (해상도 무관·비율/가림 주의)", () => {
+  /* 2026-12-17 유저 요청: 일반 폰은 해상도가 달라도 되고, 넓은 비율·분할/팝업·가림만 경고 */
+  const html = plain(
+    renderToString(
+      React.createElement(ImageDrop, {
+        target: "me",
+        title: "내 스탯 스샷·영상 올리기",
+        sub: "스샷 2~3장 또는 비교 동영상 1개",
+        onParsed: noop,
+        aiConfigured: true,
+      }),
+    ),
+  );
+  for (const need of [
+    "아이폰·갤럭시 세로 화면",
+    "19:9~21:9",
+    "해상도가 달라도 정상 인식",
+    "폴드 펼친 화면",
+    "태블릿",
+    "화면 분할·팝업",
+    "알림·플로팅 버튼",
+  ]) {
+    if (!html.includes(need)) throw new Error(`업로드 안내 문구에 '${need}' 가 없음`);
+  }
+  if (!html.includes("cap-hint-me")) throw new Error("안내 문구가 업로드 버튼의 aria-describedby 에 연결되지 않음");
+  /* 경고는 짧은 안내 줄이어야 한다 — 큰 alert 박스로 올리지 않는다 */
+  if (html.includes("alert warn")) throw new Error("안내가 alert 박스로 렌더됨(과함)");
+  return html;
 });
 
 console.log("");
