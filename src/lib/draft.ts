@@ -121,6 +121,14 @@ export function draftToRaw(d: Draft): RawSide {
   if (spiritPatch.patch.allDmgUp) {
     out.allDmgUp = round2((typeof out.allDmgUp === "number" ? out.allDmgUp : 0) + spiritPatch.patch.allDmgUp);
   }
+  /* 마안(Evil Eye) — 무기 크리 0 · 연소 +% · 크리 초과분 10%당 연소 치명타 +% */
+  if (spiritPatch.patch.critOff) out.critOff = 1;
+  if (spiritPatch.patch.burnBoost) {
+    out.burnBoost = round2((typeof out.burnBoost === "number" ? out.burnBoost : 0) + spiritPatch.patch.burnBoost);
+  }
+  if (spiritPatch.patch.burnCritPer10) {
+    out.burnCritPer10 = round2((typeof out.burnCritPer10 === "number" ? out.burnCritPer10 : 0) + spiritPatch.patch.burnCritPer10);
+  }
 
   if (battleDr !== 0) out.battleDr = battleDr;
   if (seongsa) out.seongsa = seongsa;
@@ -154,12 +162,18 @@ export function draftToRaw(d: Draft): RawSide {
     out.cdSlots = dronePatch.patch.cdSlots;
   }
 
-  /* 반사 — 초병 등 반격 드론의 층당 반사%는 명시 입력·반사강화 환산과 비교해 큰 값을 쓴다 */
-  const explicitRefl = typeof out.reflectPct === "number" ? (out.reflectPct as number) : -1;
+  /* 반사 — v5.3 B5: 반사 딜은 **반사 스킬·드론 보유** 시에만 생긴다.
+     반사 강화 스탯만으로는 생기지 않고, 보유 시에는 명시 입력·드론 rider%·반사강화 환산 중 가장 큰 값을 쓴다. */
+  const explicitRefl = typeof out.reflectPct === "number" ? (out.reflectPct as number) : 0;
   const fromUp = round2(CONST.REFLECT_K * (typeof out.reflectUp === "number" ? (out.reflectUp as number) : 0));
   const fromDrone = dronePatch.patch.reflectPct ?? 0;
-  const refl = Math.max(explicitRefl, fromUp, fromDrone);
-  if (refl > 0) out.reflectPct = refl;
+  if (explicitRefl > 0 || fromDrone > 0) {
+    out.reflectPct = Math.max(explicitRefl, fromUp, fromDrone);
+    out.reflectSkill = 1;
+  } else if (typeof out.reflectPct === "number") {
+    /* 반사 스킬 없이 '스킬타 반사' 값만 있는 경우 — 엔진에 반사 채널을 열지 않는다 */
+    delete out.reflectPct;
+  }
 
   return out as RawSide;
 }
@@ -224,6 +238,12 @@ export function spiritEffects(d: Draft): { label: string; value: string }[] {
   const patch = officialSpiritPatch(picks, d.dronePicks ?? []).patch;
   if (patch.battleDr) out.push({ label: "전투 피감", value: `+${patch.battleDr}% (공식)` });
   if (patch.repair !== undefined) out.push({ label: "비상 리페어", value: `${patch.repair}%` });
+  if (patch.critOff) {
+    out.push({
+      label: "마안",
+      value: `무기 크리 0 · 연소 +${patch.burnBoost ?? 0}% · 크리 초과 10%당 연소 치명타 +${patch.burnCritPer10 ?? 0}%`,
+    });
+  }
   if (patch.seongsa) {
     const droneInput = (d.dronePicks ?? []).some((x) => x.id);
     const burn = (d.dronePicks ?? []).filter((x) => x.id && DRONE_BY_ID.get(x.id)?.element === "Burning").length;

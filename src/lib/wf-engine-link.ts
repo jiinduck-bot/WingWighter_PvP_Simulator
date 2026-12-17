@@ -7,6 +7,9 @@
  *     - 광룡(Berserk Dragon) 최종 피해 감소 → `battleDr`
  *     - 무당벌레(Ladybug)  HP 30% 이하 1회 회복 → `repair`
  *     - 성사(Star Envoy)   연소 드론 연소 스택 → `seongsa` (+ `droneCd`)
+ *     - 적영 등 모든 적 데미지 증가 → `allDmgUp`
+ *     - 마안(Evil Eye)    무기 크리 0(연소 치환) · 연소 데미지 +% · 크리 초과분 10%당 연소 치명타 +%
+ *                         → `critOff` · `burnBoost` · `burnCritPer10` (v5.3, 2026-12-17 18927 실측)
  *     - 드론 Cooldown Cut   스킬 쿨 −x% → `droneCd`
  *     - 드론 Cheating Death 사망 회피 확률 → `cdSlots`
  *     - 센티넬 아크/격노/천공 → 엔진 센티넬 키(`arc`/`rage`/`sky`)
@@ -92,8 +95,8 @@ const NUM = (tok: string | undefined): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** 엔진이 직접 모델링하는 기혼 4종 */
-export const ENGINE_SPIRIT_IDS = [4, 7, 19, 37] as const;
+/** 엔진이 직접 모델링하는 기혼 — 4·7·15·19·37 */
+export const ENGINE_SPIRIT_IDS = [4, 7, 15, 19, 37] as const;
 
 /** 「모든 적에 대한 데미지 증가」를 주는 기혼 — 조건 없이 상시인 34(적영)만 엔진에 넣는다 */
 export const ALL_DMG_UP_SPIRITS = new Set([1, 2, 5, 23, 31, 34]);
@@ -121,6 +124,10 @@ export interface OfficialPatch {
   allDmgUp?: number;
   /** 반사 %(층당) — 초병 등 반격 드론 */
   reflectPct?: number;
+  /** 마안 — 무기 크리 0(연소 치환) · 연소 데미지 +% · 크리 초과분 10%당 연소 치명타 +% */
+  critOff?: number;
+  burnBoost?: number;
+  burnCritPer10?: number;
   sentinel?: SentinelKey;
 }
 
@@ -190,6 +197,42 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
           ? "성사 연소 스택 ON"
           : `연소 드론 ${burnDrones}/3기 — 조건 미충족이면 발동하지 않음(엔진은 연소 강화·약화 차이로 확률 계산)`,
       });
+    } else if (pick.id === 15) {
+      /* 마안(Evil Eye) — 2026-12-17 18927 A/B 실측으로 확정.
+         전투 시작 시 ① 무기 크리티컬률 0(상대 크리저항 초과분을 연소 쪽으로 넘긴다)
+         ② 연소 데미지 +스킬% ③ 크리 초과분 10%당 연소 치명타 +스킬%(연소 치명타 배율 3.0).
+         실측: 무기 67발 전부 비크리 · 연소 정상상태 틱 12,663 → 23,526(×1.858). */
+      const boost = NUM(vals[0]);
+      const per10 = NUM(vals[2]);
+      patch.critOff = 1;
+      if (boost > 0) patch.burnBoost = boost;
+      if (per10 > 0) patch.burnCritPer10 = per10;
+      rows.push({
+        kind: "applied",
+        label: `${displayName(s.name)} · 무기 크리티컬률 0(연소 치환)`,
+        official: `스킬 ${skillLv} · 전투 시작 시`,
+        engine: "무기 크리 0 → 연소 치명타",
+      });
+      rows.push({
+        kind: "applied",
+        label: `${displayName(s.name)} · 연소 데미지 +${boost}%`,
+        official: `스킬 ${skillLv} · 전투 시작 시`,
+        engine: `연소 데미지 ×${round2(1 + boost / 100)}`,
+      });
+      rows.push({
+        kind: "applied",
+        label: `${displayName(s.name)} · 크리 초과분 ${vals[1] ?? "10%"}당 연소 치명타 +${per10}%`,
+        official: `스킬 ${skillLv} · 내 크리 − 상대 크리저항 초과분`,
+        engine: `연소 치명타 배율 ×3.0 · 초과 (내 크리−상대 크리저항)/10 × ${per10}%`,
+      });
+      if (picks.some((p) => p.id === 37)) {
+        rows.push({
+          kind: "note",
+          label: "무당벌레 비상 리페어",
+          official: "기혼 3장착 제한으로 마안과 함께 쓸 수 없음",
+          engine: "리페어 힐 0",
+        });
+      }
     } else if (pick.id === 34) {
       /* 적영 — 전투 시작부터 영구 「모든 적에 대한 데미지 증가」.
          2026-12-16 풀 구조 확정: 최종 피해 증가와 **같은 분자 풀**에 가산한다. */

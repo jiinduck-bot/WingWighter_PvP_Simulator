@@ -1,7 +1,18 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v5.1
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v5.3
  *
- * `mini-apps/wingfighter-pvp-sim/index.html` 의 WF-ENGINE(2026-12-14 v5.1)을
+ * v5.3(2026-12-17): 18927(빨뚜 vs Nebulus · 마안 Lv.16) A/B 판독으로 검증한 안전 보정 3종 + 마안.
+ * ① B2 크리 실효식 — 크리 확률 `(내 크리−상대 크리저항)/상대 크리저항`(기존 /100), 기대계수
+ *    `1+cc×(무기별 크리 배율−1)`(기존 CRIT_EFF 0.206 고정). 18925 무기 크리율 45.9%·채널별
+ *    크리 기대 1.51~1.89를 −2~−7% 안에서 재현한다.
+ * ② B3c 연소 감쇠 — 상대 연소약화 절대수준 기준 `exp(−0.00452×max(0, 연소약화−118))`.
+ *    실측9(130%)·실측10(521%)·18925/18927(248.6%) 세 수준을 한 식으로 통과시킨다(구 elemDamp 폐기).
+ * ③ B5 반사 조건 — 반사 딜은 **반사 스킬/드론 보유** 시에만. 반사 강화 스탯만으로는 생기지 않는다.
+ * ④ 마안(Evil Eye) — 장착 시 무기 크리 0(연소 치환) · 연소 데미지 +스킬% · 크리 초과분 10%당
+ *    연소 치명타 +스킬%(연소 치명타 배율 3.0). 18927 연소 정상상태 틱 12,663 → 23,526(×1.858) 재현.
+ * 12개 프리셋 승률은 전부 그대로이고, 격추 시각만 실측10 27.0 → 28.5초 등 ±1.5초 이내로 움직인다.
+ *
+ * `mini-apps/wingfighter-pvp-sim/index.html` 의 WF-ENGINE(2026-12-17 v5.3)을
  * 공식·상수·프리셋 하나도 바꾸지 않고 그대로 옮긴 포팅본입니다.
  * `npm run verify`(scripts/verify-parity.ts)가 원본과 모든 숫자가 같은지 검증합니다.
  *
@@ -42,10 +53,11 @@ export const CONST = {
   K_ATK: 4014,
   /** 12/13 실측6: 전투력 +32% 상대가 실제 딜은 -40% → CP 지수 하향 */
   ATK_EXP: 0.72,
-  /** 치명타 실효 계수 — 실측 보정(크리 기대값 = 1 + 크리율 × 크리배율 × 이 계수).
-     2026-12-16 확정: 크리 1타 배율 자체는 `(크리티컬 피해 + 무기별 크리 데미지 − 상대 크리티컬 피해 감소
-     − 상대 무기별 크리 데미지 감소)/100 + 0.105 × 와랑중첩` 이다(실측 2.571+0.105n = 2.676, 오차 0.00%).
-     이 상수는 그 배율에 걸리는 «실효 크리 가중»으로 남긴다 — 배율만 정확식으로 바꾸고 기대값은 종전과 같다. */
+  /**
+   * 치명타 실효 계수 — v5.3(B2)부터 **쓰지 않는다**. 크리 기대계수는 실제 무기별 크리 배율
+   * `1+cc×(배율−1)`로 계산한다. mini-app 원본과 상수를 맞추기 위해 값만 남긴다.
+   * @deprecated v5.3 B2 크리 실효식으로 대체
+   */
   CRIT_EFF: 0.206,
   /** 와랑(크리 중첩) 1중첩당 크리 배율 +0.105 — 실측 2.571 → 2.676(n=1) */
   CRIT_STACK: 0.105,
@@ -122,6 +134,15 @@ export const CONST = {
   BURN_K_W: 0.411,
   /** (연소강화/연소약화)^0.44 — 실측9 두 채널 ±1% */
   BURN_EXP: 0.44,
+  /* ── v5.3 (12/17 18927 마안 A/B) 연소 채널 ─────────────────────────
+     상대 연소약화가 118%를 넘으면 그 절대수준만큼 연소가 지수로 깎인다(내 강화와의 차이가 아니다).
+     실측9 130% ×0.947 · 실측10 521% ×0.162 · 18925/18927 248.6% ×0.558 — 세 수준을 한 식으로 통과. */
+  /** 상대 연소약화 감쇠 시작점(%) — 이 아래는 감쇠 없음 */
+  BURN_DN_KNEE: 118,
+  /** 상대 연소약화 1%당 감쇠 기울기 */
+  BURN_DN_K: 0.00452,
+  /** 연소 치명타 1타 배율 — 마안 실측(12,663 → 23,526 = +12% × 1.659, 치명타율 33.3% → ×3.0) */
+  BURN_CRIT_M: 3.0,
   /** 드론 스킬타 비중 — 실측9 171,795 / 371,279 */
   SKILL_SHARE: 0.46,
   /** 반사 강화 → 스킬타 반사% (53.30 → 20.57%) */
@@ -293,6 +314,15 @@ export interface RawSide {
   missileAs?: NumInput;
   reflectUp?: NumInput;
   reflectPct?: NumInput;
+  /** 반사 스킬·드론 보유(1) — v5.3 B5: 반사 강화 스탯만으로는 반사 딜이 생기지 않는다 */
+  reflectSkill?: NumInput;
+  /* v5.3 마안(Evil Eye) */
+  /** 무기 크리티컬률 0(연소 치환) — 마안 장착 */
+  critOff?: NumInput;
+  /** 연소 데미지 증가 %(마안 스킬 값) */
+  burnBoost?: NumInput;
+  /** 크리 초과분 10%당 연소 치명타 %(마안 스킬 값) */
+  burnCritPer10?: NumInput;
   shield?: NumInput;
   repair?: NumInput;
   arcDr?: NumInput;
@@ -359,6 +389,12 @@ export interface Side {
   missileAs: number;
   reflectUp: number;
   reflectPct: number;
+  /** 반사 스킬·드론 보유(1) */
+  reflectSkill: number;
+  /** 마안 — 무기 크리 0 · 연소 데미지 +% · 크리 초과분 10%당 연소 치명타 +% */
+  critOff: number;
+  burnBoost: number;
+  burnCritPer10: number;
   shield: number;
   repair: number;
   arcDr: number;
@@ -418,6 +454,11 @@ export interface Profile {
   refPct: number;
   arcS: number;
   healRateW: number;
+  /* v5.3 마안·연소 감쇠 */
+  /** 크리 초과분에서 나온 연소 치명타율(%). 마안 미장착이면 0 */
+  burnCritPct: number;
+  /** 상대 연소약화 절대수준 감쇠(×0.16~1.00) */
+  burnDamp: number;
   /* v5.1 빈 슬롯 */
   fighterOnly: boolean;
   shotFight: number;
@@ -594,6 +635,10 @@ export function norm(raw: RawSide | null | undefined): Side {
     missileAs: num(r.missileAs, 0),
     reflectUp: num(r.reflectUp, 0),
     reflectPct: r.reflectPct === undefined || r.reflectPct === null ? -1 : num(r.reflectPct, -1),
+    reflectSkill: num(r.reflectSkill, 0) > 0 ? 1 : 0,
+    critOff: num(r.critOff, 0) > 0 ? 1 : 0,
+    burnBoost: num(r.burnBoost, 0),
+    burnCritPer10: num(r.burnCritPer10, 0),
     shield: clamp(num(r.shield, 0), 0, 90),
     repair: clamp(num(r.repair, 0), 0, 90),
     arcDr: num(r.arcDr, CONST.ARC_DR_DEF),
@@ -621,25 +666,35 @@ export function profile(me: Side, foe: Side): Profile {
   const defF = 1 / (1 + Math.max(-0.5, (foeDefTotal - me.dmgUp) / 100));
   /* 명중 판정: 실측(28발 중 1발 놓침)처럼 회피의 영향이 훨씬 완만하다 */
   const hit = clamp(1 + (CONST.HIT_W * (me.acc - foe.dodge)) / 100, 0.2, 1.0);
-  const cc = clamp((me.crit - foe.critRes) / 100, 0, 0.8);
+  /* v5.3 B2: 크리 확률 = (내 크리 − 상대 크리저항) / 상대 크리저항 — 18925 무기 크리율 45.9% 실측.
+     마안 장착이면 무기 크리가 0이 된다(그 몫이 연소 치명타로 넘어간다). */
+  const ccR = clamp((me.crit - foe.critRes) / Math.max(1, foe.critRes), 0, 0.8);
+  const cc = num(me.critOff, 0) > 0 ? 0 : ccR;
   /* 2026-12-16 확정 크리 배율: (크리티컬 피해 + 무기별 크리 데미지 − 상대 크리티컬 피해 감소
      − 상대 무기별 크리 데미지 감소)/100 + 0.105 × 와랑중첩. 실측 2.571+0.105n = 2.676(n=1) 오차 0.00%.
      무기별·중첩 항이 없으면 예전 `(크리피해−크리피해감소)/100`과 같은 값이다(프리셋 보존). */
   const critStackBoost = CONST.CRIT_STACK * num(me.critStack, 0);
   const cdbBase = (me.critDmg - foe.critDmgRes) / 100;
   const cdb = clamp(cdbBase + critStackBoost, 0, 3.0);
-  const critF = 1 + cc * cdb * CONST.CRIT_EFF;
+  const critF = 1 + cc * Math.max(0, cdb - 1);
   const critMultRaw = (wDmg: number, wRes: number) => clamp(cdbBase + (wDmg - wRes) / 100 + critStackBoost, 0, 3.0);
   const critMultMain = critMultRaw(me.mainCritDmg, foe.mainCritDmgRes);
   const critMultWing = critMultRaw(me.wingCritDmg, foe.wingCritDmgRes);
   const critMultMissile = critMultRaw(me.missileCritDmg, foe.missileCritDmgRes);
-  const critFMain = 1 + cc * critMultMain * CONST.CRIT_EFF;
-  const critFWing = 1 + cc * critMultWing * CONST.CRIT_EFF;
-  const critFMissile = 1 + cc * critMultMissile * CONST.CRIT_EFF;
+  const critFMain = 1 + cc * Math.max(0, critMultMain - 1);
+  const critFWing = 1 + cc * Math.max(0, critMultWing - 1);
+  const critFMissile = 1 + cc * Math.max(0, critMultMissile - 1);
   const elemDiff = clamp((num(me.burnUp, 100) - num(foe.burnDown, 100)) / 100, -1.5, 3.0);
-  /* v5.1: 약화가 강화를 100%p 넘게 앞서면 연소 도트·화염 드론이 급감(실측10 −154.3%p → ×0.198).
-     실측9 상대(−54.5%p)·실측1~8은 이 지점 위라 감쇠 1.00 — 기존 수치 그대로. */
+  /* v5.1 연소 감쇠 — 약화가 강화를 100%p 넘게 앞서면 급감(실측10 −154.3%p → ×0.198).
+     v5.3부터 무기 모드 연소(burnW)는 burnDamp를 쓰고, 이 값은 레거시 경로(dpsB)와
+     드론 채널(droneW·dpsD)에 남는다(실측10 드론 ×0.198 근거). */
   const elemDamp = elemDiff >= CONST.ELEM_KNEE ? 1 : Math.exp(CONST.ELEM_DROP * (elemDiff - CONST.ELEM_KNEE));
+  /* v5.3 B3c: 연소 감쇠는 상대 연소약화 **절대수준** 기준 — 118% 위부터 지수로 깎인다(elemDamp 폐기).
+     실측10 521% ×0.162 · 실측9 130% ×0.947 · 18925/18927 248.6% ×0.558. */
+  const burnDamp = Math.exp(-CONST.BURN_DN_K * Math.max(0, num(foe.burnDown, 100) - CONST.BURN_DN_KNEE));
+  /* 마안: 연소 데미지 +스킬% × 크리 초과분 10%당 연소 치명타 +스킬%(배율 3.0) */
+  const burnCritPct = (Math.max(0, me.crit - foe.critRes) / 10) * num(me.burnCritPer10, 0);
+  const burnMag = (1 + num(me.burnBoost, 0) / 100) * (1 + (burnCritPct / 100) * (CONST.BURN_CRIT_M - 1));
   const elemF = 1 + 0.25 * Math.max(-0.2, elemDiff - 1.0);
   const seongsaProb =
     num(me.seongsa, 0) > 0 ? clamp((num(me.burnUp, 100) - num(foe.burnDown, 100)) / 100, 0, 1.0) : 0;
@@ -717,8 +772,18 @@ export function profile(me: Side, foe: Side): Profile {
       atkBase *
       atkMult *
       Math.pow(Math.max(1, num(me.burnUp, 100)) / Math.max(1, num(foe.burnDown, 100)), CONST.BURN_EXP) *
-      elemDamp;
-  const refPct = clamp(me.reflectPct >= 0 ? me.reflectPct / 100 : (CONST.REFLECT_K * num(me.reflectUp, 0)) / 100, 0, 0.5);
+      burnDamp *
+      burnMag;
+  /* v5.3 B5: 반사 딜은 반사 스킬·드론이 있을 때만. 반사 강화 스탯만으로는 생기지 않는다. */
+  const refPct = clamp(
+    me.reflectPct > 0
+      ? me.reflectPct / 100
+      : num(me.reflectSkill, 0) > 0
+        ? (CONST.REFLECT_K * num(me.reflectUp, 0)) / 100
+        : 0,
+    0,
+    0.5,
+  );
   const arcDr = me.sentinel === "arc" ? clamp(num(me.arcDr, CONST.ARC_DR_DEF), 0, 80) / 100 : 0;
   const arcS = arcDr >= 0.999 ? 4 : arcDr / (1 - arcDr);
   const dpsOut = me.weapon ? wRate + droneW + burnW : dps;
@@ -789,6 +854,8 @@ export function profile(me: Side, foe: Side): Profile {
     shotFight: fShot,
     fighterRate: fRate,
     elemDamp,
+    burnCritPct,
+    burnDamp,
   };
 }
 
