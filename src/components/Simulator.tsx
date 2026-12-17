@@ -257,13 +257,10 @@ export default function Simulator() {
             <h2>
               <i>03</i> 숨은 변수
             </h2>
-            <span className="note">기혼 45 · 드론 27 · 센티넬 21</span>
+            <span className="note">수기 수정</span>
           </div>
           <p className="lead" style={{ marginBottom: 10 }}>
-            스탯 화면에 없는 값입니다. 게임 설정에서 디코딩한 공식 데이터(wingfighter.uy.sg)를 그대로 실었습니다.
-            센티넬은 고르면 그 센티넬의 액티브 스킬·고유 효과가 공개 데이터 값으로 바로 적용되고, 드론은 등급·레벨·성급만
-            고르면 개별 공격/HP 와 3기 합산(표시 드론 DPS)이 계산됩니다. 스샷·영상에 이 화면들이 함께 있으면
-            자동으로 채워집니다.
+            스샷·영상에서 자동으로 채워진 값입니다. 잘못 들어갔거나 빠진 것만 여기서 고치세요.
           </p>
           {(hiddenNotes.me.length > 0 || hiddenNotes.enemy.length > 0) && (
             <div className="alert warn" style={{ marginBottom: 8 }}>
