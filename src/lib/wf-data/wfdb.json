@@ -17,7 +17,7 @@
    "sentinels": 21,
    "sentinelPassives": 18
   },
-  "measuredPassivePoints": 20,
+  "measuredPassivePoints": 22,
   "pvp": {
    "channels": 142,
    "live": 63,
@@ -28918,10 +28918,11 @@
       {
        "lv": 6,
        "vals": [
-        "31.67%",
+        "25%",
         "30%"
        ],
-       "interp": true
+       "interp": false,
+       "measured": true
       },
       {
        "lv": 7,
@@ -28984,7 +28985,8 @@
        "vals": [
         "7.5%"
        ],
-       "interp": true
+       "interp": false,
+       "measured": true
       },
       {
        "lv": 6,

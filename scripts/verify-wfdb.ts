@@ -38,6 +38,17 @@ import { applyHidden } from "../src/lib/hidden-apply";
 import { dronePickTotals } from "../src/lib/draft";
 import { sentinelApply } from "../src/lib/wf-engine-link";
 import { matchup, reduceS } from "../src/lib/sim-engine";
+import { FIELD_MAP } from "../src/lib/fields";
+import {
+  SENTINEL_PASSIVE_FIELD,
+  SENTINEL_PASSIVE_UNMAPPED,
+  applySentinelPassiveEdit,
+  sentinelAppliedDelta,
+  sentinelPassiveEffects,
+  setSentinelLink,
+} from "../src/lib/sentinel-link";
+import { SENTINEL_PASSIVE_BY_GRP, SENTINEL_PASSIVES } from "../src/lib/wf-db";
+import { KO_SENTINEL_PASSIVE_NAME } from "../src/lib/wf-names";
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -147,6 +158,12 @@ check("파랑 L4 는 인게임 실측 7.5%", passiveRow(cd, "Blue", 4)!.vals[0] 
 check("파랑 L5 는 인게임 실측 8%", passiveRow(cd, "Blue", 5)!.vals[0] === "8%");
 check("보라 L6 는 인게임 실측 12%", passiveRow(cd, "Purple", 6)!.vals[0] === "12%", passiveRow(cd, "Purple", 6)!.vals[0]);
 check("초록 L6 은 인게임 실측 5.5%", passiveRow(cd, "Green", 6)!.vals[0] === "5.5%");
+/* 2026-12-18 유저 인게임 스샷 실측: 구사일생 주황 Lv.6 = 25% (선형보간 31.67% → 실측 채택) */
+check(
+  "구사일생 주황 L6 = 인게임 실측 25% (interp false·measured)",
+  passiveRow(cd, "Orange", 6)!.vals[0] === "25%" && passiveRow(cd, "Orange", 6)!.interp === false && passiveRow(cd, "Orange", 6)!.measured === true,
+  JSON.stringify(passiveRow(cd, "Orange", 6)),
+);
 const cooldownCut = PASSIVE_BY_CAT.get(4)!;
 check("Cooldown Cut 초록 L1 2% / L7 14%", passiveRow(cooldownCut, "Green", 1)!.vals[0] === "2%" && passiveRow(cooldownCut, "Green", 7)!.vals[0] === "14%");
 check("Cooldown Cut 초록 L4 = 8%(정수 보간)", passiveRow(cooldownCut, "Green", 4)!.vals[0] === "8%", passiveRow(cooldownCut, "Green", 4)!.vals[0]);
@@ -171,7 +188,13 @@ check("탄환 증폭 초록 L4 = 12%", passiveRow(PASSIVE_BY_CAT.get(18)!, "Gree
 check("탄환 증폭 파랑 L3 = 12%", passiveRow(PASSIVE_BY_CAT.get(18)!, "Blue", 3)!.vals[0] === "12%");
 check("폭발 장전 초록 L6 = 18%", passiveRow(PASSIVE_BY_CAT.get(19)!, "Green", 6)!.vals[0] === "18%");
 check("보스 데미지 증가 초록 L6 = 9%", passiveRow(PASSIVE_BY_CAT.get(8)!, "Green", 6)!.vals[0] === "9%");
-check("실측 지점 20개 표기", WF.meta.measuredPassivePoints === 20, String(WF.meta.measuredPassivePoints));
+/* 2026-12-18 유저 인게임 스샷 실측: 보스에게 데미지 증가 초록 Lv.5 = 7.5% (보간값과 일치 확인) */
+check(
+  "보스 데미지 증가 초록 L5 = 인게임 실측 7.5% (interp false·measured)",
+  passiveRow(PASSIVE_BY_CAT.get(8)!, "Green", 5)!.vals[0] === "7.5%" && passiveRow(PASSIVE_BY_CAT.get(8)!, "Green", 5)!.interp === false && passiveRow(PASSIVE_BY_CAT.get(8)!, "Green", 5)!.measured === true,
+  JSON.stringify(passiveRow(PASSIVE_BY_CAT.get(8)!, "Green", 5)),
+);
+check("실측 지점 22개 표기", WF.meta.measuredPassivePoints === 22, String(WF.meta.measuredPassivePoints));
 
 console.log("7. 센티넬 → 엔진 키");
 check("Arcglow → arc (아크 라이트)", engineKeyOfSentinel(11) === "arc");
@@ -430,6 +453,99 @@ check("세 드론 역산 합 = 드론 탭 총공격 32,445", 7144 + 20160 + 5141
   );
   check("등급이 있던 프레임의 값이 합쳐져 패시브 1개 적용", dp[0].passives.length === 1 && dp[0].passives[0].grade === "Green", JSON.stringify(dp[0].passives));
   check("드론 탭 총공격·HP 저장", res.draft.fields.droneAtkTotal === "32445" && res.draft.fields.droneHpTotal === "194669");
+}
+
+console.log("15. 센티넬 패시브 변경분(Δ) 스탯 연동");
+check("매핑 16계열 (공격력·최대 HP 2계열 제외)", Object.keys(SENTINEL_PASSIVE_FIELD).length === 16 && Object.keys(SENTINEL_PASSIVE_UNMAPPED).length === 2);
+for (const [g, key] of Object.entries(SENTINEL_PASSIVE_FIELD)) {
+  const fam = SENTINEL_PASSIVE_BY_GRP.get(Number(g));
+  const lbl = fam ? KO_SENTINEL_PASSIVE_NAME[fam.name] ?? fam.name : "";
+  check(
+    `grp ${g} ${fam?.name ?? "?"} → ${key} (${FIELD_MAP[key]?.label})`,
+    Boolean(fam) && fam!.pct === true && FIELD_MAP[key]?.label === lbl,
+    `${lbl} / ${FIELD_MAP[key]?.label}`,
+  );
+}
+check("공격력(1)·최대 HP(2)는 스탯창 미대응", SENTINEL_PASSIVES.filter((p) => !SENTINEL_PASSIVE_FIELD[p.grp]).map((p) => p.grp).join(",") === "1,2");
+
+/* 자동 추출 → 그 패시브 4칸이 기준점(Δ=0). 2026-12-18 아크 라이트(A Arcglow) 실측 4칸 */
+{
+  const base = emptyDraft("나");
+  base.fields.healUp = "50";
+  base.fields.healDown = "120";
+  base.fields.crit = "30";
+  const side = {
+    hidden: {
+      spirits: [],
+      sentinelLabel: "아크 라이트",
+      sentinelLevel: 150,
+      sentinelPassives: [
+        { label: "치료 강화", grade: "Orange", level: 10 },
+        { label: "치료 강화", grade: "Purple", level: 10 },
+        { label: "명중률", grade: "Purple", level: 10 },
+        { label: "치료 약화", grade: "Orange", level: 10 },
+      ],
+      drones: [],
+    },
+  } as unknown as import("../src/lib/parse-types").ParsedSide;
+  const res = applyHidden(base, side);
+  let d = res.draft;
+  check("자동 추출 직후 연동 ON · Δ=0", d.sentinelLink === true && d.baselineSentinelPassives?.length === 4 && Object.keys(sentinelAppliedDelta(d)).length === 0);
+  check("자동 추출 직후 스탯 불변 (치료 강화 50)", d.fields.healUp === "50" && d.fields.healDown === "120" && d.fields.acc === "", JSON.stringify({ healUp: d.fields.healUp, healDown: d.fields.healDown, acc: d.fields.acc }));
+  const eff = sentinelPassiveEffects(d.sentinelPick?.passives);
+  check("4칸 총효과: 치료 강화 180 · 명중률 25 · 치료 약화 100", eff.healUp === 180 && eff.acc === 25 && eff.healDown === 100, JSON.stringify(eff));
+
+  /* 1) 연동 ON — 치료 약화(주황10)를 치료 강화(주황10)로 바꾸면 Δ = 치료 강화 +100 · 치료 약화 −100 */
+  const changed = (d.sentinelPick?.passives ?? []).map((p, i) => (i === 3 ? { grp: 17, grade: "Orange" as const, level: 10 } : p));
+  d = applySentinelPassiveEdit(d, changed);
+  check("치료 약화→치료 강화 교체: healUp 150 · healDown 20", d.fields.healUp === "150" && d.fields.healDown === "20", JSON.stringify({ healUp: d.fields.healUp, healDown: d.fields.healDown }));
+  check("대응 없는 필드(명중률 25)는 그대로", d.fields.acc === "");
+  check("Δ 요약: 치료 강화 +100 · 치료 약화 −100", JSON.stringify(sentinelAppliedDelta(d)) === JSON.stringify({ healUp: 100, healDown: -100 }), JSON.stringify(sentinelAppliedDelta(d)));
+  check("Δ가 엔진 입력(raw)까지 그대로 간다", draftToRaw(d).healUp === 150 && draftToRaw(d).healDown === 20, JSON.stringify({ healUp: draftToRaw(d).healUp, healDown: draftToRaw(d).healDown }));
+
+  /* 2) 또 바꿔도 이중 합산 없음 — 기준점 대비 총 Δ로 다시 쓴다 (첫 칸을 크리티컬률 파랑 L1=+1.5로 교체)
+     기준점 healUp 180(100+80) → 현재 180(80+100) = Δ 0 → 원래값 50으로 복원. crit Δ +1.5 → 31.5 */
+  const changed2 = d.sentinelPick!.passives!.map((p, i) => (i === 0 ? { grp: 11, grade: "Blue" as const, level: 1 } : p));
+  d = applySentinelPassiveEdit(d, changed2);
+  check("두 번째 수정: healUp Δ 0으로 원래값 50 복원", d.fields.healUp === "50", String(d.fields.healUp));
+  check("크리티컬률 신규 Δ = +1.5 (30→31.5)", d.fields.crit === "31.5", String(d.fields.crit));
+  check("치료 약화 Δ −100 유지 (120→20)", d.fields.healDown === "20", String(d.fields.healDown));
+
+  /* 3) 연동 OFF — 가산돼 있던 Δ 전부 되돌림 */
+  const off = setSentinelLink(d, false);
+  check("연동 OFF: 스탯 원래값 복원", off.fields.healUp === "50" && off.fields.healDown === "120" && off.fields.crit === "30", JSON.stringify({ healUp: off.fields.healUp, healDown: off.fields.healDown, crit: off.fields.crit }));
+  check("연동 OFF: Δ 없음 · fieldBase 제거", off.sentinelLink === false && Object.keys(sentinelAppliedDelta(off)).length === 0 && off.sentinelFieldBase === undefined);
+
+  /* 4) OFF 상태 수기 수정은 스탯 불변 */
+  const offEdit = applySentinelPassiveEdit(off, [{ grp: 11, grade: "Orange", level: 10 }]);
+  check("연동 OFF 중 패시브 수정 → 스탯 불변", offEdit.fields.healUp === "50" && offEdit.fields.crit === "30" && offEdit.sentinelPick?.passives?.length === 1, JSON.stringify({ healUp: offEdit.fields.healUp, crit: offEdit.fields.crit }));
+
+  /* 5) 다시 ON → 그 시점 패시브 1칸(크리티컬률 주황10=25%)이 새 기준점(0점) */
+  const onAgain = setSentinelLink(offEdit, true);
+  check("연동 다시 ON: 새 기준점 = 현재 1칸 · Δ=0", onAgain.sentinelLink === true && onAgain.baselineSentinelPassives?.length === 1 && Object.keys(sentinelAppliedDelta(onAgain)).length === 0 && onAgain.fields.crit === "30");
+  /* 주황10=25% → 보라10=20% : Δ −5 → 30−5=25 */
+  const afterOn = applySentinelPassiveEdit(onAgain, [{ grp: 11, grade: "Purple", level: 10 }]);
+  check("새 기준점 이후 변경: Δ −5 → crit 25", afterOn.fields.crit === "25", String(afterOn.fields.crit));
+  /* 주황10=25% → 보라10=20% : Δ −5 → 30−5=25 */
+
+  /* 6) 삭제 → Δ 만큼 마이너스 */
+  const deleted = applySentinelPassiveEdit(onAgain, []);
+  check("패시브 삭제: Δ = −25 → crit 30→5", deleted.fields.crit === "5", String(deleted.fields.crit));
+
+  /* 7) 구 저장값(기준점 없음) — 첫 수정 직전 상태가 기준점 */
+  const legacy = emptyDraft("나");
+  legacy.fields.crit = "30";
+  legacy.sentinelPick = { id: 11, level: 150, passives: [{ grp: 11, grade: "Orange", level: 10 }] };
+  const legEdit = applySentinelPassiveEdit(legacy, [{ grp: 11, grade: "Purple", level: 10 }]);
+  check("기준점 없는 저장값: 첫 수정 Δ=−5 → crit 25", legEdit.fields.crit === "25" && legEdit.baselineSentinelPassives?.length === 1 && legEdit.baselineSentinelPassives?.[0].grade === "Orange", String(legEdit.fields.crit));
+
+  /* 8) 0으로 돌아오면 원래 문자열 복원 (빈칸 → 빈칸) */
+  const blank = emptyDraft("나");
+  blank.sentinelPick = { id: 11, level: 150, passives: [{ grp: 11, grade: "Blue", level: 1 }] };
+  blank.baselineSentinelPassives = [{ grp: 11, grade: "Blue", level: 1 }];
+  const addD = applySentinelPassiveEdit(blank, [{ grp: 11, grade: "Blue", level: 1 }, { grp: 13, grade: "Blue", level: 1 }]);
+  const back = applySentinelPassiveEdit(addD, [{ grp: 11, grade: "Blue", level: 1 }]);
+  check("빈칸 필드에 Δ 적용 → '1.5' · 되돌리면 빈칸 복원", addD.fields.dodge === "1.5" && back.fields.dodge === "", JSON.stringify({ added: addD.fields.dodge, back: back.fields.dodge }));
 }
 
 console.log("");

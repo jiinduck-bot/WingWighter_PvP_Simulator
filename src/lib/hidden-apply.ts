@@ -135,6 +135,10 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
     if (id) {
       draft.sentinelPick = { id, level: h.sentinelLevel ?? 150 };
       draft.sentinel = engineKeyOfSentinel(id);
+      /* 새 자동 추출 = 초기 기준점(0점) · 연동 ON — 이전에 가산했던 Δ는 없다 */
+      draft.sentinelLink = true;
+      draft.baselineSentinelPassives = [];
+      delete draft.sentinelFieldBase;
     } else {
       notes.push(`센티넬 '${h.sentinelLabel}' — 공식 목록에 없는 이름`);
     }
@@ -160,7 +164,13 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
       const grade = p.grade === "Blue" || p.grade === "Purple" || p.grade === "Orange" ? p.grade : "Blue";
       senRows.push({ grp, grade, level: p.level ?? 1 });
     }
-    if (senRows.length > 0) draft.sentinelPick = { ...senPick, passives: senRows };
+    if (senRows.length > 0) {
+      draft.sentinelPick = { ...senPick, passives: senRows };
+      /* 자동 추출된 패시브 4칸이 초기 기준점 — 연동 ON · Δ=0 (2026-12-18) */
+      draft.sentinelLink = true;
+      draft.baselineSentinelPassives = senRows.map((p) => ({ ...p }));
+      delete draft.sentinelFieldBase;
+    }
     if (unknownName.length) {
       notes.push(`센티넬 패시브 계열 미확인 ${unknownName.length}칸(${summarizeNames(unknownName)}) — 계열을 골라 주세요`);
     } else if (senRows.some((x) => x.grp === null)) {

@@ -124,8 +124,56 @@ check("센티넬 패널 (아크 라이트 · 종류/레벨/패시브)", () => {
   /* 아크 라이트는 SR이지만 2026-12-17부터 전 등급 4칸 고정 */
   if (!html.includes("+ 패시브 칸 추가 (0/4)")) throw new Error("센티넬 패시브 슬롯 추가 버튼(SR 4칸 고정)이 없음");
   if (html.includes("(0/3)")) throw new Error("SR 센티넬에 3칸 제한이 남아 있음");
-  if (!html.includes("스탯총람 포함(계산 미반영)")) throw new Error("패시브가 계산에 안 들어간다는 표기가 없음");
+  /* 2026-12-18 유저 지시: '스탯총람 포함(계산 미반영)' 자리를 [변경분 스탯 연동] 토글 + 심플 안내 2줄로 교체 */
+  if (html.includes("스탯총람 포함(계산 미반영)")) throw new Error("옛 문구 '스탯총람 포함(계산 미반영)'이 남아 있음");
+  if (!html.includes("변경분 스탯 연동")) throw new Error("'변경분 스탯 연동' 토글이 없음");
+  if (!/aria-label="변경분 스탯 연동"/.test(html)) throw new Error("변경분 스탯 연동 체크박스의 aria-label 이 없음");
+  if (!/<input[^>]*type="checkbox"[^>]*aria-label="변경분 스탯 연동"[^>]*checked=""/.test(html)) throw new Error("변경분 스탯 연동 기본값이 ON(checked)이 아님");
+  for (const need of [
+    "초기 스탯에 포함된 값입니다. 여기서 바꾸면 기존 대비 차이(Δ)만 스탯에 반영됩니다.",
+    "오인식 수정: 연동 끄기 → 실제 패시브 입력 → 연동 다시 켜기(새 기준점) 후 비교하세요.",
+    "기준점과 같음 (Δ 0) — 스탯 변화 없음",
+  ]) {
+    if (!html.includes(need)) throw new Error(`스탯 연동 안내 문구 '${need}' 가 없음`);
+  }
   return html;
+});
+check("센티넬 패시브 Δ 연동 — 바꾸면 Δ가 화면에 표시된다", () => {
+  const base = emptyDraft("나");
+  base.fields.healUp = "50";
+  base.fields.healDown = "120";
+  base.sentinelPick = {
+    id: 11,
+    level: 150,
+    passives: [
+      { grp: 17, grade: "Orange" as const, level: 10 },
+      { grp: 17, grade: "Purple" as const, level: 10 },
+      { grp: 14, grade: "Purple" as const, level: 10 },
+      { grp: 18, grade: "Orange" as const, level: 10 },
+    ],
+  };
+  base.baselineSentinelPassives = base.sentinelPick.passives!.map((p) => ({ ...p }));
+  base.sentinelLink = true;
+  /* 4번 칸 치료 약화(주황10 +100) → 치료 강화(주황10 +100): Δ 치료 강화 +100 · 치료 약화 −100 */
+  const changed = {
+    ...base,
+    sentinelPick: {
+      ...base.sentinelPick,
+      passives: base.sentinelPick.passives!.map((p, i) => (i === 3 ? { grp: 17, grade: "Orange" as const, level: 10 } : p)),
+    },
+  };
+  const html = plain(renderToString(React.createElement(SentinelPanel, { draft: changed, onDraft: noop })));
+  if (!html.includes("스탯 반영 Δ:")) throw new Error("Δ 반영 요약이 표시되지 않음");
+  if (!html.includes("치료 강화 +100%p") || !html.includes("치료 약화 -100%p")) {
+    throw new Error("Δ 요약 값이 기대와 다름");
+  }
+  const offHtml = plain(
+    renderToString(React.createElement(SentinelPanel, { draft: { ...changed, sentinelLink: false }, onDraft: noop })),
+  );
+  if (!offHtml.includes("연동 꺼짐 — 패시브를 고쳐도 스탯은 변하지 않습니다")) throw new Error("연동 OFF 안내가 없음");
+  if (!/<input[^>]*type="checkbox"[^>]*aria-label="변경분 스탯 연동"/.test(offHtml)) throw new Error("OFF 상태 체크박스가 없음");
+  if (/<input[^>]*aria-label="변경분 스탯 연동"[^>]*checked=""/.test(offHtml)) throw new Error("연동 OFF인데 체크박스가 켜져 있음");
+  return html + offHtml.slice(0, 0);
 });
 check("센티넬 패시브 4칸 (SSR) + 입력값 표시", () => {
   const d = {
@@ -181,6 +229,9 @@ check("로컬 저장값의 패시브 칸 복원", () => {
       name: "나",
       fields: { cp: "1000000", hp: "500000" },
       sentinelPick: { id: 1, level: 150, passives: [{ grp: 2, grade: "Orange", level: 10 }] },
+      sentinelLink: false,
+      baselineSentinelPassives: [{ grp: 2, grade: "Orange", level: 10 }],
+      sentinelFieldBase: { healUp: "50" },
     }),
   };
   const w = { localStorage: { getItem: (k: string) => store[k] ?? null, setItem: () => {}, removeItem: () => {} } };
@@ -191,6 +242,10 @@ check("로컬 저장값의 패시브 칸 복원", () => {
     const p = d?.sentinelPick?.passives?.[0];
     if (!p || p.grp !== 2 || p.grade !== "Orange" || p.level !== 10) throw new Error("패시브 칸이 복원되지 않음");
     if (d?.sentinelPick?.id !== 1) throw new Error("센티넬 픽이 복원되지 않음");
+    /* 2026-12-18: 센티넬 패시브 변경분 연동 상태도 저장·복원된다 */
+    if (d?.sentinelLink !== false) throw new Error("연동 OFF 상태가 복원되지 않음");
+    if (d?.baselineSentinelPassives?.[0]?.grp !== 2) throw new Error("연동 기준점이 복원되지 않음");
+    if (d?.sentinelFieldBase?.healUp !== "50") throw new Error("Δ 원본값(fieldBase)이 복원되지 않음");
   } finally {
     delete g.window;
   }

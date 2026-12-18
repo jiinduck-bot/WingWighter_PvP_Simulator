@@ -20,6 +20,7 @@ import {
 } from "@/lib/draft";
 import type { ParsedSide, ParseSuccess } from "@/lib/parse-types";
 import { applyHidden } from "@/lib/hidden-apply";
+import { revertSentinelDelta } from "@/lib/sentinel-link";
 
 type Step = 1 | 2 | 3 | 4;
 type Tab = "me" | "enemy";
@@ -32,7 +33,9 @@ const STEPS: { n: Step; name: string }[] = [
 ];
 
 function mergeParsed(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
-  const next: Draft = { ...base, fields: { ...base.fields } };
+  /* 새 스샷·영상 = 인게임 실제 스탯으로 덮어쓰는 것 — 이전에 가산돼 있던 센티넬 Δ를 먼저 원래 값으로 되돌린다 */
+  const reverted = revertSentinelDelta(base);
+  const next: Draft = { ...reverted, fields: { ...reverted.fields } };
   for (const k of SHEET_KEYS) {
     const v = side[k];
     if (v !== null && v !== undefined) next.fields[k] = String(v);
@@ -45,7 +48,15 @@ function mergeParsed(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
   if (side.name) next.name = side.name;
   if (side.atkType === "phys" || side.atkType === "energy") next.atkType = side.atkType;
   if (side.sentinel && side.sentinel !== "other") next.sentinel = side.sentinel;
-  return applyHidden(next, side);
+  const res = applyHidden(next, side);
+  const out: Draft = { ...res.draft };
+  /* 새 판독의 스탯은 실제 값 — 현재 패시브 4칸을 새 기준점(0점)으로 다시 잡는다(연동 ON · Δ=0) */
+  if (out.sentinelPick?.id) {
+    out.sentinelLink = true;
+    out.baselineSentinelPassives = (out.sentinelPick.passives ?? []).map((p) => ({ ...p }));
+    delete out.sentinelFieldBase;
+  }
+  return { draft: out, notes: res.notes };
 }
 
 export default function Simulator() {

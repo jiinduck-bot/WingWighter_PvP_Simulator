@@ -18,6 +18,14 @@ import {
 } from "@/lib/wf-db";
 import type { SentinelPassiveGrade } from "@/lib/wf-db";
 import { KO_SENTINEL_PASSIVE_NAME } from "@/lib/wf-names";
+import { FIELD_MAP, type FieldKey } from "@/lib/fields";
+import {
+  SENTINEL_PASSIVE_UNMAPPED,
+  applySentinelPassiveEdit,
+  revertSentinelDelta,
+  sentinelAppliedDelta,
+  setSentinelLink,
+} from "@/lib/sentinel-link";
 import LevelInput from "./LevelInput";
 
 /** 센티넬 패시브 슬롯 수 — 등급과 무관하게 전 등급 4칸 고정 (2026-12-17 유저 지시) */
@@ -39,6 +47,10 @@ const PASSIVE_SLOTS = 4;
  * `sentinelApply`·`draftToRaw`는 `pick.passives`를 읽지 않으므로 엔진 합산에는 들어가지 않는다.
  *
  * 2026-12-17 유저 지시: 센티넬 패시브 슬롯은 등급(`wfdb.json` `slots`)과 무관하게 전 등급 4칸 고정.
+ *
+ * 2026-12-18 유저 지시: 패시브 수치는 초기 스탯(속성 총람)에 이미 포함돼 있다. 그래서 여기서
+ * 바꾼 경우에만 기준점 대비 차이(Δ)를 01/02 스탯 필드에 연동한다(`[변경분 스탯 연동]` 토글,
+ * 기본 ON). 오인식 수정은 '연동 끄기 → 실제 패시브 입력 → 연동 다시 켜기(새 기준점)'.
  */
 export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraft: (d: Draft) => void }) {
   const pick = draft.sentinelPick;
@@ -47,18 +59,26 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
   const apply = sentinelApply(pick);
   const passives = pick?.passives ?? [];
   const slots = PASSIVE_SLOTS;
+  const linkOn = draft.sentinelLink !== false;
+  const deltaEntries = Object.entries(sentinelAppliedDelta(draft)) as [FieldKey, number][];
+  const hasUnmapped = passives.some((p) => p.grp !== null && SENTINEL_PASSIVE_UNMAPPED[p.grp] !== undefined);
 
+  /* 패시브 변경 = 연동 ON이면 기준점 대비 Δ만 스탯에 동기화 (OFF면 패시브 칸만) */
   const write = (next: SentinelPassivePick[]) => {
     if (!pick?.id) return;
-    onDraft({ ...draft, sentinelPick: { id: pick.id, level: pick.level, passives: next } });
+    onDraft(applySentinelPassiveEdit(draft, next));
   };
 
   const choose = (id: number | null) => {
+    /* 센티넬을 바꾸면 이전 센티넬의 Δ·기준점은 무효 — 스탯을 되돌리고 비운다 */
+    const cleared = revertSentinelDelta(draft);
+    delete cleared.baselineSentinelPassives;
+    delete cleared.sentinelFieldBase;
     if (!id) {
-      onDraft({ ...draft, sentinelPick: null, sentinel: "none" });
+      onDraft({ ...cleared, sentinelPick: null, sentinel: "none" });
       return;
     }
-    onDraft({ ...draft, sentinel: engineKeyOfSentinel(id), sentinelPick: { id, level: pick?.level ?? 150 } });
+    onDraft({ ...cleared, sentinel: engineKeyOfSentinel(id), sentinelPick: { id, level: pick?.level ?? 150 } });
   };
 
   const setPassive = (idx: number, patch: Partial<SentinelPassivePick>) => {
@@ -123,10 +143,45 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
       {focus && pick?.id && (
         <div style={{ marginTop: 13 }}>
           <div className="fld-label" style={{ marginBottom: 6 }}>
-            패시브 스킬{" "}
-            <span className="unit">
-              슬롯 {passives.length}/{slots} · 파랑/보라/주황 · Lv.1~10 · 스탯총람 포함(계산 미반영)
-            </span>
+            패시브 스킬 <span className="unit">슬롯 {passives.length}/{slots} · 파랑/보라/주황 · Lv.1~10</span>
+          </div>
+
+          {/* 센티넬 패시브 [변경분 스탯 연동] — 초기 스탯에 포함된 값, 바꾼 차이(Δ)만 반영 (2026-12-18) */}
+          <div className="sentlink">
+            <label className="sentlink-toggle">
+              <input
+                type="checkbox"
+                checked={linkOn}
+                onChange={(e) => onDraft(setSentinelLink(draft, e.target.checked))}
+                aria-label="변경분 스탯 연동"
+              />
+              <b>변경분 스탯 연동</b>
+            </label>
+            <p className="sentlink-note">
+              초기 스탯에 포함된 값입니다. 여기서 바꾸면 기존 대비 차이(Δ)만 스탯에 반영됩니다.
+            </p>
+            <p className="sentlink-note">
+              오인식 수정: 연동 끄기 → 실제 패시브 입력 → 연동 다시 켜기(새 기준점) 후 비교하세요.
+            </p>
+            {linkOn && deltaEntries.length > 0 && (
+              <p className="sentlink-delta">
+                스탯 반영 Δ:{" "}
+                {deltaEntries
+                  .map(([k, v]) => `${FIELD_MAP[k]?.label ?? k} ${v > 0 ? "+" : ""}${v}%p`)
+                  .join(" · ")}
+              </p>
+            )}
+            {linkOn && deltaEntries.length === 0 && (
+              <p className="sentlink-delta off">기준점과 같음 (Δ 0) — 스탯 변화 없음</p>
+            )}
+            {!linkOn && (
+              <p className="sentlink-delta off">연동 꺼짐 — 패시브를 고쳐도 스탯은 변하지 않습니다</p>
+            )}
+            {hasUnmapped && (
+              <p className="sentlink-note">
+                공격력·최대 HP는 센티넬 자체 스탯이라 스탯창에 반영되지 않습니다.
+              </p>
+            )}
           </div>
 
           <div className="passlist">

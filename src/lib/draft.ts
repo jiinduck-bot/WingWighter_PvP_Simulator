@@ -7,6 +7,7 @@ import {
   officialSpiritPatch,
   sentinelApply,
   type DronePick,
+  type SentinelPassivePick,
   type SentinelPick,
   type SpiritPick,
 } from "./wf-engine-link";
@@ -34,6 +35,15 @@ export interface Draft {
   cdSlots: [number, number, number];
   /** v6: 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) 효과 — 최종 피해 ×1.30 */
   set5: boolean;
+  /**
+   * 센티넬 패시브 [변경분 스탯 연동] — 기본 ON.
+   * ON이면 기준점(`baselineSentinelPassives`) 대비 차이(Δ)만 `fields`에 가산된다(2026-12-18).
+   */
+  sentinelLink: boolean;
+  /** 연동 기준점 — 이 시점의 패시브 4칸이 0점(Δ=0). 자동 추출·연동 ON 시점에 잡힌다 */
+  baselineSentinelPassives?: SentinelPassivePick[];
+  /** 연동으로 `fields`에 Δ를 가산하기 전 원본 문자열(키별) — 되돌릴 때 사용 */
+  sentinelFieldBase?: Record<string, string>;
 }
 
 export function emptyDronePick(): DronePick {
@@ -54,6 +64,7 @@ export function emptyDraft(name = ""): Draft {
     sentinelPick: null,
     cdSlots: [0, 0, 0],
     set5: false,
+    sentinelLink: true,
   };
 }
 
@@ -79,6 +90,7 @@ export function draftFromRaw(raw: RawSide, fallbackName = ""): Draft {
 
 /**
  * 초안 → 엔진 입력.
+ * (센티넬 패시브 변경분 Δ는 `fields`에 이미 반영돼 있다 — `sentinelLink`·기준점은 UI 상태 전용)
  *
  * 공식 픽(`spiritPicks`·`dronePicks`·`sentinelPick`)이 있으면 그 값이 엔진 입력으로 들어간다.
  * 예전 저장값(엔진 키만 있는 `spirits`)은 픽이 없는 종류에 한해 기존 실측 상수를 그대로 쓴다.
@@ -457,6 +469,27 @@ function parseDronePicks(input: unknown): DronePick[] {
   return base;
 }
 
+/** 저장값에서 센티넬 패시브 칸 배열 복원 (최대 4칸 · UI 표시·수기 수정용) */
+function parseSentinelPassiveList(input: unknown): SentinelPassivePick[] {
+  const rows: SentinelPassivePick[] = [];
+  if (!Array.isArray(input)) return rows;
+  for (const p of input) {
+    const q = p as { grp?: unknown; grade?: unknown; level?: unknown };
+    const grpRaw = q?.grp;
+    const grp = grpRaw === null || grpRaw === undefined || grpRaw === "" ? null : Number(grpRaw);
+    const grade = String(q?.grade ?? "");
+    if (grp !== null && !SENTINEL_PASSIVE_BY_GRP.has(grp)) continue;
+    if (!(SENTINEL_PASSIVE_GRADES as string[]).includes(grade)) continue;
+    rows.push({
+      grp,
+      grade: grade as SentinelPassiveGrade,
+      level: Math.round(clampNum(q?.level, 1, 10, 1)),
+    });
+    if (rows.length >= 4) break;
+  }
+  return rows;
+}
+
 function parseSentinelPick(input: unknown): SentinelPick | null {
   const o = input as { id?: unknown; level?: unknown; passives?: unknown } | null | undefined;
   if (!o || o.id === null || o.id === undefined) return null;
@@ -465,25 +498,19 @@ function parseSentinelPick(input: unknown): SentinelPick | null {
   const pick: SentinelPick = { id, level: Math.round(clampNum(o.level, 1, 150, 1)) };
   /* 패시브 칸은 UI 표시용 — 저장값을 되살리되 엔진 입력에는 쓰지 않는다.
      grp 가 null 이면 '계열 미확인' 칸(자동 판독이 등급·레벨만 읽은 경우) */
-  if (Array.isArray(o.passives)) {
-    const rows: NonNullable<SentinelPick["passives"]> = [];
-    for (const p of o.passives) {
-      const q = p as { grp?: unknown; grade?: unknown; level?: unknown };
-      const grpRaw = q?.grp;
-      const grp = grpRaw === null || grpRaw === undefined || grpRaw === "" ? null : Number(grpRaw);
-      const grade = String(q?.grade ?? "");
-      if (grp !== null && !SENTINEL_PASSIVE_BY_GRP.has(grp)) continue;
-      if (!(SENTINEL_PASSIVE_GRADES as string[]).includes(grade)) continue;
-      rows.push({
-        grp,
-        grade: grade as SentinelPassiveGrade,
-        level: Math.round(clampNum(q?.level, 1, 10, 1)),
-      });
-      if (rows.length >= 4) break;
-    }
-    if (rows.length > 0) pick.passives = rows;
-  }
+  const rows = parseSentinelPassiveList(o.passives);
+  if (rows.length > 0) pick.passives = rows;
   return pick;
+}
+
+function parseSentinelFieldBase(input: unknown): Record<string, string> | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (v === undefined || v === null) continue;
+    out[k] = String(v);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function normalize(input: unknown): Draft {
@@ -503,6 +530,14 @@ function normalize(input: unknown): Draft {
   d.spiritPicks = parsePicks(o.spiritPicks);
   d.dronePicks = parseDronePicks(o.dronePicks);
   d.sentinelPick = parseSentinelPick(o.sentinelPick);
+  /* 센티넬 패시브 [변경분 스탯 연동] 상태 — 기본 ON */
+  d.sentinelLink = o.sentinelLink === false ? false : true;
+  if (Array.isArray(o.baselineSentinelPassives)) {
+    const base = parseSentinelPassiveList(o.baselineSentinelPassives);
+    if (base.length > 0) d.baselineSentinelPassives = base;
+    else if (o.baselineSentinelPassives.length === 0) d.baselineSentinelPassives = [];
+  }
+  d.sentinelFieldBase = parseSentinelFieldBase(o.sentinelFieldBase);
   if (Array.isArray(o.cdSlots)) {
     d.cdSlots = [
       Number(o.cdSlots[0] ?? 0) || 0,
