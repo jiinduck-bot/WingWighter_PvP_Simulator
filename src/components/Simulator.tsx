@@ -134,6 +134,8 @@ export default function Simulator() {
       setMissing((prev) => ({ ...prev, enemy: miss }));
       setHiddenNotes((prev) => ({ ...prev, enemy: merged.notes }));
     }
+    /* 방금 판독한 쪽을 03 숨은 변수의 기본 탭으로 — 내 스탯을 올렸는데 빈 '상대' 탭이 먼저 보여 누락으로 오해하지 않게 */
+    setHiddenTab(target);
   }, []);
 
   const snapshot: FeedbackSnapshot = m
