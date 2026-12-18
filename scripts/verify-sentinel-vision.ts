@@ -127,6 +127,66 @@ async function main() {
     }
   }
 
+  /* ── [4] 전체화면 스크린샷(945×2048 → 600정규화) — 2026-12-18 이후 UI ──
+     줄 간격이 0.12W 로 좁고(육각끼리 거의 붙음), 줄 맨 앞에 고유 스킬 아이콘(배지 5)이
+     함께 놓여 5칸으로 보인다. 패시브 4칸(배지 10)만 골라 낸다.
+     · 1000019131 아크 라이트: 유저 제보 — 모델이 전부 센티넬 강화/약화로 읽었다.
+     · 1000018976 신속한 깃털: 도감 도장과 같은 18계열 아이콘이 큰 화면에서 나오는지. */
+  const shots: { file: string; title: string; want: string; model: { label: string; grade: "Orange" | "Purple" | "Blue" }[] }[] = [
+    {
+      file: "sentinel-18931.jpg",
+      title: "1000019131 아크 라이트 Lv.150",
+      want: "치료 강화/Orange · 치료 강화/Purple · 명중률/Purple · 치료 약화/Orange",
+      model: [
+        { label: "센티넬 강화", grade: "Orange" },
+        { label: "센티넬 강화", grade: "Purple" },
+        { label: "센티넬 약화", grade: "Purple" },
+        { label: "센티넬 약화", grade: "Orange" },
+      ],
+    },
+    {
+      file: "sentinel-18976.jpg",
+      title: "1000018976 신속한 깃털 Lv.80",
+      want: "크리티컬률/Purple · 공격력/Blue · 연소 강화/Blue · 크리티컬 피해/Blue",
+      model: [
+        { label: "센티넬 강화", grade: "Purple" },
+        { label: "센티넬 강화", grade: "Blue" },
+        { label: "센티넬 약화", grade: "Blue" },
+        { label: "센티넬 약화", grade: "Blue" },
+      ],
+    },
+  ];
+  for (const s of shots) {
+    const file = path.join("scripts", "fixtures", s.file);
+    if (!fs.existsSync(file)) continue;
+    console.log(`\n[4] 전체화면 스크린샷 ${s.title}`);
+    const buf = fs.readFileSync(file);
+    const res = await sharp(buf)
+      .resize({ width: SENTINEL_VISION_WIDTH })
+      .toColourspace("srgb")
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const rows = detectSentinelRowsFromRgb(res.data, res.info.width, res.info.height);
+    check(`줄 검출 (${rows.length})`, rows.length === 1, String(rows.length));
+    const slots = rows[0]?.slots ?? [];
+    check(`4칸 (${slots.length})`, slots.length === 4, String(slots.length));
+    const text = slots.map((x) => `${x.label ?? "-"}/${x.grade ?? "-"}`).join(" · ");
+    check(`판독 ${s.want} (${text})`, text === s.want, text);
+
+    const visionRows = await analyzeSentinelVision([{ mime: "image/jpeg", data: buf.toString("base64") }]);
+    const player = {
+      hidden: {
+        sentinelPassives: s.model.map((m) => ({ label: m.label, grade: m.grade, level: 10 })),
+      },
+    };
+    const corrected = applySentinelVision([player], visionRows);
+    const after = player.hidden.sentinelPassives.map((p) => `${p.label}:${p.grade}:${p.level}`).join(" · ");
+    const wantAfter = slots.map((x) => `${x.label}:${x.grade}:10`).join(" · ");
+    check(`모델 오독(${s.model.map((m) => m.label).join("·")}) → 픽셀 보정 ${corrected}칸`, corrected === 4, String(corrected));
+    check(`최종 (${after})`, after === wantAfter, after);
+  }
+
   console.log(failed === 0 ? "\n결과: 센티넬 패시브 픽셀 판독 전부 통과" : `\n결과: ${failed}건 실패`);  process.exit(failed === 0 ? 0 : 1);
 }
 

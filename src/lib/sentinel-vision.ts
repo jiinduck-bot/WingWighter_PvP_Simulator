@@ -19,6 +19,16 @@
  *   유저 확인 4칸(1000018960: ①센티넬 강화 Blue10 ②센티넬 강화 Orange10 ③치료 강화 Orange10 ④치료 약화 Orange10)은
  *   `npm run verify:vision` 이 픽스처로 계속 검증한다.
  * - 모든 이미지는 폭 600px 로 정규화해 처리한다(프레임·스크린샷 해상도 무관).
+ *
+ * 2026-12-18 수정 — 전체 화면 스크린샷(945×2048: 아크 라이트 1000019131 등)에서 판독이 통째로 빠지던 원인 3가지:
+ *   1) 줄 간격: 전체화면 UI 는 패시브 4칸이 0.12W 안팎으로 붙어 있어(예전 범위 0.15~0.21W 밖)
+ *      `findRows` 가 줄을 아예 못 찾았다 → 간격 후보를 0.09~0.22W 로 넓혔다.
+ *   2) 템플릿: 도감 스프라이트 칸이 아이콘 정중심이 아니었고(오른쪽+아래 ~5px 치우침)
+ *      도감 아이콘이 상세 화면보다 ~1.25배 컸다 → 스프라이트를 정중심으로 다시 잘라 템플릿을 재생성하고,
+ *      대조할 때 위치(±8px)·배율(0.74~1.14)을 같이 훑는 거친→고운 정렬 탐색으로 바꿨다.
+ *      (배율 고정 0.86~1.1 · 이동 ±2px 때는 NCC 0.3~0.6 → 0.6 문턱에 걸려 전부 탈락)
+ *   3) 강화↔약화 쌍은 화살표 방향 차이라 정밀 정렬 후에도 점수차가 0.01~0.03 뿐이다 → 문턱을 0.005 로 맞췄다.
+ *      (아이콘이 아닌 줄은 점수 자체가 0.6 미만이라 걸리지 않는다)
  */
 
 import sharp from "sharp";
@@ -248,8 +258,12 @@ function blobs(mask: Uint8Array, W: number, H: number): Blob[] {
  * 센티넬 패시브 아이콘 줄 — 같은 y(±0.02W)에서 **등간격 격자**에 3~4칸이 놓인 줄을 찾는다.
  *
  * 아이콘 사이에 다른 밝은 조각(아이콘 그림의 일부가 끊어져 따로 잡히는 등)이 끼어들어
- * '연속된 덩어리'만으로는 줄이 끊긴다. 그래서 간격 후보(0.15~0.21W)마다 격자를 그리고
+ * '연속된 덩어리'만으로는 줄이 끊긴다. 그래서 간격 후보(0.09~0.22W)마다 격자를 그리고
  * 격자점에 덩어리가 있는 칸 수가 가장 많은 줄을 고른다.
+ *
+ * 간격 범위를 넓힌 이유(2026-12-18): 전체 화면 스크린샷(945×2048 → 600정규화)에서는
+ * 패시브 4칸이 0.12W 안팎 간격(육각끼리 거의 붙음)으로 놓여, 예전 0.15~0.21W 범위에는
+ * 걸리지 않아 줄을 아예 찾지 못했다(1000019131 아크 라이트 — 픽셀 보정이 통째로 빠짐).
  */
 function findRows(cands: Blob[], W: number): { y: number; centers: { x: number; y: number }[] }[] {
   const rows: { y: number; centers: { x: number; y: number }[] }[] = [];
@@ -271,7 +285,8 @@ function findRows(cands: Blob[], W: number): { y: number; centers: { x: number; 
     for (let i = 0; i < band.length; i++) {
       for (let j = i + 1; j < band.length; j++) {
         const d = band[j].cx - band[i].cx;
-        if (d >= 0.15 * W && d <= 0.21 * W) gaps.add(Math.round(d));
+        if (d >= 0.09 * W && d <= 0.22 * W) gaps.add(Math.round(d));
+        /* (간격 후보 0.09~0.22W: 상세 팝업 0.18W · 전체화면 스크린샷 0.12W 모두 포함) */
       }
     }
     let best: { centers: { x: number; y: number }[]; y: number; err: number } | null = null;
@@ -387,36 +402,61 @@ function matchTemplate(
 ): { id: number | null; label: string | null; score: number; margin: number } {
   const { vec, family, mask } = getTemplates();
   if (!vec.length) return { id: null, label: null, score: 0, margin: 0 };
-  const scales = [0.86, 0.9, 0.94, 0.98, 1.02, 1.06, 1.1];
 
-  /* 1) 중심 미세 보정 — 이 줄의 4칸이 공유하는 이동량을 먼저 고른다(칸마다 다른 이동을 고르면 오판이 생긴다). */
-  let bestShift = { dx: 0, dy: 0, s: -2 };
-  for (let dx = -2; dx <= 2; dx++) {
-    for (let dy = -2; dy <= 2; dy++) {
-      const z = extractPatch(gray, W, H, cx + dx, cy + dy, R, mask);
-      let s = -2;
-      for (let t = 0; t < vec.length; t++) {
-        const tp = vec[t];
-        let acc = 0;
-        for (let m = 0; m < mask.length; m++) acc += z[m] * tp[mask[m]];
-        acc /= mask.length;
-        if (acc > s) s = acc;
+  /* 0) 거친 탐색 — 위치 ±8px(2px 간격) × 배율 0.74~1.14(0.08 간격)를 한꺼번에 훑는다.
+        · 도감(54칸) 템플릿은 상세 화면 아이콘보다 약 1.25배 커서 배율 0.75~0.8에서 맞는다.
+        · 줄의 중심은 덩어리 무게중심이라 몇 px 어긋날 수 있어 위치를 넓게 본다.
+        속도를 위해 마스크는 반걸러 계산한다. */
+  const coarseScales = [0.74, 0.82, 0.9, 0.98, 1.06, 1.14];
+  const coarseStep = 2;
+  const halfMask = Math.ceil(mask.length / 2);
+  let best = { s: -2, dx: 0, dy: 0, k: 1 };
+  const famCoarse = new Map<number, number>();
+  for (let dx = -8; dx <= 8; dx += coarseStep) {
+    for (let dy = -8; dy <= 8; dy += coarseStep) {
+      for (const k of coarseScales) {
+        const z = extractPatch(gray, W, H, cx + dx, cy + dy, R * k, mask);
+        for (let t = 0; t < vec.length; t++) {
+          const tp = vec[t];
+          let s = 0;
+          for (let m = 0; m < mask.length; m += 2) s += z[m] * tp[mask[m]];
+          s /= halfMask;
+          if (s > best.s) best = { s, dx, dy, k };
+          const f = family[t];
+          const cur = famCoarse.get(f);
+          if (cur === undefined || s > cur) famCoarse.set(f, s);
+        }
       }
-      if (s > bestShift.s) bestShift = { dx, dy, s };
     }
   }
 
+  /* 1) 고운 탐색 — 거친 최적 주변을 위치 0.5px·배율 0.01 눈금으로 다듬는다.
+        강화↔약화 쌍은 화살표 방향만 달라 점수차가 0.01~0.04로 작다 — 이 정밀 정렬이 방향을 가른다.
+        거친 상위 4계열의 예시만 대조한다. */
+  const shortlist = [...famCoarse.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map((x) => x[0]);
+  const fineScales: number[] = [];
+  for (let i = -4; i <= 4; i++) fineScales.push(best.k + i * 0.01);
+  const fineShifts = [-1, -0.5, 0, 0.5, 1];
   const famScore = new Map<number, number>();
-  for (const k of scales) {
-    const z = extractPatch(gray, W, H, cx + bestShift.dx, cy + bestShift.dy, R * k, mask);
-    for (let t = 0; t < vec.length; t++) {
-      const tp = vec[t];
-      let s = 0;
-      for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
-      s /= mask.length;
-      const f = family[t];
-      const cur = famScore.get(f);
-      if (cur === undefined || s > cur) famScore.set(f, s);
+  for (const dx of fineShifts) {
+    for (const dy of fineShifts) {
+      for (const k of fineScales) {
+        if (k <= 0.3) continue;
+        const z = extractPatch(gray, W, H, cx + best.dx + dx, cy + best.dy + dy, R * k, mask);
+        for (let t = 0; t < vec.length; t++) {
+          const f = family[t];
+          if (shortlist.indexOf(f) < 0) continue;
+          const tp = vec[t];
+          let s = 0;
+          for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
+          s /= mask.length;
+          const cur = famScore.get(f);
+          if (cur === undefined || s > cur) famScore.set(f, s);
+        }
+      }
     }
   }
   let bi = 0;
@@ -462,8 +502,12 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
     r.centers.forEach((c, i) => {
       const g = detectGrade(rgb, W, H, c.x, c.y);
       const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
-      /* 18계열 템플릿에서는 계열 간 여유가 줄어든다 — 실화면 예시 점수(0.9 이상)에 맞춰 문턱을 올린다 */
-      const confident = m.score >= 0.6 && m.margin >= 0.03;
+      /* 18계열 템플릿에서는 계열 간 여유가 줄어든다 — 실화면 예시 점수(0.9 이상)에 맞춰 문턱을 올린다.
+         강화↔약화 쌍은 화살표 방향만 달라 점수차(margin)가 0.01~0.03으로 작다
+         (2026-12-18 실측: 1000019131 4칸 0.007·0.008·0.122·0.029 / 18960 4칸 0.020·0.030·0.013·0.022).
+         반면 다른 계열과의 차이는 0.1 이상이고, 아이콘이 아닌 줄은 점수 자체가 0.6 미만이라
+         0.6 + 0.005 로 판정한다. */
+      const confident = m.score >= 0.6 && m.margin >= 0.005;
       /* 레벨 배지(육각 왼쪽 위 검은 원) 숫자 — 픽셀로 확실히 읽힐 때만 */
       let level: number | null = null;
       try {

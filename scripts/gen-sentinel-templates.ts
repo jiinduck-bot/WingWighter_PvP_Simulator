@@ -10,6 +10,11 @@
  *
  * 도감 목록 순서 = 게임 내부 계열 번호 내림차순(치료 약화 → … → 공격력) — 18계열 1:1.
  * 같은 계열이 등급만 다르게 3번 나오므로 3장을 정렬·평균해 템플릿 1개로 만든다(등급 무관 판독의 근거).
+ *
+ * 2026-12-18 수정: 스프라이트 칸을 **육각형 정중심**으로 다시 잘라 놓았다(이전 칸은
+ * 기준점이 아이콘 중심에서 오른쪽+아래로 ~5px 어긋나 템플릿이 줌인·치우쳐 있었다 →
+ * 상세 화면 NCC가 0.3~0.5로 낮아 판독이 모델값으로 남았다). cells.json 의 x,y 는
+ * 원본 도감 영상(590px 폭) 프레임 안의 아이콘 중심 좌표다.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -50,6 +55,7 @@ const LABELS: { grp: number; ko: string; en: string; art: string }[] = [
 interface CellMeta {
   index: number;
   file: string;
+  /** 원본 프레임(590px 폭) 안 아이콘 중심 좌표 */
   x: number;
   y: number;
 }
@@ -149,11 +155,14 @@ async function main() {
      도감 화면과 상세 화면은 아이콘 배율·배지 크기가 달라, 자주 보는 4계열은
      상세 화면 픽스처(2026-12-17 유저 확인값)에서 뽑은 예시를 하나씩 더 넣는다. */
   const liveFixture = path.join("scripts", "fixtures", "sentinel-18960.jpg");
+  /* 좌표는 육각형 수직 변의 중점으로 잡은 **아이콘 중심**(2026-12-18 보정).
+     예전 좌표(1011~1014)는 덩어리 무게중심이라 아이콘 중심보다 ~6px 위였고,
+     그 예시를 그대로 쓰면 같은 화면에서도 정렬이 어긋났다. */
   const LIVE: { cx: number; cy: number; family: number }[] = [
-    { cx: 137, cy: 1011, family: 4 }, // 센티넬 강화 Blue 10
-    { cx: 245, cy: 1011, family: 4 }, // 센티넬 강화 Orange 10
-    { cx: 353, cy: 1014, family: 2 }, // 치료 강화 Orange 10
-    { cx: 461, cy: 1013, family: 1 }, // 치료 약화 Orange 10
+    { cx: 136.5, cy: 1017.5, family: 4 }, // 센티넬 강화 Blue 10
+    { cx: 244, cy: 1017.5, family: 4 }, // 센티넬 강화 Orange 10
+    { cx: 351.5, cy: 1018, family: 2 }, // 치료 강화 Orange 10
+    { cx: 458.5, cy: 1017.5, family: 1 }, // 치료 약화 Orange 10
   ];
   const liveVecs: { vec: Float32Array; family: number }[] = [];
   if (fs.existsSync(liveFixture)) {
