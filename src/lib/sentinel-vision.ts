@@ -63,6 +63,7 @@ const LABEL_BY_ID = new Map<number, SentinelLabelDef>(SENTINEL_LABELS.map((l) =>
 
 let TPL_CACHE: { vec: Float32Array; family: number }[] | null = null;
 let MASK_CACHE: Int32Array | null = null;
+let SUBMASK_CACHE: Int32Array | null = null;
 
 /**
  * 템플릿 뱅크 — 계열(1~18)마다 예시 패치가 1~2장씩 있다.
@@ -70,9 +71,14 @@ let MASK_CACHE: Int32Array | null = null;
  *   · `live`    : 센티넬 상세 화면 4칸(유저 확인값) — 가장 자주 보는 계열의 실화면 기준
  * 같은 계열의 예시 중 **가장 잘 맞는 하나**를 그 계열의 점수로 쓴다(등급·화면 배율 차이 흡수).
  */
-function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Array } {
+function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Array; subMask: Int32Array } {
   if (TPL_CACHE && MASK_CACHE) {
-    return { vec: TPL_CACHE.map((x) => x.vec), family: TPL_CACHE.map((x) => x.family), mask: MASK_CACHE };
+    if (!SUBMASK_CACHE) {
+      const sub: number[] = [];
+      for (let i = 0; i < MASK_CACHE.length; i += 4) sub.push(MASK_CACHE[i]);
+      SUBMASK_CACHE = Int32Array.from(sub);
+    }
+    return { vec: TPL_CACHE.map((x) => x.vec), family: TPL_CACHE.map((x) => x.family), mask: MASK_CACHE, subMask: SUBMASK_CACHE };
   }
   const bytes = Buffer.from(templateData.data, "base64");
   const q = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -104,7 +110,10 @@ function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Arr
   }
   TPL_CACHE = bank;
   MASK_CACHE = mask;
-  return { vec: bank.map((x) => x.vec), family: bank.map((x) => x.family), mask };
+  const sub: number[] = [];
+  for (let i = 0; i < mask.length; i += 4) sub.push(mask[i]);
+  SUBMASK_CACHE = Int32Array.from(sub);
+  return { vec: bank.map((x) => x.vec), family: bank.map((x) => x.family), mask, subMask: SUBMASK_CACHE };
 }
 
 export interface SentinelVisionSlot {
@@ -272,12 +281,12 @@ function findRows(cands: Blob[], W: number): { y: number; centers: { x: number; 
   const filtered = cands.filter((b) => b.bw >= 0.02 * W && b.bw <= 0.12 * W && b.bh >= 0.015 * W && b.bh <= 0.1 * W);
   const tol = 0.02 * W;
 
-  /* y 밴드로 나누기 */
-  const used = new Set<Blob>();
+  /* y 밴드로 나누기 — 예전에는 한 밴드를 쓴 덩어리를 used 로 빼서 다시 안 봤는데,
+     재압축(JPEG)된 화면에서는 아이콘 위·아래 조각이 따로 잡혀 가짜 밴드가 먼저 good row 의
+     덩어리를 먹어버렸다(→ 진짜 아이콘 중심 줄을 놓침). 이제 모든 시드를 보고,
+     줄은 중심 좌표로만 중복 제거한다. 정상 줄인지는 detectSentinelRowsFromRgb 가 대조로 가린다. */
   for (const seed of filtered) {
-    if (used.has(seed)) continue;
     const band = filtered.filter((b) => Math.abs(b.cy - seed.cy) < tol).sort((a, b) => a.cx - b.cx);
-    band.forEach((b) => used.add(b));
     if (band.length < 3) continue;
 
     /* 간격 후보 */
@@ -315,7 +324,13 @@ function findRows(cands: Blob[], W: number): { y: number; centers: { x: number; 
     if (rows.some((r) => `${Math.round(r.y)}:${Math.round(r.centers[0].x)}:${r.centers.length}` === key)) continue;
     rows.push({ y: best.y, centers: best.centers.map((c) => ({ x: c.x, y: c.y })) });
   }
-  return rows;
+  /* 같은 줄이 y 만 살짝 다른 후보로 여러 번 나오면(±4px) 한 번만 남긴다 */
+  const dedup: typeof rows = [];
+  for (const r of rows) {
+    if (dedup.some((q) => Math.abs(q.y - r.y) < 4 && q.centers.length === r.centers.length && Math.abs(q.centers[0].x - r.centers[0].x) < 6)) continue;
+    dedup.push(r);
+  }
+  return dedup;
 }
 
 /** 육각 테두리 색 → 등급 */
@@ -400,27 +415,26 @@ function matchTemplate(
   cy: number,
   R: number,
 ): { id: number | null; label: string | null; score: number; margin: number } {
-  const { vec, family, mask } = getTemplates();
+  const { vec, family, mask, subMask } = getTemplates();
   if (!vec.length) return { id: null, label: null, score: 0, margin: 0 };
 
-  /* 0) 거친 탐색 — 위치 ±8px(2px 간격) × 배율 0.74~1.14(0.08 간격)를 한꺼번에 훑는다.
+  /* 0) 거친 탐색 — 위치 ±8px(2px 간격) × 배율 0.74~1.14(0.10 간격)를 한꺼번에 훑는다.
         · 도감(54칸) 템플릿은 상세 화면 아이콘보다 약 1.25배 커서 배율 0.75~0.8에서 맞는다.
         · 줄의 중심은 덩어리 무게중심이라 몇 px 어긋날 수 있어 위치를 넓게 본다.
-        속도를 위해 마스크는 반걸러 계산한다. */
-  const coarseScales = [0.74, 0.82, 0.9, 0.98, 1.06, 1.14];
+        속도를 위해 거친 탐색은 마스크를 1/4 로 걸러(subMask) 계산한다. */
+  const coarseScales = [0.74, 0.84, 0.94, 1.04, 1.14];
   const coarseStep = 2;
-  const halfMask = Math.ceil(mask.length / 2);
   let best = { s: -2, dx: 0, dy: 0, k: 1 };
   const famCoarse = new Map<number, number>();
   for (let dx = -8; dx <= 8; dx += coarseStep) {
     for (let dy = -8; dy <= 8; dy += coarseStep) {
       for (const k of coarseScales) {
-        const z = extractPatch(gray, W, H, cx + dx, cy + dy, R * k, mask);
+        const z = extractPatch(gray, W, H, cx + dx, cy + dy, R * k, subMask);
         for (let t = 0; t < vec.length; t++) {
           const tp = vec[t];
           let s = 0;
-          for (let m = 0; m < mask.length; m += 2) s += z[m] * tp[mask[m]];
-          s /= halfMask;
+          for (let m = 0; m < subMask.length; m++) s += z[m] * tp[subMask[m]];
+          s /= subMask.length;
           if (s > best.s) best = { s, dx, dy, k };
           const f = family[t];
           const cur = famCoarse.get(f);
@@ -437,6 +451,8 @@ function matchTemplate(
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4)
     .map((x) => x[0]);
+  const shortT: number[] = [];
+  for (let t = 0; t < vec.length; t++) if (shortlist.indexOf(family[t]) >= 0) shortT.push(t);
   const fineScales: number[] = [];
   for (let i = -4; i <= 4; i++) fineScales.push(best.k + i * 0.01);
   const fineShifts = [-1, -0.5, 0, 0.5, 1];
@@ -446,13 +462,12 @@ function matchTemplate(
       for (const k of fineScales) {
         if (k <= 0.3) continue;
         const z = extractPatch(gray, W, H, cx + best.dx + dx, cy + best.dy + dy, R * k, mask);
-        for (let t = 0; t < vec.length; t++) {
-          const f = family[t];
-          if (shortlist.indexOf(f) < 0) continue;
+        for (const t of shortT) {
           const tp = vec[t];
           let s = 0;
           for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
           s /= mask.length;
+          const f = family[t];
           const cur = famScore.get(f);
           if (cur === undefined || s > cur) famScore.set(f, s);
         }
@@ -488,6 +503,7 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
   const rows = findRows(blobs(mask, W, H), W);
   const out: Omit<SentinelVisionRow, "frame">[] = [];
   for (const r of rows) {
+    if (r.centers.length < 3 || r.centers.length > 4) continue;
     /* 한 칸(대개 마지막 칸)의 그림 덩어리가 배지·테두리와 붙어 크기 조건에서 빠지면
        등간격을 외삽해 그 자리도 본다 — 이 칸이 빠지면 모델의 강화/약화 오독이 그대로 남는다. */
     if (r.centers.length === 3) {
@@ -495,12 +511,22 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
       const next = r.centers[2].x + gap;
       if (next < W - 4) r.centers.push({ x: next, y: r.centers[2].y });
     }
+    /* 한 줄의 아이콘은 같은 y(가로줄) — 조각 중심이 섞여 한 칸만 y가 몇 px 튀는 경우를
+       줄의 중간값 y로 맞춰준다(예: 199,723 처럼 위 조각이 먼저 걸린 칸). */
+    const ys = r.centers.map((c) => c.y).sort((a, b) => a - b);
+    const midY = ys.length % 2 ? ys[(ys.length - 1) / 2] : (ys[ys.length / 2 - 1] + ys[ys.length / 2]) / 2;
+    for (const c of r.centers) c.y = midY;
     const slots: SentinelVisionSlot[] = [];
     let q = 0;
     let labels = 0;
     let grades = 0;
+    /* 등급(육각 테두리 색) 판정은 싸다 — 먼저 재고, 3칸 미만이면 대조(비싼 matchTemplate)를 건너뛴다.
+       findRows 가 이제 여러 후보 줄을 내놓으므로(재압축 화면의 파편 줄 포함) 이 선별이 필수다. */
+    const gradesOf = r.centers.map((c) => detectGrade(rgb, W, H, c.x, c.y));
+    for (const g of gradesOf) if (g.grade) grades++;
+    if (grades < 3) continue;
     r.centers.forEach((c, i) => {
-      const g = detectGrade(rgb, W, H, c.x, c.y);
+      const g = gradesOf[i];
       const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
       /* 18계열 템플릿에서는 계열 간 여유가 줄어든다 — 실화면 예시 점수(0.9 이상)에 맞춰 문턱을 올린다.
          강화↔약화 쌍은 화살표 방향만 달라 점수차(margin)가 0.01~0.03으로 작다
@@ -517,7 +543,6 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
       } catch {
         level = null;
       }
-      if (g.grade) grades++;
       if (g.grade && m.label && confident) {
         labels++;
         q += m.score;
@@ -536,7 +561,15 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
       });
     });
     /* 등급 3칸 이상 + 계열 2칸 이상이면 센티넬 패시브 줄로 본다 */
-    if (grades < 3 || labels < 2) continue;    out.push({ y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 });
+    if (grades < 3 || labels < 2) continue;
+    out.push({ y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 });
+  }
+  /* 같은 화면에서 잡힌 여러 후보 줄 중 품질이 가장 좋은 한 줄만 남긴다(한 화면에 패시브 줄은 하나).
+     재압축 화면에서 파편 줄이 일부 칸만 맞힐 수 있으므로 섞지 않는다. */
+  if (out.length > 1) {
+    let bi = 0;
+    for (let k = 1; k < out.length; k++) if (out[k].quality > out[bi].quality) bi = k;
+    return [out[bi]];
   }
   return out;
 }
@@ -569,6 +602,9 @@ export async function analyzeSentinelVision(images: VisionImageLike[]): Promise<
     } catch {
       /* 한 장의 실패가 전체를 막지 않게 */
     }
+    /* 이미 충분히 좋은 줄(칸 3개 이상 계열 확정 · 품질 0.75 이상)을 찾으면 남은 장은 건너뛴다 —
+       영상 26장이면 한 장당 ~0.8초라 꼭 필요하다. */
+    if (all.some((r) => r.slots.filter((s) => s.label).length >= 3 && r.quality >= 0.75)) break;
   }
   const bySig = new Map<string, SentinelVisionRow>();
   for (const r of all) {
