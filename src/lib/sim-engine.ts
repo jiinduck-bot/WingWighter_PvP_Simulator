@@ -1,5 +1,55 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v5.3
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v6.3 (2층)
+ *
+ * v6.3(2026-12-18): 실전 9판 로그 2층 보정 — v6.2 공개데이터 위에서 실측 계수·발동 시각을 다시 맞췄다.
+ *   ① 센티넬 액티브 피해 — wfdb `dam`은 (%×100) 배율(1560% = 15.6)이라 /100을 제거.
+ *      기준 공격력을 atkBase(CP^0.72)에서 CP^0.5(SENT_ATK_K×sqrt(CP/1e6), 450)로 교체, PVP 배율(pvpF) 비적용.
+ *      19050 헤비 갑옷 20,674(방패 후) · 19054 야만의 갑 6,614 · 19058 폭풍의 날개 6,768(방패 후) ·
+ *      19068 갈퀴 발톱 42,109(2.00초)/33,354(4.00·6.00초 = ×0.7921 아크 창)을 ±9% 안에서 재현.
+ *   ② 기혼 주기 피해(선령)도 같은 CP^0.5 기준 공격력으로(19050 3,070 · 19057 2,792/cast).
+ *   ③ 연소 채널 — CP^0.332 기준율(3371) × (연소강화/연소약화)^0.44 × (1+리치) × 5세트 ×
+ *      (최근 5초 연소 드론 발동 수/6) × (1+0.25×가연성층). 연소강화 100% 캡·기수 계수 폐기.
+ *      19054 702 → 19056 1,051→6,611 → 19058 1,245→11,912 → 19070 A 13,592/B 28,625 → 19068 B 17,216 을 ±20% 내.
+ *   ④ 아크 라이트 창의 첫 발동을 4.00초로 교정(k≥1) — 19056(3.76초 미발동)·19059(4.00~)·19068(4.00·6.00)·19070(4/8/12/16/20).
+ *   * 남은 잔차: 짧은 전투의 연속 레이트 모델(첫 일제사격), 저CP 계정 무기계수, 19068 드론 +2.9×,
+ *     19070 상대 연소 −25%·무기/드론 −18/−25% → 19070 승패 뒤집힘은 미해결.
+ *
+ * v6.2(2026-12-18): 공개 데이터(`wfdb.json` = wingfighter.uy.sg)의 **속성 총람 밖 전투 효과 전수 선반영**.
+ *   ① 드론 27종 액티브 rider — 전기 피해 증가(오리온45+독수리25+키클롭스15) · 드론 크리율(사냥꾼·닌자) ·
+ *      리치 연소 +15% · 궁수자리 가연성(+25%/층×6, 8급) · 거문고·지옥견 연소층 비례 스킬 피해 ·
+ *      화로 쿨−10% · 연소 드론의 적 반사층 해제 · 공작 반사 피해↑ · 극락조 최대 HP↑ · 두루미 방어↑ ·
+ *      유니콘·메두사·수비수·기사 피해 실드 · 사절·척후 방격 +100.
+ *   ② 센티넬 21종 액티브 — 공격형 센티넬 전종(cd 마다 dam% 피해)을 sentCd/sentDam 으로.
+ *   ③ 기혼 45종 — 전투 시작 스탯 가산·주기 스택·주기 피해(선령)·조건부(참고) 전수.
+ *   ④ 연소 채널: v6.1 시간 램프 → 드론 발동 횟수 기반 스택 모델(B/6 × (1+0.25F))로 교체.
+ *      드론 화력 DRONE_K_W 1.0 → 0.8 (독수리 전기 +25% 선반영으로 전기 3드론 팬의 드론 채널 보정).
+ *   * 남은 미확인: 센티넬 19068 갈퀴 발톱 42,109(모델의 −45%) · 연소 틱 후반부(스택 모델이 −10~30%) ·
+ *     조건부 rider(하피·히드라·검투사 평탄 공격력·추가 연소층) — 아래 헤더의 v6.1 이전 이력은 그대로 유지.
+ *
+ * v6.1(2026-12-18): 인게임 `전투 속성 (i)` 툴팁(회피·크리 PvP 상한 80%, 전기·연소·반사 강화 최대 100%)과
+ * 실전 9판(19050·19052·19054·19056·19057·19058·19059·19068·19070)으로 검증한 보정.
+ * ① 크리 확률 = (내 크리티컬률 − 상대 크리티컬 저항)/100 + (무기별 크리티컬률 − 상대 무기별 크리티컬 저항)/100,
+ *    상한 80%. 전투속성과 특수속성(무기별)은 별개 항으로 합산된다 — 19058 상대(전투속성 −8%인데 무기 크리 3/19),
+ *    19070 나(104.2+38.4−23 → 캡 80%, 실측 43/64=67.2%). 전투기·갑옷은 전투속성만(무기별 값 없음).
+ * ② 아크 창·수령 비상 실드는 별도 곱이 아니라 피감 분모 풀에 **더한다**: 1/(1 + Σ피감/100 + s_arc + s_shield),
+ *    s = 표기% × WIN_POOL_K(0.033). 19070 겹침 ×0.5085/0.5630(역수합산)·단독 ×0.7751/0.8112·×0.5963/0.6479.
+ * ③ 치유는 4.0초 주기 **이벤트**(4·8·12…) — 아크/격노 센티넬 힐(K=1.0, 아크 ×1.5, 5세트 ×1.3).
+ *    무당벌레 「비상 리페어」는 최대HP×%×(1+(치유강화−상대 치유약화)/100)로 치료배율을 곱한다(19070 357,726).
+ * ④ 연소 강화는 툴팁대로 최대 100%까지만 적용, 연소·드론 계수는 9판 대조로 재보정.
+ *
+ * v6.0(2026-12-18): 새 실전 로그 7판(19050·19052·19054·19056·19057·19058·19059)에서 확정된 규칙.
+ * ① 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) — 최종 피해 ×1.30 별도 곱(무기·전투기·드론·연소·반사,
+ *    0.00초~종료 상시). 입력 `set5`.
+ * ② 수령 「비상 실드」 — 0초부터 정적 battleDr로 넣지 않고, HP가 문턱(스킬1급 30% / 2급 35.5%) 이하로 내려간
+ *    시점부터 발동. 발동 후 **비연소 채널만** `(1−shield/100)×(1−광룡/100)`(실측 ×0.5846 정합) 감소, 연소는 면제.
+ *    입력 `shield`, `shieldTrig`, `gwangryong`.
+ * ③ 독갈 「오버로드」 — 전투 시작 크리티컬 피해 가산(예: LV.4 +24%p). 입력 `dokgal`.
+ * ④ 성사 — 연소 드론 3기 미만이면 발동 0. 연소 채널은 연소 드론 보유 시에만(유령 연소 제거). 입력 `burnDrones`.
+ * ⑤ 드론 — 크리 배율 ×2.50(독수리 '전기 폭상 +50%' 포함 시), 오리온 +45%, 용자리 감전 +90%(스킬·층),
+ *    화로자리 쿨 −10%, 용제(적 HP 60%↑ +표기%)는 조건부, 아크 라이트 창 실효 ×0.773, 폭풍의 날개 창 실효 ×0.908.
+ *    입력 `orionUp`·`dracoShock`·`aquilaCritDmg`·`yongje`·`droneCritP`.
+ * ⑥ 방어 격파 분모 D=1,000(선형 1+Δ/1,000, 완만 하한 폐기) · 드론도 같은 방격 계수(입력 `droneBreak`로 on/off) ·
+ *    무기별 피해 감소 `×(1−x/100)` 별도 곱 · 공중 피감은 선택 입력 `airDown`(공격 측 무기·전투기 방어 풀에 합산).
  *
  * v5.3(2026-12-17): 18927(빨뚜 vs Nebulus · 마안 Lv.16) A/B 판독으로 검증한 안전 보정 3종 + 마안.
  * ① B2 크리 실효식 — 크리 확률 `(내 크리−상대 크리저항)/상대 크리저항`(기존 /100), 기대계수
@@ -12,7 +62,7 @@
  *    연소 치명타 +스킬%(연소 치명타 배율 3.0). 18927 연소 정상상태 틱 12,663 → 23,526(×1.858) 재현.
  * 12개 프리셋 승률은 전부 그대로이고, 격추 시각만 실측10 27.0 → 28.5초 등 ±1.5초 이내로 움직인다.
  *
- * `mini-apps/wingfighter-pvp-sim/index.html` 의 WF-ENGINE(2026-12-17 v5.3)을
+ * `mini-apps/wingfighter-pvp-sim/index.html` 의 WF-ENGINE(2026-12-18 v6.0)을
  * 공식·상수·프리셋 하나도 바꾸지 않고 그대로 옮긴 포팅본입니다.
  * `npm run verify`(scripts/verify-parity.ts)가 원본과 모든 숫자가 같은지 검증합니다.
  *
@@ -77,6 +127,22 @@ export const CONST = {
   CH_W: 0.47,
   CH_D: 0.28,
   CH_B: 0.25,
+  /* ── v6 (12/18 새 실전 7판) ─────────────────────────────────── */
+  /** 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) 최종 피해 별도 곱 — 19051↔19052 A/B 15건 평균 ×1.29975 */
+  SET5_MULT: 1.3,
+  /** 아크 라이트 감소 창의 실효 배율 — 19059 4.04~4.44초 실측 ×0.773 (표기 15%) */
+  ARC_EFF: 0.773,
+  /** 폭풍의 날개 「방해 사격」 대상 피해증가 −15% 창의 실효 배율 — 19058 6.12·6.24초 ×0.908 */
+  STORM_EFF: 0.908,
+  /** 폭풍의 날개 주기(초) — 19058 6.00초 1회, 2.1초 지속 */
+  STORM_PERIOD: 6.0,
+  STORM_DUR: 2.1,
+  /** 용제 「포화 사격」 조건 — 적 HP 60% 이상일 때 모든 적 피해 증가 */
+  YONGJE_TRIG: 0.6,
+  /** 드론 크리 기본 배율(공개 상수) — 독수리 '전기 폭상 +50%'가 붙으면 2.50 */
+  DRONE_CRIT_BASE: 2.0,
+  /** 드론 크리 확률(잠정) — 7판 관측 5/118타(4.2%) · 19057 2/16 · 19050 1/24 · 19056 1/18 · 19058 1/27 */
+  DRONE_CRIT_P: 0.042,
   /** 방어 격파 1당 무기 피해 1/250 — 12/14 실측8 역산 */
   BREAK_DIV: 250,
   /** 무기 채널 방어 격파 하한 */
@@ -113,23 +179,23 @@ export const CONST = {
   /** 전투기·갑옷 화력 / 3무기 화력 — 실측9 5,803÷2.00s ÷ 30,092/s, 7,254÷3.62s */
   FIGHTER_R: 0.0924,
   ARMOR_R: 0.063,
-  /** 방격 1점 = 0.05% — 실측 6값 ±0.45% 재현 */
-  BREAK_DIV_W: 2000,
+  /** 방어 격파 1점 = 0.1% (v6: D=1,000) — 19050 Grus +100 방어 스텝 0.91770/0.91031 소수 5자리 일치 */
+  BREAK_DIV_W: 1000,
   /** 실측 Δ −491~+591 → 0.75~1.30, 클램프 미발동 */
   BREAK_LO_W: 0.25,
   BREAK_HI_W: 4.0,
   /** 아크 라이트 스킬 주기(힐 로그 4.00/8.00/12.00/16.00) */
   ARC_PERIOD: 4.0,
-  /** 감소 창 지속 — 4.04~6.16초 실측 */
-  ARC_DUR: 2.3,
+  /** 감소 창 지속 — 공개 데이터 2.1초 (v6: 19059 4.00~5.00 창) */
+  ARC_DUR: 2.1,
   /** 아크 창 피감 기본값(%) — 실측 18.7(빨뚜) / 24.3(상대) */
   ARC_DR_DEF: 20,
-  /** 수령 비상 실드 발동 HP 비율 */
-  SHIELD_TRIG: 0.465,
+  /** 수령 비상 실드 발동 HP 비율 기본값 — 스킬 1급 30% (2급 35.5%는 `shieldTrig` 입력) */
+  SHIELD_TRIG: 0.3,
   /** 비상 리페어 발동 HP 비율 */
   REPAIR_TRIG: 0.3,
-  /** CP 기준 드론 화력 보정 — 실측9 양쪽 1.63 / 1.51 */
-  DRONE_K_W: 1.57,
+  /** CP 기준 드론 화력 보정 — 실측9 양쪽 1.63 / 1.51 → v6.1 9판 채널 대조로 1.0 (19070 +48% → ±20% 권) */
+  DRONE_K_W: 0.8,
   /** 연소 도트 계수 — 포화 틱 60,080 / 29,563 재현 */
   BURN_K_W: 0.411,
   /** (연소강화/연소약화)^0.44 — 실측9 두 채널 ±1% */
@@ -154,10 +220,51 @@ export const CONST = {
   SEN_PERIOD: 2.76,
   /** 성사 1중첩당 드론 화력 — 실측9 스킬 ×1.30 / 일반 ×0.893 혼합 1.08 */
   DRONE_STACK: 0.027,
-  /** 무기 모드 센티넬 힐 배율 — 실측9 105,268/4s · 90,662/4s */
-  HEAL_K_W: 2.0,
+  /** 무기 모드 센티넬 힐 배율 — v6.1: 4초 이벤트 기준 K=1.0 (19050 11,095 · 19052 14,423 · 19058 6,279 · 19059 13,068)
+   *  이전 v5의 연속 레이트 ×2.0은 4초 이벤트로 바꾸면서 1.0으로 내렸다. */
+  HEAL_K_W: 1.0,
+  /** v6.1 아크 라이트 힐 보정 — 아크 힐은 격노 기준의 ×1.5 (19068 47,176 · 19070 118,714/65,947). */
+  ARC_HEAL_R: 1.5,
+  /* ── v6.1 (12/18 실전 9판 + 전투속성 툴팁) ─────────────────── */
+  /** 전투속성 크리티컬률 PvP 상한(툴팁 80%) */
+  CRIT_CAP: 0.8,
+  /** 창(아크·수령) 항을 피감 분모 풀에 더하는 계수 — s = WIN_POOL_K × 표기 % (아크 15→0.495 · 수령 35→1.155) */
+  WIN_POOL_K: 0.033,
+  /** 아크 라이트 「철벽 유지」 최종 피해 감소 표기 % */
+  ARC_WIN_PCT: 15,
+  /** 툴팁: 연소 강화는 최대 100%까지 적용 */
+  BURN_UP_CAP: 100,
+  /** v6.1 연소 스택 램프 시상수(초) — 관측 틱: 0.2초 0.08~0.16 · 1.24초 0.35~0.50 · 3.3초 이후 1.0 (1−e^(−t/τ)) */
+  BURN_RAMP_TAU: 2.3,
+  /** v6.1 연소 드론 기수 계수 — 1기 0.4 · 2기 0.7 · 3기 1.0 (19050·52·54 1기 조합이 공식의 0.39배) */
+  BURN_COUNT_1: 0.4,
+  BURN_COUNT_2: 0.7,
+  /** v6.1 무기 모드 연소 — 9판 대조로 재보정: K 0.25 · 지수 0.7 · 약화 추가 감쇠는 지수에 흡수(0) */
+  BURN_K_W_V61: 0.25,
+  BURN_EXP_V61: 0.7,
   /** 구사일생 회복 = 최대HP 57.1% — 실측 713,743 / 1,250,206 */
   CD_RATE_W: 0.571,
+  /* ── v6.2 공개데이터(속성 총람 밖) 선반영 상수 ─────────────────── */
+  /** 센티넬 액티브 피해 계수 — 피해 = K × atkBase × 공격력 배율 × 피감풀 × 5세트 × 센티넬 강/약 × (dam%/100)
+   *  19050 헤비 갑옷(3110%) 20,674 · 19054 야만의 갑(750%) 6,614 · 19058 폭풍의 날개(1325%) 6,768 역산 ≈0.078
+   *  (19068 갈퀴 발톱 42,109는 이 계수로는 −45% — 그 계정 센티넬 공격력이 따로 크거나 미지 요인) */
+  SENT_ACT_K: 0.078,
+  /** v6.2 연소 스택 모델 보정 배율 (스택 모델로 바꾸면서 재보정) */
+  BURN_V62_K: 1.0,
+  /** 기혼 주기 피해 계수 — 선령(290%/2초) 19050 3,070 · 19057 2,792 역산 ≈0.078 (PVP 배율 비적용) */
+  SP_DMG_K: 0.078,
+  /* ── v6.3 2층(실전 9판 로그) 보정 상수 ───────────────────────────
+     센티넬 액티브·기혼 주기 피해는 CP^0.72(atkBase)가 아니라 CP^0.5 스케일이다.
+     19050 헤비 갑옷 20,674(방패 후) · 19054 야만의 갑 6,614 · 19058 폭풍의 날개 6,768(방패 후) ·
+     19068 갈퀴 발톱 42,109/33,354(아크 창) 네 발사가 같은 K로 ±9% 안에 든다.
+     피해 = K × sqrt(CP/1e6) × atkMult × 피감풀 × 5세트 × 센티넬 강/약 × dam(배율; 1560% = 15.6) [× 창].
+     PVP 배율(1+3·Δpvp%)은 센티넬 액티브에는 곱하지 않는다(19050 pvpF 0.5845 제외해야 19054·58과 한 K). */
+  SENT_ATK_K: 450,
+  /** v6.3 연소 채널 — 기준 연소율 = K × CP^0.332 × atkMult × (연소강화/연소약화)^0.44 × (1+리치) × 5세트.
+   *  7판(19050·54·56·58·68·70A·70B) 스택-정상 틱 실측 회귀, 잔차 ±20%. 스택 수·가연성은 simulate의 burnFactor. */
+  BURN_CP_K: 3371,
+  BURN_CP_EXP: 0.332,
+  BURN_EXP_V63: 0.44,
 
   /* ── v5.1 (12/14 실측10 THE HUMØNGØUƧ) 극한 구간 보정 ──────────────
      상대가 물방 4,750(내 물격 2,987 → Δ −1,763)에 연소약화 521.03%(내 연소강화 366.73
@@ -225,7 +332,8 @@ export function sentinelDef(key: SentinelKey, mods?: SentinelMods | null): Senti
 export const SENTINELS: Record<SentinelKey, SentinelDef> = {
   arc: { name: "아크 라이트", short: "아크", healBase: 1.0, healUp: 0, dr: 0.15, dmgBoost: 0, skill: 0, healCut: 0 },
   rage: { name: "격노의 살육", short: "격노", healBase: 1.29, healUp: 50, dr: 0, dmgBoost: 0, skill: 0, healCut: 0 },
-  storm: { name: "폭풍의 날개", short: "폭풍", healBase: 0, healUp: 0, dr: 0, dmgBoost: 0.06, skill: 0, healCut: 0 },
+  /* v6: 폴풍의 날개는 창(6초 주기·2.1초 ×0.908)으로 모델 — 구 dmgBoost 0.06 상시 가산은 제거 */
+  storm: { name: "폭풍의 날개", short: "폭풍", healBase: 0, healUp: 0, dr: 0, dmgBoost: 0, skill: 0, healCut: 0 },
   sky: {
     name: "천공의 기기",
     short: "천공",
@@ -277,6 +385,13 @@ export interface RawSide {
   allDmgUp?: NumInput;
   /** 와랑(크리) 중첩 수 — 크리 배율 +0.105/중첩 */
   critStack?: NumInput;
+  /** v6.1 특수속성 — 무기별 크리티컬률 / 무기별 크리티컬 저항(%) (전투속성과 별개 항으로 합산, 상한 80%) */
+  mainCritRate?: NumInput;
+  wingCritRate?: NumInput;
+  missileCritRate?: NumInput;
+  mainCritRes?: NumInput;
+  wingCritRes?: NumInput;
+  missileCritRes?: NumInput;
   /** 무기별 크리티컬 피해 / 크리티컬 피해 감소(%) */
   mainCritDmg?: NumInput;
   wingCritDmg?: NumInput;
@@ -326,11 +441,80 @@ export interface RawSide {
   shield?: NumInput;
   repair?: NumInput;
   arcDr?: NumInput;
+  /* ── v6 (12/18 새 실전 7판) ─────────────────────────────
+   * 아래 값은 모두 선택 입력 — 없으면 이전 프리셋과 같은 0/기본값으로 계산된다. */
+  /** 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) — 최종 피해 ×1.30 별도 곱 */
+  set5?: NumInput | boolean;
+  /** 수령 비상 실드 발동 문턱(최대 HP 비율, 0~1) — 스킬 1급 0.30 · 2급 0.355. 기본 0.30 */
+  shieldTrig?: NumInput;
+  /** 광룡 방어 역장(%) — 수령 발동 후 `(1−shield/100)×(1−광룡/100)` 실드 배율에 함께 씀 */
+  gwangryong?: NumInput;
+  /** 독갈「오버로드」 전투 시작 크리티컬 피해 가산(%p) — 예 LV.4 = 24 */
+  dokgal?: NumInput;
+  /** 연소 드론 보유 수(0~3) — 성사 조건(3기)·연소 채널 발생 여부 */
+  burnDrones?: NumInput;
+  /** 반사(반격) 드론 보유 수(0~3) — 반사 층은 반사 드론의 액티브 발동마다 1씩 오른다 */
+  reflectDrones?: NumInput;
+  /** 공중 적에게 받는 데미지 감소(%) — 무기·전투기 방어 풀(1+Σ)에 합산 */
+  airDown?: NumInput;
+  /** 무기별 받는 데미지 감소(%) — 별도 곱 ×(1−x/100) */
+  mainDmgDown?: NumInput;
+  wingDmgDown?: NumInput;
+  missileDmgDown?: NumInput;
+  /** 용제「포화 사격」 — 적 HP 60% 이상일 때 모든 적 데미지 증가(%) */
+  yongje?: NumInput;
+  /** 오리온자리 액티브 — 자기 드론 전기 피해 +45% (0.2초 첫 스킬 후 상시) */
+  orionUp?: NumInput;
+  /** 용자리 감전 — 감전 층당 용자리 스킬 피해 +90% (최대 3층) */
+  dracoShock?: NumInput;
+  /** 독수리 '전기 폭상' — 드론 전기 크리티컬 피해 +50%p */
+  aquilaCritDmg?: NumInput;
+  /** 드론 크리 확률(0~1) — 기본값은 `DRONE_CRIT_P`(관측 4.2%) */
+  droneCritP?: NumInput;
+  /** 드론 채널에 방어 격파 계수를 걸지 — 1(기본) 적용 · 0 미적용 */
+  droneBreak?: NumInput;
   /* v5.1 빈 슬롯 */
   fighterOnly?: NumInput;
   fighterDmg?: NumInput;
   fighterGap?: NumInput;
-  /* 드론 탭 합계(표시) — 엔진 계산에는 쓰지 않고 화면·리포트용 */
+  /* v6.2 공개데이터(속성 총람 밖) 선반영 — 드론 액티브·센티넬 액티브·기혼 */
+  /** 전기 드론 피해 증가 % 합 (독수리 25 + 키클롭스 15; 오리온은 orionUp) */
+  elecUp?: NumInput;
+  /** 드론 스킬 크리율 +%p (사냥꾼·닌자 10) */
+  droneCritUp?: NumInput;
+  /** 리치 — 모든 드론 연소 피해 +% (15) */
+  lichBurnUp?: NumInput;
+  /** 궁수자리 가연성 — 연소 데미지 +%/층 (25) */
+  sagFlame?: NumInput;
+  /** 거문고자리 — 연소층당 스킬 피해 +% (5) */
+  lyraStack?: NumInput;
+  /** 지옥견 — 연소층당 스킬 피해 +% (3.5) */
+  cerbStack?: NumInput;
+  /** 연소 드론의 적 반사층 해제 확률(0~1) */
+  dispel?: NumInput;
+  /** 공작자리 — 드론 반사 피해 +%/층 (30) */
+  reflectUpDrone?: NumInput;
+  /** 극락조자리 — 전투기 최대 HP +%/층 (5) */
+  apusHp?: NumInput;
+  /** 두루미자리 — 물리·에너지 방어 +점/층 (100) */
+  grusDef?: NumInput;
+  /** 유니콘 20 · 수비수 10 — 받는 물리 피해 −% */
+  physShield?: NumInput;
+  /** 메두사 20 · 기사 10 — 받는 에너지 피해 −% */
+  engShield?: NumInput;
+  /** 사절 — 드론 물리 방격 +100 */
+  physBreakFlat?: NumInput;
+  /** 척후 — 드론 에너지 방격 +100 */
+  engBreakFlat?: NumInput;
+  /** 센티넬 액티브 주기(초) — 공개 데이터 `cd` (0이면 기존 동작) */
+  sentCd?: NumInput;
+  /** 센티넬 액티브 1회 피해 %(예 15.6) */
+  sentDam?: NumInput;
+  /** 기혼 주기 피해 % (선령 290) */
+  spDmg?: NumInput;
+  /** 기혼 주기(초, 기본 2) */
+  spDmgCd?: NumInput;
+  /** 드론 탭 합계(표시) — 엔진 계산에는 쓰지 않고 화면·리포트용 */
   droneAtkTotal?: NumInput;
   droneHpTotal?: NumInput;
 }
@@ -353,6 +537,12 @@ export interface Side {
   dmgUp: number;
   allDmgUp: number;
   critStack: number;
+  mainCritRate: number;
+  wingCritRate: number;
+  missileCritRate: number;
+  mainCritRes: number;
+  wingCritRes: number;
+  missileCritRes: number;
   mainCritDmg: number;
   wingCritDmg: number;
   missileCritDmg: number;
@@ -398,11 +588,47 @@ export interface Side {
   shield: number;
   repair: number;
   arcDr: number;
+  /* v6 */
+  set5: boolean;
+  shieldTrig: number;
+  gwangryong: number;
+  dokgal: number;
+  burnDrones: number;
+  reflectDrones: number;
+  airDown: number;
+  mainDmgDown: number;
+  wingDmgDown: number;
+  missileDmgDown: number;
+  yongje: number;
+  orionUp: number;
+  dracoShock: number;
+  aquilaCritDmg: number;
+  droneCritP: number;
+  droneBreak: boolean;
   /* v5.1 빈 슬롯 */
   fighterOnly: boolean;
   fighterDmg: number;
   fighterGap: number;
   weapon: boolean;
+  /* v6.2 공개데이터 선반영 */
+  elecUp: number;
+  droneCritUp: number;
+  lichBurnUp: number;
+  sagFlame: number;
+  lyraStack: number;
+  cerbStack: number;
+  dispel: number;
+  reflectUpDrone: number;
+  apusHp: number;
+  grusDef: number;
+  physShield: number;
+  engShield: number;
+  physBreakFlat: number;
+  engBreakFlat: number;
+  sentCd: number;
+  sentDam: number;
+  spDmg: number;
+  spDmgCd: number;
 }
 
 export interface Profile {
@@ -415,6 +641,13 @@ export interface Profile {
   cc: number;
   cdb: number;
   critF: number;
+  /** v6.1 무기별 크리 확률(전투속성 + 특수속성 무기별 크리률 − 상대 무기별 크리저항, 상한 80%) */
+  ccMain: number;
+  ccWing: number;
+  ccMissile: number;
+  critFMain: number;
+  critFWing: number;
+  critFMissile: number;
   /** 확정식 크리 1타 배율 — 기본/메인건/윙건/미사일 */
   critMult: number;
   critMultMain: number;
@@ -459,6 +692,54 @@ export interface Profile {
   burnCritPct: number;
   /** 상대 연소약화 절대수준 감쇠(×0.16~1.00) */
   burnDamp: number;
+  /* v6 */
+  /** 5세트 최종 피해 배율(1 또는 1.30) */
+  set5F: number;
+  /** 드론 채널 방어 풀(공중 피감 제외) */
+  defD: number;
+  /** 가중치 풀(1 + (최피증+모든적피증+sent.dmgBoost)/100) — 용제 조건부 가산의 분모 */
+  atkMultBase: number;
+  isArc: boolean;
+  isStorm: boolean;
+  yongje: number;
+  orionUp: number;
+  dracoShock: number;
+  /** 드론 크리 기대 계수 — 1 + droneCritP × (드론 크리 배율 − 1) */
+  droneCritF: number;
+  /** 수령 실드 표기 % — v6.1 분모 풀 항(s = shield × WIN_POOL_K) */
+  shieldPct: number;
+  /* v6.2 공개데이터 선반영 */
+  /** 연소 드론 수(0~3) — 연소층 스택 계산용 */
+  burnDrones: number;
+  /** 전기 드론 피해 증가 합(오리온 + 독수리 + 키클롭스) */
+  elecAll: number;
+  lichBurnUp: number;
+  sagFlame: number;
+  lyraStack: number;
+  cerbStack: number;
+  dispel: number;
+  reflectUpDrone: number;
+  apusHp: number;
+  sentCd: number;
+  sentDam: number;
+  spDmg: number;
+  spDmgCd: number;
+  /** CP 기준 기준화력(공격 척도) — 센티넬·기혼 주기 피해의 기준 */
+  atkBase: number;
+  /** v6.3 센티넬·기혼 주기 피해의 기준 공격력 = SENT_ATK_K × sqrt(CP/1e6) (CP^0.5 스케일) */
+  sentBase: number;
+  /* 드론 전용 방격 배율(사절·척후 평탄 가산 포함) */
+  breakWD: number;
+  /** 상대 두루미자리 방어 +%/층 — simulate 에서 틱마다 방격에 반영 */
+  foeGrusDef: number;
+  /** 드론 반사 피해 배율(공작자리) */
+  refUpF: number;
+  /** v6.1 4.0초 주기 센티넬 치유 이벤트 1회 크기 */
+  healEventW: number;
+  /** v6.1 무당벌레 비상 리페어 치료배율 — 1 + (치유강화 − 상대 치유약화)/100 (센티넬 +치유강화 제외) */
+  healBaseMultW: number;
+  /** 구 v6 실드 배율(참고용, 엔진 계산에는 쓰지 않음) */
+  shieldMult: number;
   /* v5.1 빈 슬롯 */
   fighterOnly: boolean;
   shotFight: number;
@@ -583,6 +864,8 @@ export function cdProb(slots: NumInput[] | undefined): number {
 export function norm(raw: RawSide | null | undefined): Side {
   const r: RawSide = raw || {};
   const key = r.sentinel as SentinelKey | undefined;
+  const burnDrones = clamp(Math.round(num(r.burnDrones, 0)), 0, 3);
+  const reflectDrones = clamp(Math.round(num(r.reflectDrones, 0)), 0, 3);
   return {
     name: r.name || "",
     cp: Math.max(0, num(r.cp, 0)),
@@ -601,6 +884,12 @@ export function norm(raw: RawSide | null | undefined): Side {
     dmgUp: num(r.dmgUp, 0),
     allDmgUp: num(r.allDmgUp, 0),
     critStack: clamp(num(r.critStack, 0), 0, 10),
+    mainCritRate: num(r.mainCritRate, 0),
+    wingCritRate: num(r.wingCritRate, 0),
+    missileCritRate: num(r.missileCritRate, 0),
+    mainCritRes: num(r.mainCritRes, 0),
+    wingCritRes: num(r.wingCritRes, 0),
+    missileCritRes: num(r.missileCritRes, 0),
     mainCritDmg: num(r.mainCritDmg, 0),
     wingCritDmg: num(r.wingCritDmg, 0),
     missileCritDmg: num(r.missileCritDmg, 0),
@@ -615,7 +904,8 @@ export function norm(raw: RawSide | null | undefined): Side {
     allDmgDown: num(r.allDmgDown, 0),
     burnUp: num(r.burnUp, 100),
     burnDown: num(r.burnDown, 100),
-    seongsa: num(r.seongsa, 0),
+    /* v6 ④: 성사는 연소 드론 3기 조건 — 미충족이면 발동 0 */
+    seongsa: num(r.seongsa, 0) > 0 && burnDrones >= 3 ? 1 : 0,
     droneCd: Math.max(1.0, num(r.droneCd, 3.0)),
     healUp: num(r.healUp, 0),
     healDown: num(r.healDown, 0),
@@ -642,9 +932,45 @@ export function norm(raw: RawSide | null | undefined): Side {
     shield: clamp(num(r.shield, 0), 0, 90),
     repair: clamp(num(r.repair, 0), 0, 90),
     arcDr: num(r.arcDr, CONST.ARC_DR_DEF),
+    /* v6 */
+    set5: r.set5 === true || num(r.set5, 0) > 0,
+    shieldTrig: clamp(num(r.shieldTrig, CONST.SHIELD_TRIG), 0.01, 0.99),
+    gwangryong: clamp(num(r.gwangryong, 0), 0, 90),
+    dokgal: num(r.dokgal, 0),
+    burnDrones,
+    reflectDrones,
+    airDown: clamp(num(r.airDown, 0), 0, 90),
+    mainDmgDown: clamp(num(r.mainDmgDown, 0), 0, 90),
+    wingDmgDown: clamp(num(r.wingDmgDown, 0), 0, 90),
+    missileDmgDown: clamp(num(r.missileDmgDown, 0), 0, 90),
+    yongje: Math.max(0, num(r.yongje, 0)),
+    orionUp: Math.max(0, num(r.orionUp, 0)),
+    dracoShock: Math.max(0, num(r.dracoShock, 0)),
+    aquilaCritDmg: Math.max(0, num(r.aquilaCritDmg, 0)),
+    droneCritP: clamp(num(r.droneCritP, CONST.DRONE_CRIT_P) + num(r.droneCritUp, 0) / 100, 0, 1),
+    droneBreak: r.droneBreak === undefined || r.droneBreak === null ? true : num(r.droneBreak, 1) > 0,
     fighterOnly: num(r.fighterOnly, 0) > 0,
     fighterDmg: Math.max(0, num(r.fighterDmg, 0)),
     fighterGap: Math.max(0.5, num(r.fighterGap, CONST.FIGHTER_GAP)),
+    /* v6.2 공개데이터 선반영 */
+    elecUp: Math.max(0, num(r.elecUp, 0)),
+    droneCritUp: Math.max(0, num(r.droneCritUp, 0)),
+    lichBurnUp: Math.max(0, num(r.lichBurnUp, 0)),
+    sagFlame: Math.max(0, num(r.sagFlame, 0)),
+    lyraStack: Math.max(0, num(r.lyraStack, 0)),
+    cerbStack: Math.max(0, num(r.cerbStack, 0)),
+    dispel: clamp(num(r.dispel, 0), 0, 1),
+    reflectUpDrone: Math.max(0, num(r.reflectUpDrone, 0)),
+    apusHp: Math.max(0, num(r.apusHp, 0)),
+    grusDef: Math.max(0, num(r.grusDef, 0)),
+    physShield: clamp(num(r.physShield, 0), 0, 90),
+    engShield: clamp(num(r.engShield, 0), 0, 90),
+    physBreakFlat: Math.max(0, num(r.physBreakFlat, 0)),
+    engBreakFlat: Math.max(0, num(r.engBreakFlat, 0)),
+    sentCd: Math.max(0, num(r.sentCd, 0)),
+    sentDam: Math.max(0, num(r.sentDam, 0)),
+    spDmg: Math.max(0, num(r.spDmg, 0)),
+    spDmgCd: Math.max(0.5, num(r.spDmgCd, 2)),
     weapon:
       num(r.mainAtk, 0) + num(r.wingAtk, 0) + num(r.missileAtk, 0) > 0 || num(r.fighterOnly, 0) > 0,
     cdSlots: (r.cdSlots || []).slice() as number[],
@@ -666,24 +992,35 @@ export function profile(me: Side, foe: Side): Profile {
   const defF = 1 / (1 + Math.max(-0.5, (foeDefTotal - me.dmgUp) / 100));
   /* 명중 판정: 실측(28발 중 1발 놓침)처럼 회피의 영향이 훨씬 완만하다 */
   const hit = clamp(1 + (CONST.HIT_W * (me.acc - foe.dodge)) / 100, 0.2, 1.0);
-  /* v5.3 B2: 크리 확률 = (내 크리 − 상대 크리저항) / 상대 크리저항 — 18925 무기 크리율 45.9% 실측.
-     마안 장착이면 무기 크리가 0이 된다(그 몫이 연소 치명타로 넘어간다). */
-  const ccR = clamp((me.crit - foe.critRes) / Math.max(1, foe.critRes), 0, 0.8);
-  const cc = num(me.critOff, 0) > 0 ? 0 : ccR;
+  /* v6.1: PvP 크리티컬률 상한 80%(전투 속성 툴팁). 전투속성 = (내 크리티컬률 − 상대 크리티컬 저항)/100,
+     특수속성은 별개 항 = (무기별 크리티컬률 − 상대 무기별 크리티컬 저항)/100 → 합산 후 80% 캡.
+     19058 상대: 전투속성 (53.80−61.80)/100=−8%인데도 무기별 크리률 25.2·24.0으로 3/19 크리.
+     19070 나: 104.2+38.4−23 → 80% 캡(실측 43/64=67.2%). 9판 282발 기대 102.4 vs 실측 101. */
+  const ccBaseRaw = (me.crit - foe.critRes) / 100;
+  const ccSum = clamp(ccBaseRaw, 0, CONST.CRIT_CAP);
+  const ccW = (rate: number, res: number) =>
+    clamp(ccBaseRaw + (num(rate, 0) - num(res, 0)) / 100, 0, CONST.CRIT_CAP);
+  const critOff = num(me.critOff, 0) > 0;
+  const cc = critOff ? 0 : ccSum;
+  const ccMain = critOff ? 0 : ccW(me.mainCritRate, foe.mainCritRes);
+  const ccWing = critOff ? 0 : ccW(me.wingCritRate, foe.wingCritRes);
+  const ccMissile = critOff ? 0 : ccW(me.missileCritRate, foe.missileCritRes);
   /* 2026-12-16 확정 크리 배율: (크리티컬 피해 + 무기별 크리 데미지 − 상대 크리티컬 피해 감소
      − 상대 무기별 크리 데미지 감소)/100 + 0.105 × 와랑중첩. 실측 2.571+0.105n = 2.676(n=1) 오차 0.00%.
      무기별·중첩 항이 없으면 예전 `(크리피해−크리피해감소)/100`과 같은 값이다(프리셋 보존). */
   const critStackBoost = CONST.CRIT_STACK * num(me.critStack, 0);
-  const cdbBase = (me.critDmg - foe.critDmgRes) / 100;
+  /* v6 ③ 독갈「오버로드」 — 전투 시작 크리티컬 피해 +%p 가산(예 LV.4 +24%p). 19056/19059 7,603/3,193 = 2.381 */
+  const dokgalBoost = num(me.dokgal, 0) / 100;
+  const cdbBase = (me.critDmg - foe.critDmgRes) / 100 + dokgalBoost;
   const cdb = clamp(cdbBase + critStackBoost, 0, 3.0);
   const critF = 1 + cc * Math.max(0, cdb - 1);
   const critMultRaw = (wDmg: number, wRes: number) => clamp(cdbBase + (wDmg - wRes) / 100 + critStackBoost, 0, 3.0);
   const critMultMain = critMultRaw(me.mainCritDmg, foe.mainCritDmgRes);
   const critMultWing = critMultRaw(me.wingCritDmg, foe.wingCritDmgRes);
   const critMultMissile = critMultRaw(me.missileCritDmg, foe.missileCritDmgRes);
-  const critFMain = 1 + cc * Math.max(0, critMultMain - 1);
-  const critFWing = 1 + cc * Math.max(0, critMultWing - 1);
-  const critFMissile = 1 + cc * Math.max(0, critMultMissile - 1);
+  const critFMain = 1 + ccMain * Math.max(0, critMultMain - 1);
+  const critFWing = 1 + ccWing * Math.max(0, critMultWing - 1);
+  const critFMissile = 1 + ccMissile * Math.max(0, critMultMissile - 1);
   const elemDiff = clamp((num(me.burnUp, 100) - num(foe.burnDown, 100)) / 100, -1.5, 3.0);
   /* v5.1 연소 감쇠 — 약화가 강화를 100%p 넘게 앞서면 급감(실측10 −154.3%p → ×0.198).
      v5.3부터 무기 모드 연소(burnW)는 burnDamp를 쓰고, 이 값은 레거시 경로(dpsB)와
@@ -713,43 +1050,50 @@ export function profile(me: Side, foe: Side): Profile {
 
   /* 2026-12-16: 모든 적에 대한 데미지 증가(적영 등 기혼)는 최종 피해 증가와 **같은 분자 풀**에 합산한다. */
   const atkMult = 1 + (me.dmgUp + num(me.allDmgUp, 0)) / 100 + (sent.dmgBoost || 0);
+  /* v6 ① 5세트 — 최종 피해 ×1.30 별도 곱(0.00초~종료 상시) */
+  const set5F = me.set5 ? CONST.SET5_MULT : 1;
   const core = atkBase * atkMult * defF * pvpF;
-  /* 무기: 방어 격파·명중·크리가 모두 걸린다. 드론: 방어 격파 없이 명중·크리만. */
-  const dpsW = core * CONST.CH_W * breakF * hit * critF;
-  const dpsD = core * CONST.CH_D * droneF * hit * critF * elemDamp;
-  /* 연소 도트: 판정(명중·크리) 없음. 연소 강화·약화만 탄다. */
-  const dpsB = core * CONST.CH_B * elemF * elemDamp;
+  /* 무기: 방어 격파·명중·크리가 모두 걸린다. 드론: 방어 격파 없이 명명·크리만. */
+  const dpsW = core * CONST.CH_W * breakF * hit * critF * set5F;
+  const dpsD = core * CONST.CH_D * droneF * hit * critF * elemDamp * set5F;
+  /* 연소 도트: 판정(명명·크리) 없음. 연소 강화·약화만 탄다. v6: 연소 드론 보유 시에만 */
+  const dpsB = me.burnDrones > 0 ? core * CONST.CH_B * elemF * elemDamp * set5F : 0;
   /* 센티넬 자체 스킬딜(천공의 기기 같은 공격형): 방어 격파·크리 없이 최종피감·PVP만 탄다 */
-  const dpsS = atkBase * atkMult * defF * pvpF * (sent.skill || 0);
+  const dpsS = atkBase * atkMult * defF * pvpF * (sent.skill || 0) * set5F;
   const dps = dpsW + dpsD + dpsB + dpsS;
 
-  /* ── v5 무기 모드 ────────────────────────────────────────────
-     1발 = 무기공격력 × C_w × (1+(최피증+무기피증)/100) × PVP상성
-           × 1/(1+(상대 최피감+모든적피감)/100) × (1+Δ방격/2000)
-     방격 계수는 2,000(방격 1점 0.05%), 클램프 0.25~4.00.
-     전투기·갑옷은 속성 화면에 공격력이 없어 3무기 화력 대비 실측 비율로 넣는다. */
-  const defW = 1 / (1 + Math.max(-0.5, (num(foe.dmgRed, 0) + num(foe.battleDr, 0) + num(foe.allDmgDown, 0)) / 100));
-  /* v5.1 방격: 선형(1+Δ/2,000)과 완만 하한 1/(1+|Δ|/900) 중 큰 값.
-     실측9 Δ−383은 선형 0.809가 커서 그대로, 실측10 Δ−1,763은 0.338로 열린다(선형 0.119). */
-  const breakW = clamp(
-    Math.max(
-      1 + (myBreak - foeDef) / CONST.BREAK_DIV_W,
-      1 / (1 + Math.abs(myBreak - foeDef) / CONST.BREAK_SOFT),
-    ),
+  /* v6 ⑥: 방어 풀 — 무기·전투기 방어(defW)에는 공중 피감(airDown)을 선택 합산,
+     드론 방어(defD)는 공중 피감 없이 같은 방어 풀. */
+  /* v6.2 유니콘·메두사·수비수·기사: 상대 공격 유형에 맞는 실드 — 받는 피해 −% */
+  const shieldF = 1 - clamp(me.atkType === "phys" ? num(foe.physShield, 0) : num(foe.engShield, 0), 0, 90) / 100;
+  const defW = (1 / (1 + Math.max(-0.5, (num(foe.dmgRed, 0) + num(foe.battleDr, 0) + num(foe.allDmgDown, 0) + num(foe.airDown, 0)) / 100))) * shieldF;
+  const defD = (1 / (1 + Math.max(-0.5, (num(foe.dmgRed, 0) + num(foe.battleDr, 0) + num(foe.allDmgDown, 0)) / 100))) * shieldF;
+  /* v6.2: 두루미자리 방어 +100/점×3 → profile 에서는 시간 변화를 못 담으므로 simulate 틱마다 적용 */
+  const foeDefG = foeDef;
+  /* v6 ⑥ 방격 = 선형 1+Δ/1,000 (완만 하한 폐기). 19050 Grus +100 스텝이 1,000에서 소수 5자리 일치,
+     19056 Δ−447에서 선형 0.553이 실측. */
+  const breakW = clamp(1 + (myBreak - foeDefG) / CONST.BREAK_DIV_W, CONST.BREAK_LO_W, CONST.BREAK_HI_W);
+  /* v6.2 사절·척후: 드론 자기 방격 +100 — 드론 채널에만 평탄 가산 */
+  const breakWD = clamp(
+    1 + (myBreak + (me.atkType === "energy" ? num(me.engBreakFlat, 0) : num(me.physBreakFlat, 0)) - foeDefG) / CONST.BREAK_DIV_W,
     CONST.BREAK_LO_W,
     CONST.BREAK_HI_W,
   );
-  const wDefs: ["main" | "wing" | "missile", number, number, number, number, number][] = [
-    ["main", me.mainAtk, me.mainDmgUp, me.mainAs, CONST.C_MAIN, CONST.P_MAIN],
-    ["wing", me.wingAtk, me.wingDmgUp, me.wingAs, CONST.C_WING, CONST.P_WING],
-    ["missile", me.missileAtk, me.missileDmgUp, me.missileAs, CONST.C_MISSILE, CONST.P_MISSILE],
+  /* v6 ⑥ 무기별 「받는 피해 감소」는 맞는 쪽(foe)의 스탯 — 별도 곱 ×(1−x/100) */
+  const wDefs: ["main" | "wing" | "missile", number, number, number, number, number, number][] = [
+    ["main", me.mainAtk, me.mainDmgUp, me.mainAs, CONST.C_MAIN, CONST.P_MAIN, foe.mainDmgDown],
+    ["wing", me.wingAtk, me.wingDmgUp, me.wingAs, CONST.C_WING, CONST.P_WING, foe.wingDmgDown],
+    ["missile", me.missileAtk, me.missileDmgUp, me.missileAs, CONST.C_MISSILE, CONST.P_MISSILE, foe.missileDmgDown],
   ];
   let wRate3 = 0;
   const wShot: Record<"main" | "wing" | "missile", number> = { main: 0, wing: 0, missile: 0 };
   if (!me.fighterOnly) {
-    for (const [k, atk, wUp, as, cw, pw] of wDefs) {
+    for (const [k, atk, wUp, as, cw, pw, wDown] of wDefs) {
       if (!(atk > 0)) continue;
-      const shot = atk * cw * (1 + (me.dmgUp + num(me.allDmgUp, 0) + wUp) / 100) * pvpF * defW * breakW;
+      /* v6 ⑥ 무기별 받는 피해 감소 = 별도 곱 ×(1−x/100) · v6 ① 5세트 ×1.30 최종 곱 */
+      const shot =
+        atk * cw * (1 + (me.dmgUp + num(me.allDmgUp, 0) + wUp) / 100) * pvpF * defW * breakW *
+        (1 - clamp(num(wDown, 0), 0, 90) / 100) * set5F;
       wShot[k] = shot;
       const cf = k === "main" ? critFMain : k === "wing" ? critFWing : critFMissile;
       wRate3 += (shot * cf * (1 + as / 100)) / pw;
@@ -759,21 +1103,43 @@ export function profile(me: Side, foe: Side): Profile {
   const fShot = me.fighterOnly
     ? me.fighterDmg > 0
       ? me.fighterDmg
-      : atkBase * atkMult * defW * pvpF * breakW * CONST.FIGHT_K
+      : atkBase * atkMult * defW * pvpF * breakW * CONST.FIGHT_K * set5F
     : 0;
   const fRate = me.fighterOnly ? (fShot / me.fighterGap) * hit * critF : 0;
   const wRate = me.fighterOnly ? fRate : wRate3 * (1 + CONST.FIGHTER_R + CONST.ARMOR_R) * hit;
+  /* v6 ⑤ 드론 크리: 드론 전용 배율(공개 2.0 + 독수리 전기 폭상 50%p → 2.50) × 드론 크리 확률(관측 4.2%) */
+  const droneCritM = CONST.DRONE_CRIT_BASE + num(me.aquilaCritDmg, 0) / 100;
+  const droneCritF = 1 + me.droneCritP * Math.max(0, droneCritM - 1);
+  /* v6 ④ 연소 채널은 연소 드론 보유 시에만 · v6 ⑥ 드론에도 방격 계수(드론 방격 on/off) · v6 ① 5세트 ×1.30 */
   const droneW = droneOff
     ? 0
-    : atkBase * atkMult * defW * pvpF * CONST.CH_D * droneF * CONST.DRONE_K_W * hit * critF * elemDamp;
-  const burnW = me.fighterOnly
+    : atkBase * atkMult * defD * pvpF * CONST.CH_D * droneF * CONST.DRONE_K_W * hit * droneCritF * elemDamp *
+      (me.droneBreak ? breakWD : 1) * set5F;
+  /* v6.1 연소 채널 — 연소 강화 상한 100% · 지수 0.7(K 0.25) · 드론 기수 계수 · 연속 시간 램프는 simulate에서.
+     9판 대조: 19070 A 1.25·B 0.59, 19068 A 0.62·B 1.09, 19056/59 1.16/0.79, 19058 1.14, 19050 1.28, 19054 0.94.
+     v5.3의 추가 약화 감쇠 exp(−0.00452·max(0,burnDown−118))는 지수에 흡수해 무기 모드에서는 뺐다(legacy는 유지). */
+  /* v6.3 연소 채널 — v6.1의 CP^0.72(atkBase)·기수 계수·연소강화 100% 캡을 폐기하고 7판 실측 회귀로 교체.
+     기준 연소율(6층·가연성 0) = 3371 × CP^0.332 × atkMult × (연소강화/연소약화)^0.44 × (1+리치) × 5세트.
+     스택 수는 연소 드론의 최근 5초 발동 수(최대 6) — 19054(1기) 702·19056 1,051→6,611·19058 1,245→11,912·
+     19070 A 13,592·B 28,625·19068 B 2,350→17,216 을 잔차 ±20% 안에서 재현한다. */
+  /* v6.3 연소 채널 — v6.1의 CP^0.72(atkBase)·기수 계수·연소강화 100% 캡을 폐기하고 7판 실측 회귀로 교체.
+     기준 연소율(6층·가연성 0) = 3371 × CP^0.332 × atkMult × (연소강화/연소약화)^0.44 × (1+리치) × 5세트.
+     스택 수는 연소 드론의 최근 5초 발동 수(최대 6) — 19054(1기) 702·19056 1,051→6,611·19058 1,245→11,912·
+     19070 A 13,592·B 28,625·19068 B 2,350→17,216 을 잔차 ±20% 안에서 재현한다. */
+  const burnW = me.fighterOnly || me.burnDrones <= 0
     ? 0
-    : CONST.BURN_K_W *
-      atkBase *
+    : CONST.BURN_CP_K *
+      Math.pow(me.cp / 1e6, CONST.BURN_CP_EXP) *
       atkMult *
-      Math.pow(Math.max(1, num(me.burnUp, 100)) / Math.max(1, num(foe.burnDown, 100)), CONST.BURN_EXP) *
-      burnDamp *
-      burnMag;
+      Math.pow(
+        Math.max(1, num(me.burnUp, 100)) / Math.max(1, num(foe.burnDown, 100)),
+        CONST.BURN_EXP_V63,
+      ) *
+      burnMag *
+      (1 + num(me.lichBurnUp, 0) / 100) *
+      set5F;
+  /* v6.3 센티넬·기혼 주기 피해 기준 공격력 — CP^0.5 스케일(센티넬 치유의 K_HEAL×CP^0.5와 같은 계열) */
+  const sentBase = CONST.SENT_ATK_K * Math.sqrt(me.cp / 1e6);
   /* v5.3 B5: 반사 딜은 반사 스킬·드론이 있을 때만. 반사 강화 스탯만으로는 생기지 않는다. */
   const refPct = clamp(
     me.reflectPct > 0
@@ -799,8 +1165,19 @@ export function profile(me: Side, foe: Side): Profile {
   const passiveMult = 1 + clamp((healUpEff - foe.healDown * CONST.PASSIVE_DOWN_W) / 100, -0.8, 3.0);
   const passivePer40 = me.hp * (me.passive / 100) * passiveMult;
   const healRate = (sentinelPer40 + passivePer40) / 40;
-  /* v5 무기 모드 힐: 센티넬 힐 ×2.0(실측9 105,268/4s·90,662/4s) + 패시브 */
-  const healRateW = healBaseScale * healMult * CONST.HEAL_K_W + passivePer40 / 40;
+  /* v6.1 치유 — 4.0초 주기 이벤트로 바꿨다.
+     ① 격노의 '+50 치료 강화'는 실측에 없다(19050 11,095 · 19052 14,423 = ×1.30(5세트) · 19058 6,279 · 19059 13,068 4% 내).
+     ② 아크 힐은 격노 기준 ×1.5(19068 47,176 · 19070 118,714 · 65,947).
+     ③ 5세트는 센티넬 힐에 ×1.30(19050→19052 = ×1.2999). */
+  const healBaseMultW = 1 + clamp((me.healUp - foe.healDown) / 100, -0.8, 3.0);
+  const healMultW = healBaseMultW * sentNet * healCut;
+  const healBaseScaleW = CONST.K_HEAL * Math.pow(me.cp / 1e6, 0.5) * sent.healBase * (me.sentinel === "arc" ? CONST.ARC_HEAL_R : 1);
+  const healEventW =
+    me.weapon && !me.fighterOnly
+      ? healBaseScaleW * healMultW * CONST.HEAL_K_W * CONST.ARC_PERIOD * set5F
+      : 0;
+  /* v6.1 무기 모드 연속 힐은 패시브(극락조아리 등) 몫만 — 센티넬 힐은 위 이벤트로 */
+  const healRateW = passivePer40 / 40;
   const cdHeal = (me.weapon ? CONST.CD_RATE_W : CONST.CD_RATE) * me.hp * healBaseMult * (me.weapon ? 1 : healCut);
   return {
     dps: dpsOut,
@@ -810,6 +1187,12 @@ export function profile(me: Side, foe: Side): Profile {
     dpsS,
     hit,
     cc,
+    ccMain,
+    ccWing,
+    ccMissile,
+    critFMain,
+    critFWing,
+    critFMissile,
     cdb,
     critF,
     critMult: cdb,
@@ -856,6 +1239,38 @@ export function profile(me: Side, foe: Side): Profile {
     elemDamp,
     burnCritPct,
     burnDamp,
+    /* v6 */
+    set5F,
+    defD,
+    atkMultBase: atkMult,
+    isArc: me.sentinel === "arc",
+    isStorm: me.sentinel === "storm",
+    yongje: me.yongje,
+    orionUp: me.orionUp,
+    dracoShock: me.dracoShock,
+    droneCritF,
+    shieldPct: me.shield,
+    burnDrones: num(me.burnDrones, 0),
+    elecAll: num(me.orionUp, 0) + num(me.elecUp, 0),
+    lichBurnUp: num(me.lichBurnUp, 0),
+    sagFlame: num(me.sagFlame, 0),
+    lyraStack: num(me.lyraStack, 0),
+    cerbStack: num(me.cerbStack, 0),
+    dispel: num(me.dispel, 0),
+    reflectUpDrone: num(me.reflectUpDrone, 0),
+    apusHp: num(me.apusHp, 0),
+    sentCd: num(me.sentCd, 0),
+    sentDam: num(me.sentDam, 0),
+    spDmg: num(me.spDmg, 0),
+    spDmgCd: num(me.spDmgCd, 2),
+    atkBase,
+    sentBase,
+    breakWD,
+    foeGrusDef: num(foe.grusDef, 0),
+    refUpF: 1 + (num(me.reflectUpDrone, 0) / 100) * CONST.REFLECT_CAP,
+    healEventW,
+    healBaseMultW,
+    shieldMult: (1 - me.shield / 100) * (1 - me.gwangryong / 100),
   };
 }
 
@@ -891,7 +1306,9 @@ export function reduceS(pct: number): number {
 export function arcCoverage(p: Profile, t0: number, t1: number): number {
   if (!(p.arcS > 0)) return 0;
   let tot = 0;
-  const k0 = Math.floor(t0 / CONST.ARC_PERIOD);
+  /* v6.3: 아크 창은 첫 발동이 4.00초(전투 시작 후 4초마다) — 19068(4.00·6.00 ×0.7921, 2.00 무적용)·
+     19059(4.00~5.00)·19070(4.00·8.00·12.00·16.00·20.00)·19056(3.76초라 미발동) 전부 k≥1. */
+  const k0 = Math.max(1, Math.floor(t0 / CONST.ARC_PERIOD));
   for (let k = k0; k < k0 + 3; k++) {
     const a = Math.max(t0, k * CONST.ARC_PERIOD);
     const b = Math.min(t1, k * CONST.ARC_PERIOD + CONST.ARC_DUR);
@@ -920,6 +1337,107 @@ export function winPool(p: Profile, t0: number, t1: number, shieldPct: number): 
   return f / (1 + p.arcS + sSh) + (1 - f) / (1 + sSh);
 }
 
+/* ── v6 창·스택 헬퍼 ─────────────────────────────────── */
+/** v6: 아크 라이트 「철벽 유지」 창 실효 배율 — 4초 주기·2.1초, 창 안 ×0.773(19059 실측).
+ *  구 `arcWin`(역수합산, arcDr 20%)은 레거시 호환용으로 남기고 무기 모드에서는 이걸 쓴다. */
+export function arcWinEff(p: Profile, t0: number, t1: number): number {
+  if (!p.isArc) return 1;
+  const f = arcCoverage(p, t0, t1);
+  return f * CONST.ARC_EFF + (1 - f);
+}
+
+/** v6: 폴풍의 날개 「방해 사격」 대상 피해증가 −15% 창 점유율 — 6초 주기(6.0초부터)·2.1초 */
+export function stormCoverage(p: Profile, t0: number, t1: number): number {
+  if (!p.isStorm) return 0;
+  let tot = 0;
+  const k0 = Math.max(1, Math.floor(t0 / CONST.STORM_PERIOD));
+  for (let k = k0; k <= k0 + 2; k++) {
+    const a = Math.max(t0, k * CONST.STORM_PERIOD);
+    const b = Math.min(t1, k * CONST.STORM_PERIOD + CONST.STORM_DUR);
+    if (b > a) tot += b - a;
+  }
+  return tot / (t1 - t0);
+}
+
+/** v6: 폴풍의 날개 창 실효 배율 — 창 안 ×0.908(19058 6.12·6.24초). */
+export function stormWinEff(p: Profile, t0: number, t1: number): number {
+  if (!p.isStorm) return 1;
+  const f = stormCoverage(p, t0, t1);
+  return f * CONST.STORM_EFF + (1 - f);
+}
+
+/** v6.1: 피해감소 창(아크·수령)을 피감 분모 풀에 **더한** 배율 — 별도 곱이 아니다.
+ *  base = 1/(1+Σ피감/100) = p.defW → 창을 더하면 1/(1+Σ/100+s) = p.defW/(1+s·p.defW).
+ *  s = 표기% × WIN_POOL_K (아크 15% → 0.495, 수령 35% → 1.155).
+ *  19070: 기준 분모 1.915(상대)/1.9945(나)에서 단독·겹침 ×0.7751·0.8112 · ×0.5963·0.6479 · 겹침 ×0.5085·0.5630을
+ *  역수합산 풀로 재현(겹침이 곱이 아니다). */
+export function winPoolDef(p: Profile, t0: number, t1: number, shieldOn: boolean, shieldPct: number): number {
+  let add = 0;
+  if (p.isArc) add += arcCoverage(p, t0, t1) * CONST.ARC_WIN_PCT * CONST.WIN_POOL_K;
+  if (shieldOn && shieldPct > 0) add += shieldPct * CONST.WIN_POOL_K;
+  if (!(add > 0)) return 1;
+  return 1 / (1 + add * p.defW);
+}
+
+/** v6: 반사(반격) 드론 층 — 반사 드론의 액티브 발동마다 1층(최대 3).
+ *  19050: 0.16/0.24 발동 → 0.20 1층(17%)·0.28 2층(34%) → 3.16 재발동으로 3.20 3층(51%). */
+export function reflStacks(nDrones: number, droneCd: number, t: number): number {
+  const n = Math.max(1, nDrones);
+  const casts = t >= 0.2 ? 1 + Math.floor((t - 0.2 + 1e-9) / Math.max(1, droneCd)) : 0;
+  return clamp(n * casts, 1, CONST.REFLECT_CAP);
+}
+
+/** v6: 용자리 감전 — 감전 층당 용자리 스킬 피해 +90%(최대 3층).
+ *  스킬 비중(SKILL_SHARE)의 1/3(용자리 몫)에만 적용. 2차 스킬(3.28초)부터 ×1.90 확인.
+ *  t0 = 틱 시작 시각(그 틱에 들어오는 용자리 스킬은 직전 발동의 층을 문다). */
+export function dracoShockMul(p: Profile, t0: number): number {
+  if (!(p.dracoShock > 0)) return 1;
+  const casts = t0 >= 0.28 ? 1 + Math.floor((t0 - 0.28) / 3.0) : 0;
+  const stacks = clamp(casts, 0, 3);
+  return 1 + (CONST.SKILL_SHARE / 3) * (p.dracoShock / 100) * stacks;
+}
+
+/** v6.2: 드론 i(0~2)의 발동 횟수 — 첫 발동 0.2+0.08i초, 이후 droneCd 간격 */
+export function droneCastCount(i: number, droneCd: number, t: number): number {
+  const start = 0.2 + 0.08 * i;
+  if (t < start) return 0;
+  return 1 + Math.floor((t - start + 1e-9) / droneCd);
+}
+/** v6.2: 최근 5초 내 드론 i의 발동 횟수(지속 5초) */
+export function droneLiveCasts(i: number, droneCd: number, t: number, dur = 5): number {
+  const start = 0.2 + 0.08 * i;
+  if (t < start) return 0;
+  const hi = Math.floor((t - start + 1e-9) / droneCd);
+  const lo = Math.floor((t - dur - start + 1e-9) / droneCd);
+  return Math.max(0, hi - lo);
+}
+/** v6.2: 연소층 수(B, 최대 6) — 연소 드론의 최근 5초 내 발동 수. flame=true면 궁수자리 가연성층(F) */
+export function burnStacks(p: Profile, t: number, flame = false): number {
+  if (flame) {
+    if (!(p.sagFlame > 0)) return 0;
+    return clamp(droneLiveCasts(0, p.droneCd, t), 0, 6);
+  }
+  const n = clamp(Math.round(p.burnDrones), 0, 3);
+  if (n <= 0) return 0;
+  let s = 0;
+  for (let i = 0; i < n; i++) s += droneLiveCasts(i, p.droneCd, t);
+  return clamp(s, 0, 6);
+}
+/** v6.2: 연소 배율 — v6.1 시간 램프를 대신하는 발동 횟수 기반 스택 모델
+ *  (19070 0.20/1.24/3.24 · 19056 0.20/1.24/3.32 · 19050 0.32/3.72 의 틱 비가 "B/6 × (1+0.25F)" 와 0.04~7% 일치) */
+export function burnFactor(p: Profile, bStacks: number, flameStacks: number): number {
+  return (bStacks / 6) * (1 + (p.sagFlame / 100) * flameStacks);
+}
+/** v6.2: 연소 드론이 적 반사층을 해제한 누적 층(발동 횟수 × 해제 확률) */
+export function dispelCount(p: Profile, t: number): number {
+  if (!(p.dispel > 0)) return 0;
+  const n = clamp(Math.round(p.burnDrones), 0, 3);
+  if (n <= 0) return 0;
+  let casts = 0;
+  for (let i = 0; i < n; i++) casts += droneCastCount(i, p.droneCd, t);
+  return Math.floor(casts * p.dispel);
+}
+
 /** 한 분기 시뮬레이션. A = 왼쪽(도전자), B = 오른쪽(수비자) */
 export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): SimResult {
   const pa = profile(A, B);
@@ -930,9 +1448,11 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
   let cdB = branch.b ? pb.cdHeal : 0;
   let repA = A.repair > 0 ? (A.hp * A.repair) / 100 : 0;
   let repB = B.repair > 0 ? (B.hp * B.repair) / 100 : 0;
+  /* v6.1: 무당벌래 비상 리페어에 치료배율(치유강화−상대 치유약화)을 곱한다 — 19070 172,553×2.0705=357,271 vs 357,726 */
+  if (repA > 0) repA *= pa.healBaseMultW;
+  if (repB > 0) repB *= pb.healBaseMultW;
   const wA = !!A.weapon;
   const wB = !!B.weapon;
-  const hasSen = num(A.seongsa, 0) > 0 || num(B.seongsa, 0) > 0;
   let shA = false;
   let shB = false;
   let shieldAtA: number | null = null;
@@ -950,6 +1470,11 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
   let frozenA = 100;
   let frozenB = 100;
   let b4 = 0;
+  /* v6.2 극락조자리 최대 HP 증가분 — 현재 HP 상한 */
+  let capA = A.hp;
+  let capB = B.hp;
+  let apusA = 0;
+  let apusB = 0;
 
   for (let i = 1; i <= steps; i++) {
     const t = i * TICK;
@@ -962,16 +1487,53 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
       const multB = 1 + 0.048 * stB;
       let aw: number, ad: number, ab: number, asv: number, bw: number, bd: number, bb: number, bsv: number;
       if (wA || wB) {
-        /* v5: 피해감소 창은 ‘맞는 쪽’의 아크·수령만 건다(역수 합산 = 곱) */
-        const winB = wB ? winPool(pb, t - TICK, t, shB ? B.shield : 0) : 1;
-        const winA = wA ? winPool(pa, t - TICK, t, shA ? A.shield : 0) : 1;
-        const topSt = Math.max(senSt3(A, t), senSt3(B, t));
-        const ramp = hasSen ? burnRamp(topSt) : 1;
-        const rs = hasSen ? reflSt(t) : 1;
+        /* v6.1: 피해감소 창(아크·수령)은 피감 분모 풀에 합산 — [t−TICK, t] 틱 구간 점유율(아크)과 실드 상태 */
+        const t0 = t - TICK;
+        const defA = winPoolDef(pa, t0, t, shA && A.shield > 0, A.shield) * stormWinEff(pa, t0, t);
+        const defB = winPoolDef(pb, t0, t, shB && B.shield > 0, B.shield) * stormWinEff(pb, t0, t);
+        /* 용제(포화 사격): 적 HP 60% 이상일 때 공격 측 분자 풀에 가산 */
+        const ymA = pa.yongje > 0 && hpB / B.hp >= CONST.YONGJE_TRIG ? 1 + pa.yongje / 100 / pa.atkMultBase : 1;
+        const ymB = pb.yongje > 0 && hpA / A.hp >= CONST.YONGJE_TRIG ? 1 + pb.yongje / 100 / pb.atkMultBase : 1;
+        /* 드론 액티브: 전기 드론 피해 증가(오리온45+독수리25+키클롭스15, 0.2초 첫 스킬 후) · 용자리 감전 */
+        const orA = pa.elecAll > 0 && t >= 0.5 ? 1 + pa.elecAll / 100 : 1;
+        const orB = pb.elecAll > 0 && t >= 0.5 ? 1 + pb.elecAll / 100 : 1;
+        const drA = dracoShockMul(pa, t0);
+        const drB = dracoShockMul(pb, t0);
+        /* v6.2 연소 기반 스택: 연소층 수(B) · 궁수자리 가연성층(F) · 연소 드론의 반사층 해제 */
+        const bStA = burnStacks(pa, t);
+        const bStB = burnStacks(pb, t);
+        const flameA = burnStacks(pa, t, true);
+        const flameB = burnStacks(pb, t, true);
+        const dyA = 1 + (pa.lyraStack + pa.cerbStack) * bStA / 260 * CONST.SKILL_SHARE;
+        const dyB = 1 + (pb.lyraStack + pb.cerbStack) * bStB / 260 * CONST.SKILL_SHARE;
+        /* 반사 층: 반사 드론 보유 수 × 액티브 발동 횟수 − 상대 연소 드론의 실드 해제 */
+        const dispA = dispelCount(pa, t);
+        const dispB = dispelCount(pb, t);
+        const rsA = pb.refPct > 0 ? clamp(reflStacks(B.reflectDrones, pb.droneCd, t) - dispA, 1, CONST.REFLECT_CAP) : 1;
+        const rsB = pa.refPct > 0 ? clamp(reflStacks(A.reflectDrones, pa.droneCd, t) - dispB, 1, CONST.REFLECT_CAP) : 1;
+        /* v6.2 연소 스택 모델: v6.1 시간 램프 → 발동 횟수 기반 스택(B/6 × 가연성) */
+        const rampA = 1 - Math.exp(-t / CONST.BURN_RAMP_TAU);
+        const rampB = 1 - Math.exp(-t / CONST.BURN_RAMP_TAU);
+        const bfA = burnFactor(pa, bStA, flameA);
+        const bfB = burnFactor(pb, bStB, flameB);
+        /* v6.2 센티넬 액티브 · 기혼 주기 피해 — 주기(cd)의 정수배 틱에서 발동 */
+        const castNow = (cd: number) => cd > 0 && t > 0 && Math.abs(t / cd - Math.round(t / cd)) < 1e-9;
+        /* v6.3: 센티넬 액티브는 CP^0.5 기준공격력(sentBase) × dam 배율(1560%=15.6) — /100 폐기·PVP 배율 비적용.
+           피격자 피감 풀·5세트·센티넬 강/약·아크/수령 창(defB/defA)은 그대로 탄다(19068 42,109 → 4.00·6.00 ×0.7921 = 33,354). */
+        const sentA = pa.sentCd > 0 && pa.sentDam > 0 && castNow(pa.sentCd) ? pa.sentBase * pa.atkMultBase * pb.defW * pa.set5F * pa.sentNet * pa.sentDam * defB * ymA : 0;
+        const sentB = pb.sentCd > 0 && pb.sentDam > 0 && castNow(pb.sentCd) ? pb.sentBase * pb.atkMultBase * pa.defW * pb.set5F * pb.sentNet * pb.sentDam * defA * ymB : 0;
+        /* 기혼 주기 피해(선령) — 같은 CP^0.5 기준공격력, % 단위(spDmg/100) */
+        const spA = pa.spDmg > 0 && castNow(pa.spDmgCd) ? pa.sentBase * pa.atkMultBase * pb.defW * pa.set5F * (pa.spDmg / 100) * defB * ymA : 0;
+        const spB = pb.spDmg > 0 && castNow(pb.spDmgCd) ? pb.sentBase * pb.atkMultBase * pa.defW * pb.set5F * (pb.spDmg / 100) * defA * ymB : 0;
+        /* v6.2 두루미자리 방어 +100/층(최대 3): 틱마다 방격 비율로 반영 — 19050 Grus +100 방어 스텝 실측 */
+        const grusStB = pa.foeGrusDef > 0 ? Math.min(3, droneCastCount(0, pb.droneCd, t)) : 0;
+        const grusStA = pb.foeGrusDef > 0 ? Math.min(3, droneCastCount(0, pa.droneCd, t)) : 0;
+        const grusFA = grusStB > 0 ? clamp(1 + (pa.myBreak - (pa.foeDef + grusStB * pa.foeGrusDef)) / CONST.BREAK_DIV_W, CONST.BREAK_LO_W, CONST.BREAK_HI_W) / Math.max(1e-6, pa.breakW) : 1;
+        const grusFB = grusStA > 0 ? clamp(1 + (pb.myBreak - (pb.foeDef + grusStA * pb.foeGrusDef)) / CONST.BREAK_DIV_W, CONST.BREAK_LO_W, CONST.BREAK_HI_W) / Math.max(1e-6, pb.breakW) : 1;
         if (wA) {
-          aw = pa.wRate * winB * TICK;
-          ad = pa.droneW * winB * TICK * (1 + CONST.DRONE_STACK * senSt3(A, t));
-          ab = pa.burnW * ramp * TICK; /* 연소는 피해감소 창 면제 */
+          aw = pa.wRate * defB * ymA * TICK * grusFA;
+          ad = pa.droneW * defB * ymA * orA * drA * dyA * TICK * (1 + CONST.DRONE_STACK * senSt3(A, t)) * grusFA;
+          ab = pa.burnW * bfA * ymA * TICK; /* 연소는 피해감소 창·실드 면제 */
           asv = 0;
         } else {
           aw = pa.dpsW * multA * TICK;
@@ -980,9 +1542,9 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           asv = pa.dpsS * multA * TICK;
         }
         if (wB) {
-          bw = pb.wRate * winA * TICK;
-          bd = pb.droneW * winA * TICK * (1 + CONST.DRONE_STACK * senSt3(B, t));
-          bb = pb.burnW * ramp * TICK;
+          bw = pb.wRate * defA * ymB * TICK * grusFB;
+          bd = pb.droneW * defA * ymB * orB * drB * dyB * TICK * (1 + CONST.DRONE_STACK * senSt3(B, t)) * grusFB;
+          bb = pb.burnW * bfB * ymB * TICK;
           bsv = 0;
         } else {
           bw = pb.dpsW * multB * TICK;
@@ -990,21 +1552,21 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           bb = pb.dpsB * multB * TICK;
           bsv = pb.dpsS * multB * TICK;
         }
-        /* 반사 채널: 상대 드론 스킬타 × 내 반사% × 중첩(감소 버프 적용 후 값에 곱) */
-        const refA = wA ? pa.droneW * CONST.SKILL_SHARE * winB * TICK * rs * pb.refPct : 0;
-        const refB = wB ? pb.droneW * CONST.SKILL_SHARE * winA * TICK * rs * pa.refPct : 0;
+        /* 반사 채널: 상대 드론 스킬타 × 내 반사% × 층(반사 드론 액티브 발동마다) × 공작자리 반사 피해 배율 */
+        const refA = wA ? pa.droneW * CONST.SKILL_SHARE * defB * ymA * orA * drA * TICK * rsA * pb.refPct * pb.refUpF : 0;
+        const refB = wB ? pb.droneW * CONST.SKILL_SHARE * defA * ymB * orB * drB * TICK * rsB * pa.refPct * pa.refUpF : 0;
         chA.r += refA;
         chB.r += refB;
-        const dmgToB = aw + ad + ab + asv + refB;
-        const dmgToA = bw + bd + bb + bsv + refA;
+        const dmgToB = aw + ad + ab + asv + refB + sentA + spA;
+        const dmgToA = bw + bd + bb + bsv + refA + sentB + spB;
         chA.w += aw;
         chA.d += ad;
         chA.b += ab;
-        chA.s += asv;
+        chA.s += asv + sentA + spA;
         chB.w += bw;
         chB.d += bd;
         chB.b += bb;
-        chB.s += bsv;
+        chB.s += bsv + sentB + spB;
         dealA += dmgToB;
         dealB += dmgToA;
         hpB -= dmgToB;
@@ -1037,22 +1599,57 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
       const hA = (wA ? pa.healRateW : pa.healRate) * TICK;
       if (hpA > 0) {
         b4 = hpA;
-        hpA = Math.min(A.hp, hpA + hA);
+        hpA = Math.min(capA, hpA + hA);
         healA += hpA - b4;
       }
       const hB = (wB ? pb.healRateW : pb.healRate) * TICK;
       if (hpB > 0) {
         b4 = hpB;
-        hpB = Math.min(B.hp, hpB + hB);
+        hpB = Math.min(capB, hpB + hB);
         healB += hpB - b4;
       }
+      /* v6.1: 센티넬 치유는 4.0초 주기 이벤트로 (4.00·8.00·12.00…) — 연속 레이트 폐기 */
+      if (wA && pa.healEventW > 0 && hpA > 0 && Math.abs(t / CONST.ARC_PERIOD - Math.round(t / CONST.ARC_PERIOD)) < 1e-9) {
+        b4 = hpA;
+        hpA = Math.min(capA, hpA + pa.healEventW);
+        healA += hpA - b4;
+      }
+      if (wB && pb.healEventW > 0 && hpB > 0 && Math.abs(t / CONST.ARC_PERIOD - Math.round(t / CONST.ARC_PERIOD)) < 1e-9) {
+        b4 = hpB;
+        hpB = Math.min(capB, hpB + pb.healEventW);
+        healB += hpB - b4;
+      }
+      /* v6.2 극락조자리: 전투기 최대 HP +5%/층(최대 3) — 발동 스택만큼 최대·현재 HP 가산(로그 '치료량') */
+      if (wA && pa.apusHp > 0 && hpA > 0) {
+        const st = Math.min(3, droneCastCount(0, pa.droneCd, t));
+        while (apusA < st) {
+          apusA++;
+          const add = A.hp * pa.apusHp / 100;
+          capA += add;
+          b4 = hpA;
+          hpA = Math.min(capA, hpA + add);
+          healA += hpA - b4;
+        }
+      }
+      if (wB && pb.apusHp > 0 && hpB > 0) {
+        const st = Math.min(3, droneCastCount(0, pb.droneCd, t));
+        while (apusB < st) {
+          apusB++;
+          const add = B.hp * pb.apusHp / 100;
+          capB += add;
+          b4 = hpB;
+          hpB = Math.min(capB, hpB + add);
+          healB += hpB - b4;
+        }
+      }
 
-      /* 수령 「비상 실드」: 최대 HP 46.5% 이하 첫 통과 시 발동, 이후 영구 */
-      if (!shA && wA && A.shield > 0 && hpA > 0 && hpA / A.hp <= CONST.SHIELD_TRIG) {
+      /* 수령 「비상 실드」: HP가 문턱(스킬1급 30%·2급 35.5%) 이하 첫 통과 시 발동, 이후 영구.
+         v6: 0초부터 정적 battleDr로 넣지 않는다 — 비연소 채널만 `shieldMult=(1−shield)×(1−광룡)` */
+      if (!shA && wA && A.shield > 0 && hpA > 0 && hpA / A.hp <= A.shieldTrig) {
         shA = true;
         shieldAtA = t;
       }
-      if (!shB && wB && B.shield > 0 && hpB > 0 && hpB / B.hp <= CONST.SHIELD_TRIG) {
+      if (!shB && wB && B.shield > 0 && hpB > 0 && hpB / B.hp <= B.shieldTrig) {
         shB = true;
         shieldAtB = t;
       }

@@ -101,7 +101,9 @@ d.spiritPicks = [
   { id: 19, level: 23 },
 ];
 const raw = draftToRaw(d);
-check("수령35 + 광룡18 = 전투 피감 53", raw.battleDr === 53, String(raw.battleDr));
+/* v6 ②: 수령은 정적 battleDr가 아니라 동적 실드(shield·shieldTrig) · 광룡만 battleDr/배율 항 */
+check("수령35 → 실드(동적)·문턱 46.5%", raw.shield === 35 && raw.shieldTrig === 0.465, `${raw.shield}/${raw.shieldTrig}`);
+check("광룡18 = 전투 피감 18(+광룡 항)", raw.battleDr === 18 && raw.gwangryong === 18, `${raw.battleDr}/${raw.gwangryong}`);
 check("성사 없으면 seongsa 미설정", raw.seongsa === undefined);
 check("드론 없으면 쿨 3.0", raw.droneCd === 3.0, String(raw.droneCd));
 
@@ -109,9 +111,19 @@ const d2 = emptyDraft("나");
 d2.spiritPicks = [{ id: 7, level: 13 }];
 d2.dronePicks[0] = { id: 8, activeLv: 8, passives: [{ cat: 7, grade: "Orange", level: 7 }] };
 const raw2 = draftToRaw(d2);
-check("성사 → seongsa 1", raw2.seongsa === 1);
-check("성사 → 드론쿨 1.9", raw2.droneCd === 1.9, String(raw2.droneCd));
+/* v6 ④: 성사는 연소 드론 3기 조건 — 1기면 발동 0. 성사가 드론 쿨을 줄이던 1.9초 가정도 삭제 */
+check("성사(연소 1기) → 조건 미충족: seongsa 미설정", raw2.seongsa === undefined, String(raw2.seongsa));
+check("성사여도 드론 쿨 3.0(1.9 가정 삭제)", raw2.droneCd === 3.0, String(raw2.droneCd));
 check("구사일생 35%(주황7)", Array.isArray(raw2.cdSlots) && raw2.cdSlots[0] === 35, JSON.stringify(raw2.cdSlots));
+
+const d2b = emptyDraft("나");
+d2b.spiritPicks = [{ id: 7, level: 13 }];
+d2b.dronePicks[0] = { id: 7, activeLv: 1, passives: [] };
+d2b.dronePicks[1] = { id: 8, activeLv: 1, passives: [] };
+d2b.dronePicks[2] = { id: 9, activeLv: 1, passives: [] };
+const raw2b = draftToRaw(d2b);
+check("성사(연소 3기) → seongsa 1", raw2b.seongsa === 1, String(raw2b.seongsa));
+check("화로자리(9) → 드론 쿨 −10% = 2.7", near(raw2b.droneCd as number, 2.7), String(raw2b.droneCd));
 
 const d3 = emptyDraft("나");
 d3.spiritPicks = [{ id: 37, level: 32 }];

@@ -134,8 +134,8 @@ export default function StatGrid({ draft, onDraft, missing = [], side }: Props) 
 
       <p className="note" style={{ whiteSpace: "normal", marginTop: 10, lineHeight: 1.5 }}>
         세 무기 공격력 중 하나라도 넣으면 무기 채널을 실측 검증식(1발 = 무기공격력 × 계수 × 피증 × PVP상성 × 피감
-        역수 × 방격 max(Δ/2,000, 1/(1+|Δ|/900)))으로 직접 계산하고, 아크창·수령 실드·반사·연소 면제를 굴립니다. 비우면
-        기존 전투력 기반 추정을 그대로 씁니다.
+        역수 × 방격 1+Δ/1,000 × 무기별 피감(1−x/100) × 5세트 1.30)으로 직접 계산하고, 아크·폭풍 창·수령 동적 실드·반사·연소 면제를
+        굴립니다. 비우면 기존 전투력 기반 추정을 그대로 씁니다.
       </p>
     </div>
   );

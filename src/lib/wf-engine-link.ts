@@ -31,6 +31,7 @@ import {
 import type { PassiveGrade, SentinelPassiveGrade } from "./wf-db";
 import { CONST, type SentinelKey, type SentinelMods } from "./sim-engine";
 import { koOf, KO_SENTINEL_ATTR } from "./wf-names";
+import { droneRider, spiritEffect, spiritSkillLv, sentinelSkillLv } from "./wf-official";
 
 /** 패시브 계열 표시명 — 인게임 한국어명이 있으면 `한국어 (English)` */
 function passiveLabel(en: string): string {
@@ -116,10 +117,10 @@ const NUM = (tok: string | undefined): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** 엔진이 직접 모델링하는 기혼 — 4·7·15·19·37 */
-export const ENGINE_SPIRIT_IDS = [4, 7, 15, 19, 37] as const;
+/** 엔진이 직접 모델링하는 기혼 — 2·4·7·15·19·36·37 (v6: 용제·독갈 추가) */
+export const ENGINE_SPIRIT_IDS = [2, 4, 7, 15, 19, 36, 37] as const;
 
-/** 「모든 적에 대한 데미지 증가」를 주는 기혼 — 조건 없이 상시인 34(적영)만 엔진에 넣는다 */
+/** 「모든 적에 대한 데미지 증가」를 주는 기혼 — 상시인 34(적영)만 상시 가산, 2(용제)는 HP 60% 조건부 */
 export const ALL_DMG_UP_SPIRITS = new Set([1, 2, 5, 23, 31, 34]);
 
 export function isEngineSpirit(id: number): boolean {
@@ -150,6 +151,36 @@ export interface OfficialPatch {
   burnBoost?: number;
   burnCritPer10?: number;
   sentinel?: SentinelKey;
+  /* ── v6 (12/18 새 실전 7판) ───────────────────────────
+   * ② 수령 — 0초부터 battleDr가 아니라 HP 문턱에서 동적 발동(비연소 채널 ×(1−shield)×(1−광룡)) */
+  shield?: number;
+  /** 수령 발동 문턱(최대 HP 비율) — 스킬1급 0.30 · 2급 0.355 */
+  shieldTrig?: number;
+  /** 광룡 방어 역장(%) — battleDr에 합산되고 실드 배율의 (1−광룡) 항에도 쓰인다 */
+  gwangryong?: number;
+  /** ③ 독갈 「오버로드」 — 전투 시작 크리티컬 피해 +%p */
+  dokgal?: number;
+  /** ⑤ 용제 「포화 사격」 — 적 HP 60% 이상일 때 모든 적 피해 +% */
+  yongje?: number;
+  /* ── v6.2 공개데이터(속성 총람 밖) 전수 선반영 ──
+     기혼 45종의 전투 중 발동효과를 유형별로 옮긴다. */
+  /** 전투 시작 시 스탯 가산(전투 속성·저항) — 기혼 3·8·30·35·38·39·40·41·42·43·45 등 */
+  critAdd?: number;
+  critResAdd?: number;
+  dodgeAdd?: number;
+  accAdd?: number;
+  burnUpAdd?: number;
+  elecUpAdd?: number;
+  reflectUpAdd?: number;
+  sentUpAdd?: number;
+  healUpAdd?: number;
+  /** 최대 HP +% — 화석(35) */
+  maxHpPct?: number;
+  /** 크리티컬 피해 +%p — 독갈(36)·와황(13) 등 */
+  critDmgAdd?: number;
+  /** 주기 피해 %(선령 6 = 290% / 2초) */
+  spDmg?: number;
+  spDmgCd?: number;
 }
 
 export interface OfficialResult {
@@ -174,25 +205,55 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
     const vals = spiritSkillRow(s, skillLv);
 
     if (pick.id === 4) {
+      /* v6 ②: 수령 비상 실드 — 0초부터 정적 battleDr로 넣지 않는다. HP가 문턱 이하로 내려간 시점부터
+         비연소 채널만 (1−shield/100)×(1−광룡/100) 감소(19050·56·59 ×0.5846 정합). */
       const v = NUM(vals[1]);
+      const trig = NUM(vals[0]) / 100;
       if (v > 0) {
-        battleDr += v;
+        patch.shield = v;
+        patch.shieldTrig = trig > 0 ? trig : 0.3;
         rows.push({
           kind: "applied",
           label: `${displayName(s.name)} · 최종 피해 감소 ${v}%`,
           official: `스킬 ${skillLv} · HP ${vals[0]} 이하에서 발동(전투 종료까지)`,
-          engine: "전투 피감(최상시 가정)",
+          engine: `HP ${vals[0]} 이하 첫 통과 시 동적 발동 · 비연소 채널 ×(1−0.${v})×(1−광룡)`,
         });
       }
     } else if (pick.id === 19) {
       const v = NUM(vals[0]);
       if (v > 0) {
         battleDr += v;
+        patch.gwangryong = v;
         rows.push({
           kind: "applied",
           label: `${displayName(s.name)} · 최종 피해 감소 ${v}%`,
           official: `스킬 ${skillLv} · 전투 시작부터`,
-          engine: "전투 피감",
+          engine: "전투 피감 + 수령 실드 배율의 (1−광룡) 항",
+        });
+      }
+    } else if (pick.id === 36) {
+      /* v6 ③: 독갈 오버로드 — 전투 시작 크리티컬 피해 가산. 19056/19059 LV.4 +24%p → 2.381/2.402 */
+      const v = NUM(vals[0]);
+      if (v > 0) {
+        patch.dokgal = v;
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 크리티컬 피해 +${v}%p`,
+          official: `스킬 ${skillLv} · 전투 시작 시(전투 종료까지)`,
+          engine: `크리 배율 확정식에 +${round2(v / 100)} 가산`,
+        });
+      }
+    } else if (pick.id === 2) {
+      /* v6 ⑤: 용제 포화 사격 — 적 HP 60% 이상일 때 모든 적 데미지 증가 */
+      const v = NUM(vals[1]);
+      const thr = NUM(vals[0]);
+      if (v > 0) {
+        patch.yongje = v;
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 모든 적에 대한 데미지 증가 +${v}%`,
+          official: `스킬 ${skillLv} · 적 HP ${vals[0]} 이상일 때`,
+          engine: `조건부(allDmgUp 풀) — 적 HP ${thr || 60}% 이상 틱에서만 가산`,
         });
       }
     } else if (pick.id === 37) {
@@ -209,14 +270,15 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
     } else if (pick.id === 7) {
       const burnDrones = dronePicks.filter((d) => d.id && DRONE_BY_ID.get(d.id)?.element === "Burning").length;
       const ok = burnDrones >= 3;
-      patch.seongsa = 1;
+      /* v6 ④: 성사 조건 — 연소 드론 3기 미만이면 발동 0 */
+      patch.seongsa = ok ? 1 : 0;
       rows.push({
         kind: ok ? "applied" : "note",
         label: `${displayName(s.name)} · 연소 피해 증가 ${vals[0]} (최대 ${vals[1]}중첩)`,
         official: `스킬 ${skillLv} · 연소 드론 3기 조건 · 연소 강화가 약화보다 ${vals[2]} 앞설 때마다 확률 +${vals[3]} (최대 ${vals[4]})`,
         engine: ok
-          ? "성사 연소 스택 ON"
-          : `연소 드론 ${burnDrones}/3기 — 조건 미충족이면 발동하지 않음(엔진은 연소 강화·약화 차이로 확률 계산)`,
+          ? "성사 연소 스택 ON (연소 드론 3기)"
+          : `연소 드론 ${burnDrones}/3기 — 조건 미충족으로 발동 0`,
       });
     } else if (pick.id === 15) {
       /* 마안(Evil Eye) — 2026-12-17 18927 A/B 실측으로 확정.
@@ -275,18 +337,91 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
         engine: "조건부(회피·HP 구간·크리 발동) — 업타임 근거가 없어 엔진에 넣지 않음",
       });
     } else {
-      rows.push({
-        kind: "ref",
-        label: `${displayName(s.name)} · ${s.skillName}`,
-        official: `스킬 ${skillLv}`,
-        engine: "엔진 미반영(참고)",
-      });
+      /* v6.2 — 공개 데이터 기혼 45종 전수 선반영.
+         SPIRIT_META 의 분류(stat/stack/delayed/dmg/heal/조건부)로 엔진 입력을 만든다. */
+      const eff = spiritEffect(pick.id, skillLv);
+      const meta = eff?.meta;
+      if (!eff || !meta) {
+        rows.push({
+          kind: "ref",
+          label: `${displayName(s.name)} · ${s.skillName}`,
+          official: `스킬 ${skillLv}`,
+          engine: "엔진 미반영(참고)",
+        });
+      } else if (meta.kind === "stat" && meta.field) {
+        const v = eff.value;
+        if (v > 0) {
+          if (meta.field === "crit") patch.critAdd = round2((patch.critAdd ?? 0) + v);
+          else if (meta.field === "critRes") patch.critResAdd = round2((patch.critResAdd ?? 0) + v);
+          else if (meta.field === "dodge") patch.dodgeAdd = round2((patch.dodgeAdd ?? 0) + v);
+          else if (meta.field === "acc") patch.accAdd = round2((patch.accAdd ?? 0) + v);
+          else if (meta.field === "burnUp") patch.burnUpAdd = round2((patch.burnUpAdd ?? 0) + v);
+          else if (meta.field === "elecUp") patch.elecUpAdd = round2((patch.elecUpAdd ?? 0) + v);
+          else if (meta.field === "reflectUp") patch.reflectUpAdd = round2((patch.reflectUpAdd ?? 0) + v);
+          else if (meta.field === "sentUp") patch.sentUpAdd = round2((patch.sentUpAdd ?? 0) + v);
+          else if (meta.field === "healUp") patch.healUpAdd = round2((patch.healUpAdd ?? 0) + v);
+          else if (meta.field === "maxHpPct") patch.maxHpPct = round2((patch.maxHpPct ?? 0) + v);
+          else if (meta.field === "critDmg") patch.critDmgAdd = round2((patch.critDmgAdd ?? 0) + v);
+          rows.push({
+            kind: "applied",
+            label: `${displayName(s.name)} · ${s.skillName} +${v}%`,
+            official: `스킬 ${skillLv} · 전투 시작 시 (전투 종료까지)`,
+            engine: `${meta.field} +${v}`,
+          });
+        }
+      } else if (meta.kind === "stack" && meta.field) {
+        /* 주기마다 스택 — 40초 평균 스택을 잡는다(2초마다 1스택, 최대 N) */
+        const v = eff.value;
+        const nMax = meta.maxStack ?? 3;
+        const avg = round2(v * nMax * 0.5);
+        if (v > 0) {
+          if (meta.field === "burnUp") patch.burnUpAdd = round2((patch.burnUpAdd ?? 0) + avg);
+          else if (meta.field === "reflectUp") patch.reflectUpAdd = round2((patch.reflectUpAdd ?? 0) + avg);
+          else if (meta.field === "sentUp") patch.sentUpAdd = round2((patch.sentUpAdd ?? 0) + avg);
+          rows.push({
+            kind: "applied",
+            label: `${displayName(s.name)} · ${s.skillName} +${v}%×${nMax}중첩 (40초 평균 +${avg}%)`,
+            official: `스킬 ${skillLv} · ${meta.period ?? 2}초마다 (최대 ${nMax}중첩)`,
+            engine: `${meta.field} 평균 +${avg}`,
+          });
+        }
+      } else if (meta.kind === "delayed" && meta.field) {
+        const v = eff.value;
+        if (v > 0 && meta.field === "healUp") patch.healUpAdd = round2((patch.healUpAdd ?? 0) + v);
+        else if (v > 0 && meta.field === "sentUp") patch.sentUpAdd = round2((patch.sentUpAdd ?? 0) + v);
+        rows.push({
+          kind: "ref",
+          label: `${displayName(s.name)} · ${s.skillName} +${v}%`,
+          official: `스킬 ${skillLv} · ${meta.period ?? 0}초 후`,
+          engine: "발동 시각 조건부 — 40초 상시 환산에서 제외(참고)",
+        });
+      } else if (meta.kind === "dmg") {
+        const v = eff.value;
+        const cd = meta.period ?? 2;
+        if (v > 0) {
+          patch.spDmg = round2((patch.spDmg ?? 0) + v);
+          patch.spDmgCd = cd;
+          rows.push({
+            kind: "applied",
+            label: `${displayName(s.name)} · ${s.skillName} ${v}%`,
+            official: `스킬 ${skillLv} · ${cd}초마다 공격력 ${v}% 피해`,
+            engine: `기혼 주기 피해 ${v}% / ${cd}초`,
+          });
+        }
+      } else {
+        rows.push({
+          kind: "ref",
+          label: `${displayName(s.name)} · ${s.skillName}`,
+          official: `스킬 ${skillLv} · ${meta.note ?? "조건부"}`,
+          engine: "조건부 — 검증 로그 없음(참고)",
+        });
+      }
     }
   }
 
   if (battleDr > 0) patch.battleDr = battleDr;
-  /* 성사는 실측 드론 쿨 1.9초와 함께 굴러간다(프리셋 real4·real5 와 동일) */
-  if (patch.seongsa) patch.droneCd = 1.9;
+  /* v6: 성사가 드론 쿨을 줄이지는 않는다 — 19058 성사 Lv.1의 드론 스킬 간격 3.0초(0.20→3.20) 실측.
+     구 엔진의 `seongsa → droneCd 1.9` 가정은 걷어냈다. */
 
   return { patch, rows };
 }
@@ -390,6 +525,96 @@ export const DRONE_REFLECT_PCT: Record<number, number> = {
   13: 13, // 나가
   22: 10, // 초병 — 2026-12-16 실측 10.00%
 };
+
+/** v6.2: 드론 픽에서 파생되는 액티브·구성 효과 — 27종 전종의 액티브 rider 를 공개 데이터에서 전수 선반영 */
+export interface DroneActivePatch {
+  /** 연소 드론 수(0~3) — 성사 조건(3기)과 연소 채널 발생 여부 */
+  burnDrones: number;
+  /** 전기 드론 수(0~3) — 문어·치타·익룡의 3기 조건 */
+  electricDrones: number;
+  /** 반사(반격) 드론 수(0~3) — 반사 층(발동당 +1, 최대 3) */
+  reflectDrones: number;
+  /** 오리온자리 액티브 — 자기 드론 전기 피해 +45% (0.2초 첫 스킬 후 상시) */
+  orionUp?: number;
+  /** 독수리 25 + 키클롭스 15 — 전기 드론 피해 증가(오리온과 같은 풀) */
+  elecUp?: number;
+  /** 용자리 감전 — 감전 층당 용자리 스킬 피해 +90% */
+  dracoShock?: number;
+  /** 독수리 '전기 폭상' — 드론 전기 크리티컬 피해 +50%p (드론 크리 2.0 → 2.50) */
+  aquilaCritDmg?: number;
+  /** 화로자리 액티브 — 모든 드론 스킬 쿨 −10% (전투 지속) */
+  fornaxCdCut?: number;
+  /** 리치 — 모든 드론 연소 피해 +15% (전투 지속) */
+  lichBurnUp?: number;
+  /** 궁수자리 가연성 — 연소 데미지 +%/층 (25 · 최대 6층) */
+  sagFlame?: number;
+  /** 거문고자리 — 연소층당 액티브 피해 +5% */
+  lyraStack?: number;
+  /** 지옥견 — 연소층당 액티브 피해 +3.5% */
+  cerbStack?: number;
+  /** 연소 드론의 적 1층 실드(반사층) 해제 확률(0~1) */
+  dispel?: number;
+  /** 공작자리 — 드론 반사 피해 +30%/층 (3중첩) */
+  reflectUpDrone?: number;
+  /** 극락조자리 — 전투기 최대 HP +5%/층 (3중첩) */
+  apusHp?: number;
+  /** 두루미자리 — 물리·에너지 방어 +100/층 (3중첩) */
+  grusDef?: number;
+  /** 유니콘 20 · 수비수 10 — 받는 물리 피해 감소% */
+  physShield?: number;
+  /** 메두사 20 · 기사 10 — 받는 에너지 피해 감소% */
+  engShield?: number;
+  /** 사냥꾼·닌자 — 드론 스킬 크리율 +10%p */
+  droneCritUp?: number;
+  /** 사절 — 드론 물리 방격 +100 */
+  physBreakFlat?: number;
+  /** 척후 — 드론 에너지 방격 +100 */
+  engBreakFlat?: number;
+  /** 3기 평균 액티브 계수(1~8급) — 정보용 */
+  activeMultAvg?: number;
+}
+
+export function droneActivePatch(picks: DronePick[]): DroneActivePatch {
+  const out: DroneActivePatch = { burnDrones: 0, electricDrones: 0, reflectDrones: 0 };
+  let multSum = 0;
+  let multN = 0;
+  for (const pick of picks) {
+    if (!pick.id) continue;
+    const d = DRONE_BY_ID.get(pick.id);
+    if (!d) continue;
+    const r = droneRider(pick.id);
+    if (d.element === "Burning") out.burnDrones++;
+    if (d.element === "Electric") out.electricDrones++;
+    if (r?.reflectPct) out.reflectDrones++;
+    /* 액티브 계수(급수) */
+    const mm = d.activeMults[Math.max(0, Math.min(7, (pick.activeLv ?? 1) - 1))];
+    if (mm > 0) {
+      multSum += mm;
+      multN++;
+    }
+    if (!r) continue;
+    if (pick.id === 2 && r.elecUp) out.orionUp = Math.max(out.orionUp ?? 0, r.elecUp);
+    else if (r.elecUp) out.elecUp = (out.elecUp ?? 0) + r.elecUp;
+    if (r.shock) out.dracoShock = Math.max(out.dracoShock ?? 0, r.shock);
+    if (r.critDmg) out.aquilaCritDmg = Math.max(out.aquilaCritDmg ?? 0, r.critDmg);
+    if (r.cdCut) out.fornaxCdCut = Math.max(out.fornaxCdCut ?? 0, r.cdCut);
+    if (r.burnUp) out.lichBurnUp = Math.max(out.lichBurnUp ?? 0, r.burnUp);
+    if (r.flame && (pick.activeLv ?? 1) >= 8) out.sagFlame = Math.max(out.sagFlame ?? 0, r.flame);
+    if (r.stackBonus && pick.id === 8) out.lyraStack = r.stackBonus;
+    if (r.stackBonus && pick.id === 17) out.cerbStack = r.stackBonus;
+    if (r.dispel) out.dispel = Math.max(out.dispel ?? 0, r.dispel);
+    if (r.reflectUp) out.reflectUpDrone = Math.max(out.reflectUpDrone ?? 0, r.reflectUp);
+    if (r.hpPct) out.apusHp = Math.max(out.apusHp ?? 0, r.hpPct);
+    if (r.defFlat) out.grusDef = Math.max(out.grusDef ?? 0, r.defFlat);
+    if (r.physShield) out.physShield = Math.max(out.physShield ?? 0, r.physShield);
+    if (r.engShield) out.engShield = Math.max(out.engShield ?? 0, r.engShield);
+    if (r.critUp) out.droneCritUp = (out.droneCritUp ?? 0) + r.critUp;
+    if (r.physBreak) out.physBreakFlat = (out.physBreakFlat ?? 0) + r.physBreak;
+    if (r.engBreak) out.engBreakFlat = (out.engBreakFlat ?? 0) + r.engBreak;
+  }
+  if (multN > 0) out.activeMultAvg = round2(multSum / multN);
+  return out;
+}
 
 /* ── 센티넬: 공개 데이터 21종 → 엔진 ─────────────────────────
    2026-12-16 확정 구조
@@ -548,6 +773,16 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
         continue;
       }
       if (k === "Damage Boost" && pct < 0) {
+        if (key === "storm") {
+          /* v6: 폴풍의 날개 — 6초마다 2.1초 대상 피해 증가 감소. 실효 ×0.908 창으로 엔진이 직접 굴린다 */
+          rows.push({
+            kind: "applied",
+            label: `${displayName(s.name)} · 대상 피해 증가 ${pct}%`,
+            official: `${buff.duration ?? "?"}초 · ${s.cd ?? "6"}초 주기`,
+            engine: `폴풍 창(6초 주기·2.1초, 실효 ×0.908)`,
+          });
+          continue;
+        }
         /* 상대 피해 증가를 깎는 디버프 = 내가 그만큼 덜 맞는 것 → 최종 피해 감소로 환산 */
         const add = round2(Math.abs(pct) * (buff.uptime ?? 1));
         adds.dmgRed = round2((adds.dmgRed ?? 0) + add);

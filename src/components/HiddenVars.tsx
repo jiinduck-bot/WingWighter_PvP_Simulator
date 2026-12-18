@@ -32,6 +32,18 @@ export default function HiddenVars({ draft, onDraft }: Props) {
 
   return (
     <div>
+      {/* v6: 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) — 최종 피해 ×1.30 별도 곱 */}
+      <label className="row" style={{ gap: 8, alignItems: "center", marginBottom: 8, fontSize: 12, cursor: "pointer" }}>
+        <input
+          type="checkbox"
+          checked={!!draft.set5}
+          onChange={(e) => onDraft({ ...draft, set5: e.target.checked })}
+          aria-label="5세트 효과"
+        />
+        <span>
+          5세트 효과 <span className="mini">— 최종 피해 ×1.30 (0.00초~종료 상시, 무기·전투기·드론·연소·반사)</span>
+        </span>
+      </label>
       <div className="tabs tabs3">
         {SECS.map((s) => (
           <button

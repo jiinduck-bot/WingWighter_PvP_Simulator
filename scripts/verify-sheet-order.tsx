@@ -201,19 +201,42 @@ check(
   `${missRows.length}개`,
 );
 
-console.log("\n[5] 참고 값은 엔진 입력에 들어가지 않는다");
+console.log("\n[5] 참고 값은 엔진 입력에 들어가지 않는다 (v6: 무기별 피감 3행 · v6.1: 무기별 크리률·저항 6행은 엔진 반영)");
 const filled = emptyDraft("나");
 for (const f of FIELDS) filled.fields[f.key] = f.int ? "1234" : "12.5";
 const rawFilled = draftToRaw(filled) as Record<string, unknown>;
 const leak = VIEW_KEYS.filter((k) => k in rawFilled);
 check("draftToRaw 결과에 참고 키 없음", leak.length === 0, leak.join(","));
+/* v6 ⑥: ‘메인/윙/미사일에서 받은 데미지 감소’ 3행은 PvP 계산에 실제로 들어간다.
+   v6.1: 무기별 크리티컬률·저항 6행도 특수속성 항으로 엔진에 들어간다. */
+const ENGINE_VIEW_KEYS: string[] = [
+  "viewMainTakenDown", "viewWingTakenDown", "viewMissileTakenDown",
+  "viewMainCritRate", "viewWingCritRate", "viewMissileCritRate",
+  "viewMainCritRes", "viewWingCritRes", "viewMissileCritRes",
+];
+const refOnlyView = (VIEW_KEYS as string[]).filter((k) => !ENGINE_VIEW_KEYS.includes(k));
 const base = emptyDraft("나");
 for (const k of SHEET_KEYS) base.fields[k] = filled.fields[k];
 const withView = { ...base, fields: { ...base.fields } };
-for (const k of VIEW_KEYS) withView.fields[k] = "999";
+for (const k of refOnlyView) (withView.fields as Record<string, string>)[k] = "999";
 check(
-  "참고 값만 바꿔도 엔진 입력 동일",
+  "참고 값만 바꿔도 엔진 입력 동일(무기별 피감·크리률·저항 9행 제외)",
   JSON.stringify(draftToRaw(base)) === JSON.stringify(draftToRaw(withView)),
+);
+const withDown = { ...base, fields: { ...base.fields, viewMainTakenDown: "3", viewWingTakenDown: "5", viewMissileTakenDown: "8" } };
+const rawDown = draftToRaw(withDown) as Record<string, unknown>;
+check(
+  "v6: 무기별 받는 피해 감소 3행 → 엔진 입력(main/wing/missile)",
+  rawDown.mainDmgDown === 3 && rawDown.wingDmgDown === 5 && rawDown.missileDmgDown === 8,
+  `${String(rawDown.mainDmgDown)}/${String(rawDown.wingDmgDown)}/${String(rawDown.missileDmgDown)}`,
+);
+const withCrit = { ...base, fields: { ...base.fields, viewMainCritRate: "38.4", viewWingCritRate: "18.6", viewMissileCritRate: "37.8", viewMainCritRes: "23", viewWingCritRes: "0", viewMissileCritRes: "22" } };
+const rawCrit = draftToRaw(withCrit) as Record<string, unknown>;
+check(
+  "v6.1: 무기별 크리티컬률·저항 6행 → 엔진 입력(main/wing/missile)",
+  rawCrit.mainCritRate === 38.4 && rawCrit.wingCritRate === 18.6 && rawCrit.missileCritRate === 37.8 &&
+    rawCrit.mainCritRes === 23 && rawCrit.missileCritRes === 22,
+  `${String(rawCrit.mainCritRate)}/${String(rawCrit.wingCritRate)}/${String(rawCrit.missileCritRate)} · ${String(rawCrit.mainCritRes)}/${String(rawCrit.wingCritRes)}/${String(rawCrit.missileCritRes)}`,
 );
 check(`참고 값은 초안에 저장된다 (${filled.fields.viewElecUp})`, filled.fields.viewElecUp === "12.5");
 

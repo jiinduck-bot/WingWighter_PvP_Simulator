@@ -2,6 +2,7 @@ import { CONST, type AtkType, type RawSide, type SentinelKey } from "./sim-engin
 import { ALL_KEYS, FIELDS, type FieldKey, type SpiritKey } from "./fields";
 import {
   cooldownCutSum,
+  droneActivePatch,
   officialDronePatch,
   officialSpiritPatch,
   sentinelApply,
@@ -31,6 +32,8 @@ export interface Draft {
   /** 공식 데이터 센티넬 픽 */
   sentinelPick: SentinelPick | null;
   cdSlots: [number, number, number];
+  /** v6: 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) 효과 — 최종 피해 ×1.30 */
+  set5: boolean;
 }
 
 export function emptyDronePick(): DronePick {
@@ -50,6 +53,7 @@ export function emptyDraft(name = ""): Draft {
     dronePicks: [emptyDronePick(), emptyDronePick(), emptyDronePick()],
     sentinelPick: null,
     cdSlots: [0, 0, 0],
+    set5: false,
   };
 }
 
@@ -69,6 +73,7 @@ export function draftFromRaw(raw: RawSide, fallbackName = ""): Draft {
     Number(raw.cdSlots?.[1] ?? 0),
     Number(raw.cdSlots?.[2] ?? 0),
   ];
+  d.set5 = raw.set5 === true || Number(raw.set5) > 0;
   return d;
 }
 
@@ -106,7 +111,6 @@ export function draftToRaw(d: Draft): RawSide {
   let battleDr = typeof out.battleDr === "number" ? out.battleDr : 0;
   if (spirits.has("suryeong") && !pickedKeys.has("suryeong")) battleDr += 35;
   if (spirits.has("gwangryong") && !pickedKeys.has("gwangryong")) battleDr += 18;
-
   if (spirits.has("ladybug") && !pickedKeys.has("ladybug")) {
     const base = typeof out.passive === "number" ? out.passive : CONST.DEFAULT_PASSIVE;
     out.passive = base + 22;
@@ -118,6 +122,16 @@ export function draftToRaw(d: Draft): RawSide {
   if (spiritPatch.patch.battleDr) battleDr += spiritPatch.patch.battleDr;
   if (spiritPatch.patch.repair !== undefined) out.repair = spiritPatch.patch.repair;
   if (spiritPatch.patch.seongsa) seongsa = 1;
+  /* v6 ② 수령 — 동적 발동(HP 문턱) · 실드 배율 (1−shield)×(1−광룡) */
+  if (spiritPatch.patch.shield) {
+    out.shield = spiritPatch.patch.shield;
+    out.shieldTrig = spiritPatch.patch.shieldTrig ?? 0.3;
+  }
+  if (spiritPatch.patch.gwangryong) out.gwangryong = spiritPatch.patch.gwangryong;
+  /* v6 ③ 독갈 오버로드 — 전투 시작 크리티컬 피해 가산 */
+  if (spiritPatch.patch.dokgal) out.dokgal = spiritPatch.patch.dokgal;
+  /* v6 ⑤ 용제 포화 사격 — 적 HP 60% 이상 조건부 */
+  if (spiritPatch.patch.yongje) out.yongje = spiritPatch.patch.yongje;
   /* 적영 등 「모든 적에 대한 데미지 증가」 — 최종 피해 증가와 같은 분자 풀 */
   if (spiritPatch.patch.allDmgUp) {
     out.allDmgUp = round2((typeof out.allDmgUp === "number" ? out.allDmgUp : 0) + spiritPatch.patch.allDmgUp);
@@ -130,6 +144,30 @@ export function draftToRaw(d: Draft): RawSide {
   if (spiritPatch.patch.burnCritPer10) {
     out.burnCritPer10 = round2((typeof out.burnCritPer10 === "number" ? out.burnCritPer10 : 0) + spiritPatch.patch.burnCritPer10);
   }
+  /* v6.2 공개 데이터 기혼 45종 전수 선반영 — 스탯 가산·최대 HP·주기 피해 */
+  const addField = (key: string, v: number | undefined) => {
+    if (!v) return;
+    const cur = typeof out[key] === "number" ? (out[key] as number) : 0;
+    out[key] = round2(cur + v);
+  };
+  addField("crit", spiritPatch.patch.critAdd);
+  addField("critRes", spiritPatch.patch.critResAdd);
+  addField("dodge", spiritPatch.patch.dodgeAdd);
+  addField("acc", spiritPatch.patch.accAdd);
+  addField("burnUp", spiritPatch.patch.burnUpAdd);
+  addField("reflectUp", spiritPatch.patch.reflectUpAdd);
+  addField("sentUp", spiritPatch.patch.sentUpAdd);
+  addField("healUp", spiritPatch.patch.healUpAdd);
+  if (spiritPatch.patch.elecUpAdd) out.elecUp = round2((typeof out.elecUp === "number" ? (out.elecUp as number) : 0) + spiritPatch.patch.elecUpAdd);
+  if (spiritPatch.patch.critDmgAdd) out.dokgal = round2((typeof out.dokgal === "number" ? (out.dokgal as number) : 0) + spiritPatch.patch.critDmgAdd);
+  if (spiritPatch.patch.maxHpPct) {
+    const hp = typeof out.hp === "number" ? (out.hp as number) : 0;
+    if (hp > 0) out.hp = Math.round(hp * (1 + spiritPatch.patch.maxHpPct / 100));
+  }
+  if (spiritPatch.patch.spDmg) {
+    out.spDmg = round2((typeof out.spDmg === "number" ? (out.spDmg as number) : 0) + spiritPatch.patch.spDmg);
+    out.spDmgCd = spiritPatch.patch.spDmgCd ?? 2;
+  }
 
   if (battleDr !== 0) out.battleDr = battleDr;
   if (seongsa) out.seongsa = seongsa;
@@ -139,6 +177,11 @@ export function draftToRaw(d: Draft): RawSide {
   if (sen) {
     out.sentinel = sen.key;
     out.sentinelMods = sen.mods;
+    /* v6.2 센티넬 액티브 피해 — 회복형이 아니면 cd·dam% 를 엔진에 넘긴다(천공의 기기는 기존 경로 유지) */
+    if (!sen.active.isHeal && sen.active.cd > 0 && sen.active.dam > 0 && sen.active.dam > 0 && sen.key !== "sky") {
+      out.sentCd = sen.active.cd;
+      out.sentDam = sen.active.dam;
+    }
     /* rider(패시브)는 스탯 가산 — 업타임 평균값 */
     for (const [k, v] of Object.entries(sen.adds)) {
       if (!v) continue;
@@ -152,16 +195,73 @@ export function draftToRaw(d: Draft): RawSide {
 
   /* ── 드론 ── 쿨감·구사일생은 공식 패시브 값이 직접 계산한다 */
   const dronePatch = officialDronePatch(d.dronePicks ?? []);
+  /* v6 ⑤ 드론 액티브 — 오리온 +45% · 용자리 감전 +90% · 독수리 전기 폭상 +50% · 화로 쿨감 −10% */
+  const droneAct = droneActivePatch(d.dronePicks ?? []);
+  out.burnDrones = droneAct.burnDrones;
+  out.reflectDrones = droneAct.reflectDrones;
+  if (droneAct.orionUp) out.orionUp = droneAct.orionUp;
+  if (droneAct.dracoShock) out.dracoShock = droneAct.dracoShock;
+  if (droneAct.aquilaCritDmg) out.aquilaCritDmg = droneAct.aquilaCritDmg;
+  /* v6.2 드론 27종 액티브 rider 전수 */
+  if (droneAct.elecUp) out.elecUp = droneAct.elecUp;
+  if (droneAct.lichBurnUp) out.lichBurnUp = droneAct.lichBurnUp;
+  if (droneAct.sagFlame) out.sagFlame = droneAct.sagFlame;
+  if (droneAct.lyraStack) out.lyraStack = droneAct.lyraStack;
+  if (droneAct.cerbStack) out.cerbStack = droneAct.cerbStack;
+  if (droneAct.dispel) out.dispel = droneAct.dispel;
+  if (droneAct.reflectUpDrone) out.reflectUpDrone = droneAct.reflectUpDrone;
+  if (droneAct.apusHp) out.apusHp = droneAct.apusHp;
+  if (droneAct.grusDef) out.grusDef = droneAct.grusDef;
+  if (droneAct.physShield) out.physShield = droneAct.physShield;
+  if (droneAct.engShield) out.engShield = droneAct.engShield;
+  if (droneAct.droneCritUp) out.droneCritUp = droneAct.droneCritUp;
+  if (droneAct.physBreakFlat) out.physBreakFlat = droneAct.physBreakFlat;
+  if (droneAct.engBreakFlat) out.engBreakFlat = droneAct.engBreakFlat;
   if (typeof out.droneCd !== "number") {
-    /* 기준 쿨: 성사 연소 스택이면 1.9초(실측), 아니면 3.0초 — 쿨감 패시브를 곱해 내린다 */
-    const base = seongsa ? 1.9 : 3.0;
-    const cut = cooldownCutSum(d.dronePicks ?? []);
+    /* v6: 기준 쿨 3.0초 (성사는 쿨을 줄이지 않는다 — 19058 실측) — 쿨감 패시브 + 화로자리 −10% */
+    const base = 3.0;
+    const cut = cooldownCutSum(d.dronePicks ?? []) + (droneAct.fornaxCdCut ?? 0);
     out.droneCd = Math.max(1.0, round2(base * (1 - Math.min(90, cut) / 100)));
   }
 
   if (dronePatch.patch.cdSlots && dronePatch.patch.cdSlots.some((v) => v > 0)) {
     out.cdSlots = dronePatch.patch.cdSlots;
   }
+
+  /* ── v6 ⑥: 인게임 창의 '받는 피해 감소' 행을 PvP 계산에 넣는다 ──
+     무기별 피감은 별도 곱 ×(1−x/100)로 확정(19054·19056).
+     공중 피감(`airDown`)은 7판 비교에서 방어 풀에 넣으면 1타 오차가 2배로 커져(MAE 43→26%가 아니라 26→43%)
+     **기본은 미반영**이고, 엔진에 선택 입력으로만 남긴다. */
+  const fieldNum = (k: FieldKey): number => {
+    const raw = (d.fields[k] ?? "").trim();
+    if (raw === "") return 0;
+    const n = Number(raw.replace(/,/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const mainDown = fieldNum("viewMainTakenDown");
+  const wingDown = fieldNum("viewWingTakenDown");
+  const missileDown = fieldNum("viewMissileTakenDown");
+  if (mainDown > 0) out.mainDmgDown = mainDown;
+  if (wingDown > 0) out.wingDmgDown = wingDown;
+  if (missileDown > 0) out.missileDmgDown = missileDown;
+
+  /* v6.1 특수속성 — 무기별 크리티컬률/저항 6종을 엔진 입력으로 넘긴다.
+     전투속성 크리티컬률(상한 80%)과 별개 항으로 합산된다(19058·19070 실측). */
+  const mcRate = fieldNum("viewMainCritRate");
+  const wcRate = fieldNum("viewWingCritRate");
+  const sicRate = fieldNum("viewMissileCritRate");
+  const mcRes = fieldNum("viewMainCritRes");
+  const wcRes = fieldNum("viewWingCritRes");
+  const sicRes = fieldNum("viewMissileCritRes");
+  if (mcRate > 0) out.mainCritRate = mcRate;
+  if (wcRate > 0) out.wingCritRate = wcRate;
+  if (sicRate > 0) out.missileCritRate = sicRate;
+  if (mcRes > 0) out.mainCritRes = mcRes;
+  if (wcRes > 0) out.wingCritRes = wcRes;
+  if (sicRes > 0) out.missileCritRes = sicRes;
+
+  /* v6 ① 5세트 — 최종 피해 ×1.30 */
+  if (d.set5) out.set5 = true;
 
   /* 반사 — v5.3 B5: 반사 딜은 **반사 스킬·드론 보유** 시에만 생긴다.
      반사 강화 스탯만으로는 생기지 않고, 보유 시에는 명시 입력·드론 rider%·반사강화 환산 중 가장 큰 값을 쓴다. */
