@@ -1467,6 +1467,112 @@ details.adv[open] > summary::before {
   color: #ffb64d;
 }
 
+/* ── 업로드 진행 단계·재시도 (2026-12-18) ───────────────
+   전처리(이미지/영상 정리)와 AI 판독을 두 칸으로 나눠 보여 준다. */
+.phasebox {
+  margin-top: 9px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel2);
+  padding: 9px 11px;
+}
+.phasebar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.phasechip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 8px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.phasechip.on {
+  color: #0a0d11;
+  background: linear-gradient(180deg, #ffce7d, #efa32a);
+  border-color: #ffce7d;
+}
+.phasechip.done {
+  color: var(--good);
+  border-color: rgba(79, 224, 138, 0.4);
+  background: var(--good-soft);
+}
+.phasearrow {
+  color: var(--dim);
+  font-size: 11px;
+}
+.pbar {
+  margin-top: 8px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--panel3);
+  overflow: hidden;
+}
+.pbar i {
+  display: block;
+  height: 100%;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 182, 77, 0.25), var(--amber), rgba(255, 182, 77, 0.25));
+  animation: pbar-slide 1.25s ease-in-out infinite;
+}
+@keyframes pbar-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+.phasedetail {
+  margin: 7px 0 0;
+  font-size: 11.5px;
+  color: var(--ink2);
+  line-height: 1.45;
+}
+.phasedetail b {
+  color: var(--ink);
+  font-weight: 700;
+}
+.slowhint {
+  margin: 5px 0 0;
+  font-size: 11px;
+  color: #ffd79a;
+  line-height: 1.45;
+}
+.alertacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+.alert .btn.sm {
+  padding: 7px 11px;
+}
+#manual-entry-me,
+#manual-entry-enemy {
+  scroll-margin-top: 64px;
+}
+.panel.flash {
+  animation: panelflash 1.3s ease-out;
+}
+@keyframes panelflash {
+  0% {
+    box-shadow: 0 0 0 2px rgba(255, 182, 77, 0.85), 0 0 22px -4px rgba(255, 182, 77, 0.45);
+  }
+  100% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 20px 34px -34px #000;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

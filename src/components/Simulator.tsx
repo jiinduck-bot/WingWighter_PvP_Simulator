@@ -208,7 +208,7 @@ export default function Simulator() {
             />
           </section>
 
-          <section className="panel">
+          <section className="panel" id="manual-entry-me">
             <div className="panel-head">
               <h2>
                 <i>✎</i> 직접 입력
@@ -251,7 +251,7 @@ export default function Simulator() {
             )}
           </section>
 
-          <section className="panel">
+          <section className="panel" id="manual-entry-enemy">
             <div className="panel-head">
               <h2>
                 <i>✎</i> 확인 · 수정
