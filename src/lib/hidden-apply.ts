@@ -102,6 +102,16 @@ function resolveStarsFromTotals(
 }
 
 /**
+ * 5세트 자동 판독 반영 — `set5` 가 true/false 로 확인된 경우에만 초안의 값을 덮어쓴다.
+ * null/undefined(진형·장비 세트 화면이 없는 입력)이면 사용자가 수동으로 켜 둔 값을 그대로 유지한다(2026-12-18).
+ */
+export function applySet5(base: Draft, side: Pick<ParsedSide, "set5">): Draft {
+  if (side.set5 !== true && side.set5 !== false) return base;
+  if (base.set5 === side.set5) return base;
+  return { ...base, set5: side.set5 };
+}
+
+/**
  * 스샷·영상에서 함께 읽힌 기혼·센티넬·드론을 숨은 변수에 채운다.
  *
  * - 드론 성급: 등급·레벨과 표시 공격(또는 표시 HP)이 함께 있으면 `inferDroneStar` 로 역산한다.
@@ -110,11 +120,13 @@ function resolveStarsFromTotals(
  * - 경고(notes): 같은 패시브 이름·등급 미확인을 여러 줄로 늘어놓지 않고 드론별로 묶어 한 줄로 요약한다.
  */
 export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
+  /* 5세트 자동 판독 — true/false 로 확인됐을 때만 반영하고 null/undefined 면 수동 설정을 유지한다 */
+  const withSet5 = applySet5(base, side);
   const h = side.hidden;
   const notes: string[] = [];
-  if (!h) return { draft: base, notes };
+  if (!h) return { draft: withSet5, notes };
 
-  const draft: Draft = { ...base, fields: { ...base.fields } };
+  const draft: Draft = { ...withSet5, fields: { ...withSet5.fields } };
 
   if (h.spirits.length > 0) {
     const picks: SpiritPick[] = [];

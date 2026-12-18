@@ -11,6 +11,8 @@
  *  - 기본 모델이 503(혼잡)·429 면 짧은 지연 후 예비 모델로 폴백하는지
  *  - 400/403/404(계정 미제공) 모델은 지연 없이 건너뛰는지, 폴백 모델의 thinking 분기가 맞는지
  *  - 모든 후보가 혼잡하면 503 busy + 한글 안내를 주는지
+ *  - 5세트(set5) 자동 판독 전달·정규화와 수동 설정 보존(2026-12-18)
+ *  - 판독 누락(창 67행) 계산 — PvP 영향 여부와 무관한 노란 박스 대상
  */
 
 import http from "node:http";
@@ -643,6 +645,100 @@ async function main() {
     check(`본인 쪽 숨은 변수는 비워짐 (${sh.drones?.length}/${sh.spirits?.length})`, !sh.drones?.length && !sh.spirits?.length, JSON.stringify(sh));
     check(`상대 이름·전투력 유지 (${enemy.name}/${enemy.cp})`, enemy.name === "비도" && enemy.cp === 67_392_136, `${enemy.name}/${enemy.cp}`);
     check(`본인 스탯 유지 (${self.cp})`, self.cp === 62_336_272, String(self.cp));
+  }
+
+  /* ── 2026-12-18 5세트(set5) 자동 판독 ── */
+  console.log("\n[15] 5세트(set5) 판독 전달·수동 설정 보존");
+  {
+    const { applyHidden } = await import("../src/lib/hidden-apply");
+    const { emptyDraft } = await import("../src/lib/draft");
+    const { sanitizePlayer } = await import("../src/lib/gemini-prompt");
+    const { missingWindowKeys } = await import("../src/lib/parse-types");
+    const { WINDOW_KEYS } = await import("../src/lib/fields");
+
+    const ans = {
+      players: [
+        { position: "left", name: "나", cp: 45_607_960, hp: 183_766, set5: true },
+        { position: "right", name: "상대", cp: 38_785_170, hp: 129_371, set5: "false" },
+      ],
+      confidence: "high",
+      screens: ["진형"],
+      notes: "",
+    };
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: "STOP" }] },
+      }),
+    });
+    const { status, json } = await call([FRAME]);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(
+      "프롬프트에 5세트 판독 절차·출력 키",
+      receivedPrompt.includes("## 5세트 효과") &&
+        receivedPrompt.includes("변형 5건 오픈") &&
+        receivedPrompt.includes('"set5": true|false|null'),
+    );
+    const s15 = json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
+    check(`본인 set5=true 전달 (${String(s15.self?.set5)})`, s15.self?.set5 === true, String(s15.self?.set5));
+    check(
+      `상대 set5 "false" → false 정규화 (${String(s15.enemy?.set5)})`,
+      s15.enemy?.set5 === false,
+      String(s15.enemy?.set5),
+    );
+
+    /* set5 만 있고 스탯이 없는 진형 스샷도 플레이어를 버리지 않는다 */
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ players: [{ position: "only", name: "크리", set5: true }], confidence: "medium", screens: ["진형"], notes: "" }) }],
+              },
+              finishReason: "STOP",
+            },
+          ],
+        },
+      }),
+    });
+    const onlyRes = await call([FRAME]);
+    const onlyEnemy = (onlyRes.json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy;
+    check(`set5 만 있는 플레이어도 남김 (${String(onlyEnemy?.set5)})`, onlyEnemy?.set5 === true, JSON.stringify(onlyEnemy));
+
+    check("알 수 없는 set5 문자열은 null", sanitizePlayer({ position: "only", set5: "maybe" } as never).set5 === null);
+    check("set5 없으면 null", sanitizePlayer({ position: "only" }).set5 === null);
+
+    /* 클라이언트 적용 — true/false 만 반영, null/undefined 는 사용자가 수동으로 켜 둔 값을 유지 */
+    const manualOn = { ...emptyDraft("나"), set5: true };
+    const manualOff = emptyDraft("나");
+    const parsedTrue = sanitizePlayer({ position: "only", set5: true }) as never;
+    const parsedFalse = sanitizePlayer({ position: "only", set5: false }) as never;
+    const parsedNull = sanitizePlayer({ position: "only", set5: null }) as never;
+    const parsedMissing = sanitizePlayer({ position: "only" }) as never;
+    check("클라이언트: set5=true → 초안 켜짐", applyHidden(manualOff, parsedTrue).draft.set5 === true);
+    check("클라이언트: set5=false → 수동 ON 이라도 끔", applyHidden(manualOn, parsedFalse).draft.set5 === false);
+    check("클라이언트: set5=null → 수동 ON 유지", applyHidden(manualOn, parsedNull).draft.set5 === true);
+    check("클라이언트: set5=undefined → 수동 ON 유지", applyHidden(manualOn, parsedMissing).draft.set5 === true);
+    check("클라이언트: set5=null → 수동 OFF 유지", applyHidden(manualOff, parsedNull).draft.set5 === false);
+    const noHidden = applyHidden(manualOff, { ...(parsedTrue as Record<string, unknown>), hidden: undefined } as never);
+    check("hidden 이 없는 진형·장비 상세 스샷도 set5 반영", noHidden.draft.set5 === true);
+
+    /* 판독 누락 67행 계산 — PvP 영향 여부와 무관 */
+    const side = sanitizePlayer({ position: "only", cp: 100, view: { viewElecUp: 65.8 } });
+    const mk = missingWindowKeys(side);
+    check(
+      `missingWindowKeys: 채워진 2행(전투력·전기 강화) 빼고 ${WINDOW_KEYS.length - 2}개 누락`,
+      mk.length === WINDOW_KEYS.length - 2 &&
+        !mk.includes("cp") &&
+        !mk.includes("viewElecUp") &&
+        mk.includes("viewAirAtk") &&
+        mk.includes("mainAtk"),
+      `${mk.length}개`,
+    );
+    const unused = missingWindowKeys(null);
+    check("side 없으면 누락 목록 빈 배열", unused.length === 0, String(unused.length));
   }
 
   mock.close();

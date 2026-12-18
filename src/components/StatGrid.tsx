@@ -7,7 +7,7 @@ import type { AtkType } from "@/lib/sim-engine";
 interface Props {
   draft: Draft;
   onDraft: (d: Draft) => void;
-  /** 스샷에 없던 PvP 항목 — 점선으로 표시 */
+  /** 판독에서 빠진 창 67행 — PvP 영향 여부와 무관하게 빈 칸이면 같은 노란 박스로 표시 */
   missing?: FieldKey[];
   side: "me" | "enemy";
 }
@@ -25,6 +25,9 @@ const ATK_OPTIONS: { key: AtkType; label: string; hint: string }[] = [
  * 2026-12-17 유저 지시: "스탯입력창에서 참고라는 라벨은 다 빼. 일단 인게임 스탯을 모두다
  * 읽어와서 있는 그대로 보여줘" — 67행을 구분 표시 없이 같은 모양으로 보여 준다.
  * (계산에 들어가는 행 구분은 `fields.ts`의 ref 플래그로 그대로 유지된다.)
+ * 2026-12-18 유저 지시: "영상으로 판독하지 못한 스탯값은 pvp 영향 없더라도 노란색 박스는 동일하게 표기" —
+ * 누락 표시(`miss`)를 참고 행에도 똑같이 적용한다. 단, 판독 전 초기 상태(missing 비어 있음)와
+ * 이미 값이 채워진 칸에는 붙이지 않는다.
  */
 export default function StatGrid({ draft, onDraft, missing = [], side }: Props) {
   const setField = (key: FieldKey, value: string) => {
@@ -34,7 +37,8 @@ export default function StatGrid({ draft, onDraft, missing = [], side }: Props) 
   const renderRow = (f: FieldDef) => {
     const value = draft.fields[f.key] ?? "";
     const filled = value.trim() !== "";
-    const isMiss = !filled && !f.ref && missing.includes(f.key);
+    /* 판독에서 빠지고 아직 비어 있는 칸이면 PvP 영향 여부와 무관하게 노란 박스 */
+    const isMiss = !filled && missing.includes(f.key);
     const id = `${side}-${f.key}`;
     return (
       <label

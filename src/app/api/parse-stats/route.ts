@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { SHEET_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
-import { SHEET_KEYS, type FieldKey } from "@/lib/fields";
+import type { FieldKey } from "@/lib/fields";
 import { analyzeDroneVision, applyDroneVision, cropPassiveRows } from "@/lib/drone-vision";
 import { analyzeSentinelVision, applySentinelVision } from "@/lib/sentinel-vision";
-import { MAX_PARSE_IMAGES, type ApiError, type Confidence, type ParseSuccess, type ParsedSide } from "@/lib/parse-types";
+import { MAX_PARSE_IMAGES, missingWindowKeys, type ApiError, type Confidence, type ParseSuccess, type ParsedSide } from "@/lib/parse-types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -122,6 +122,8 @@ function toSide(p: SanitizedPlayer): ParsedSide {
     atkType: p.atkType,
     sentinel: p.sentinel,
     sentinelLabel: p.sentinelLabel,
+    /* 5세트 자동 판독 — 진형/장비 세트 화면이 없으면 null */
+    set5: p.set5,
     /* 인게임 '속성 정보' 창의 참고 행(PvP 미반영) — 표시·저장용으로 같이 넘긴다 */
     view: p.view ?? null,
     hidden: p.hidden,
@@ -134,9 +136,9 @@ function hasHidden(p: ParsedSide): boolean {
   return h.spirits.length > 0 || Boolean(h.sentinelLabel) || h.drones.length > 0 || h.sentinelPassives.length > 0;
 }
 
+/** 창 67행 중 판독에서 빠진 행 — PvP 영향 여부와 무관하게 모두 노란 박스 대상(2026-12-18) */
 function missingOf(side: ParsedSide | null): FieldKey[] {
-  if (!side) return [];
-  return SHEET_KEYS.filter((k) => side[k] === null);
+  return missingWindowKeys(side);
 }
 
 /**
@@ -519,7 +521,7 @@ export async function POST(req: Request) {
     .slice(0, 4)
     .map((p) => sanitizePlayer(p as Record<string, unknown>))
     /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
-    .filter((p) => p.cp !== null || p.hp !== null || hasHidden(p));
+    .filter((p) => p.cp !== null || p.hp !== null || p.set5 !== null || hasHidden(p));
 
   /* 숨은 변수 화면의 닉네임으로 본인/상대 귀속을 바로잡는다 */
   reattributeHidden(players);

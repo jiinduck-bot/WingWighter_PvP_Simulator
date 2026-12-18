@@ -519,6 +519,8 @@ function normalize(input: unknown): Draft {
   const o = input as Partial<Draft> & { fields?: Record<string, unknown> };
   const d = emptyDraft(typeof o.name === "string" ? o.name : "");
   if (o.atkType === "energy" || o.atkType === "phys") d.atkType = o.atkType;
+  /* 5세트 토글도 저장·복원한다 — 내 스탯 자동 판독으로 켜진 값이 새로고침 뒤 풀리지 않게 */
+  if (o.set5 === true) d.set5 = true;
   if (o.fields && typeof o.fields === "object") {
     for (const k of ALL_KEYS) {
       const v = o.fields[k];

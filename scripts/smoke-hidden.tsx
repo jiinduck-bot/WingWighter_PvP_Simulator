@@ -80,6 +80,16 @@ check("HiddenVars 전체 (입력창만)", () => {
   }
   return html;
 });
+check("5세트 효과 체크박스 — 기본 해제 / true 면 체크", () => {
+  const offHtml = plain(renderToString(React.createElement(HiddenVars, { draft: emptyDraft("나"), onDraft: noop })));
+  if (!/aria-label="5세트 효과"/.test(offHtml)) throw new Error("5세트 효과 체크박스가 없음");
+  if (/<input[^>]*aria-label="5세트 효과"[^>]*checked=""/.test(offHtml)) throw new Error("기본값인데 체크되어 있음");
+  const onHtml = plain(
+    renderToString(React.createElement(HiddenVars, { draft: { ...emptyDraft("나"), set5: true }, onDraft: noop })),
+  );
+  if (!/<input[^>]*aria-label="5세트 효과"[^>]*checked=""/.test(onHtml)) throw new Error("set5=true 인데 체크가 안 됨");
+  return onHtml;
+});
 check("기혼 패널 (픽 3 · 종류/레벨만)", () => {
   const html = plain(renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
   assertLean(html, "기혼 패널");
@@ -232,6 +242,7 @@ check("로컬 저장값의 패시브 칸 복원", () => {
       sentinelLink: false,
       baselineSentinelPassives: [{ grp: 2, grade: "Orange", level: 10 }],
       sentinelFieldBase: { healUp: "50" },
+      set5: true,
     }),
   };
   const w = { localStorage: { getItem: (k: string) => store[k] ?? null, setItem: () => {}, removeItem: () => {} } };
@@ -246,6 +257,8 @@ check("로컬 저장값의 패시브 칸 복원", () => {
     if (d?.sentinelLink !== false) throw new Error("연동 OFF 상태가 복원되지 않음");
     if (d?.baselineSentinelPassives?.[0]?.grp !== 2) throw new Error("연동 기준점이 복원되지 않음");
     if (d?.sentinelFieldBase?.healUp !== "50") throw new Error("Δ 원본값(fieldBase)이 복원되지 않음");
+    /* 2026-12-18: 자동 판독으로 켜진 5세트 토글도 저장·복원된다 */
+    if (d?.set5 !== true) throw new Error("5세트 토글 상태가 복원되지 않음");
   } finally {
     delete g.window;
   }

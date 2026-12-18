@@ -1,4 +1,4 @@
-import type { FieldKey, ViewKey } from "./fields";
+import { VIEW_KEYS, WINDOW_KEYS, type FieldKey, type ViewKey } from "./fields";
 import type { AtkType, SentinelKey } from "./sim-engine";
 
 export type Confidence = "high" | "medium" | "low";
@@ -98,12 +98,30 @@ export interface ParsedSide {
   sentinel: SentinelKey;
   sentinelLabel: string | null;
   /**
+   * 5세트(정복자/파멸자/토르/옵티머스 프라임/메가트론) 효과 — 진형 화면·장비 상세의 세트 표시에서 판독.
+   * true = 5부위 모두 같은 세트(5/5 · 변형 5건 오픈), false = 4세트 이하(섞임·미장착),
+   * null = 진형·세트 화면이 없어 판단 불가 → 수동 설정을 덮어쓰지 않는다.
+   */
+  set5: boolean | null;
+  /**
    * 인게임 '속성 정보' 창의 참고 행(PvP 미반영) 값 — 표시·저장만 한다.
    * 판독하지 못한 행은 null.
    */
   view?: Record<ViewKey, number | null> | null;
   /** 기혼·센티넬·드론 화면이 함께 있으면 채워진다(없으면 빈 값) */
   hidden?: ParsedHidden;
+}
+
+/**
+ * 판독에서 빠진(화면에 없던) 인게임 '속성 정보' 창 67행.
+ * 2026-12-18 유저 지시: PvP 영향 여부와 무관하게 판독 누락 칸은 전부 같은 노란 박스로 표시한다.
+ */
+export function missingWindowKeys(side: ParsedSide | null | undefined): FieldKey[] {
+  if (!side) return [];
+  return WINDOW_KEYS.filter((k) => {
+    if ((VIEW_KEYS as readonly string[]).includes(k)) return (side.view?.[k as ViewKey] ?? null) === null;
+    return (side[k as keyof ParsedSide] ?? null) === null;
+  });
 }
 
 export interface ParseMeta {

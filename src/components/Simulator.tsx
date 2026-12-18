@@ -18,7 +18,7 @@ import {
   saveMyDraft,
   type Draft,
 } from "@/lib/draft";
-import type { ParsedSide, ParseSuccess } from "@/lib/parse-types";
+import { missingWindowKeys, type ParsedSide, type ParseSuccess } from "@/lib/parse-types";
 import { applyHidden } from "@/lib/hidden-apply";
 import { revertSentinelDelta } from "@/lib/sentinel-link";
 
@@ -48,6 +48,7 @@ function mergeParsed(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
   if (side.name) next.name = side.name;
   if (side.atkType === "phys" || side.atkType === "energy") next.atkType = side.atkType;
   if (side.sentinel && side.sentinel !== "other") next.sentinel = side.sentinel;
+  /* applyHidden 이 5세트 자동 판독(set5 true/false)도 반영한다 — null/undefined 면 수동 설정 유지 */
   const res = applyHidden(next, side);
   const out: Draft = { ...res.draft };
   /* 새 판독의 스탯은 실제 값 — 현재 패시브 4칸을 새 기준점(0점)으로 다시 잡는다(연동 ON · Δ=0) */
@@ -121,7 +122,8 @@ export default function Simulator() {
   const handleParsed = useCallback((res: ParseSuccess, target: "me" | "enemy") => {
     const side = target === "me" ? res.stats.self ?? res.stats.enemy : res.stats.enemy ?? res.stats.self;
     if (!side) return;
-    const miss = SHEET_KEYS.filter((k) => side[k] === null);
+    /* 판독 누락은 PvP 영향 여부와 무관하게 창 67행 전부를 같은 노란 박스로 표시한다 */
+    const miss = missingWindowKeys(side);
     const merged = mergeParsed(target === "me" ? meRef.current : enemyRef.current, side);
     if (target === "me") {
       setMe(merged.draft);
@@ -243,8 +245,8 @@ export default function Simulator() {
             />
             {missing.enemy.length > 0 && (
               <div className="alert warn">
-                스샷에 없던 <b>{missing.enemy.length}개</b> 항목이 점선입니다. 비워 두면 엔진 기본값으로 계산하고, ③ 숨은
-                변수에서 센티넬·기혼·구사일생을 채우면 정확도가 올라갑니다.
+                스샷에 없던 <b>{missing.enemy.length}개</b> 항목이 노란 박스입니다. 비워 둔 항목은 PvP 계산 항목이면 엔진 기본값으로
+                계산하고, ③ 숨은 변수에서 센티넬·기혼·구사일생을 채우면 정확도가 올라갑니다.
               </div>
             )}
           </section>

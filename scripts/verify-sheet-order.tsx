@@ -10,7 +10,8 @@
  *  [1] 창 행 66개 = PvP 39 + 참고 28 (헤더 전투력 포함)
  *  [2] `FIELDS` 배열 순서 = 인게임 순서(정본) · 라벨도 화면 표기 그대로
  *  [3] StatGrid 서버 렌더의 data-k 순서 = 인게임 순서, 섹션 표시줄 순서도 동일
- *  [4] 스탯 입력판에 '참고' 라벨 없음(2026-12-17 유저 지시) — 67행 모두 같은 모양, 누락 점선은 PvP 항목에만
+ *  [4] 스탯 입력판에 '참고' 라벨 없음(2026-12-17 유저 지시) — 67행 모두 같은 모양,
+ *      판독 누락 노란 박스는 2026-12-18 유저 지시로 PvP 항목뿐 아니라 67행 전부에 동일하게 적용(초기 빈 상태·채운 칸 제외)
  *  [5] 참고 값은 draftToRaw → 엔진 입력에 들어가지 않는다(계산 불변)
  *  [6] 판독 프롬프트 ①/② 표가 같은 순서·같은 표기를 쓴다
  *  [7] '와랑 중첩'은 화면에 없다
@@ -31,6 +32,7 @@ import {
 } from "../src/lib/fields";
 import { SHEET_KEYS } from "../src/lib/fields";
 import { NUM_KEYS, SHEET_PROMPT, VIEW_NUM_KEYS, sanitizePlayer, sanitizeView } from "../src/lib/gemini-prompt";
+import { missingWindowKeys } from "../src/lib/parse-types";
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -187,19 +189,47 @@ const refRow = html.slice(html.indexOf('data-k="viewElecUp"') - 60, html.indexOf
 check("전기 강화 행은 라벨과 입력칸만", refRow.includes("전기 강화") && refRow.includes("srow-input") && !refRow.includes("참고"));
 check("창 67행 모두 data-k 렌더", rendered.length === WINDOW_KEYS.length + 1, `${rendered.length}행`);
 
-/* 누락 점선은 PvP 항목에만 붙는다 */
+/* 누락 노란 박스는 PvP 영향 여부와 무관하게 창 67행 전부에 같은 모양으로 붙는다 (2026-12-18 유저 지시) */
+const missOf = (html: string) =>
+  Array.from(html.matchAll(/<(?:label|div)[^>]*>/g))
+    .map((m) => m[0])
+    .filter((tag) => /class="[^"]*\bsrow\b[^"]*\bmiss\b/.test(tag))
+    .map((tag) => /data-k="([^"]+)"/.exec(tag)?.[1] ?? "?");
 const missHtml = renderToString(
-  React.createElement(StatGrid, { draft: emptyDraft("상대"), onDraft: () => {}, side: "enemy", missing: [...SHEET_KEYS] }),
+  React.createElement(StatGrid, { draft: emptyDraft("상대"), onDraft: () => {}, side: "enemy", missing: [...WINDOW_KEYS] }),
 );
-const missRows = Array.from(missHtml.matchAll(/<(?:label|div)[^>]*>/g))
-  .map((m) => m[0])
-  .filter((tag) => /class="[^"]*\bsrow\b[^"]*\bmiss\b/.test(tag))
-  .map((tag) => /data-k="([^"]+)"/.exec(tag)?.[1] ?? "?");
+const missRows = missOf(missHtml);
 check(
-  `누락 점선 = PvP 항목 ${SHEET_KEYS.length}개(참고 행 제외)`,
-  missRows.length === SHEET_KEYS.length && !missRows.some((k) => (VIEW_KEYS as string[]).includes(k)),
+  `누락 노란 박스 = 창 ${WINDOW_KEYS.length}행 전부(PvP ${SHEET_KEYS.length} + 참고 ${VIEW_KEYS.length})`,
+  missRows.length === WINDOW_KEYS.length &&
+    VIEW_KEYS.some((k) => missRows.includes(k)) &&
+    SHEET_KEYS.some((k) => missRows.includes(k)),
   `${missRows.length}개`,
 );
+/* 초기 빈 상태(missing 없음 — 업로드 전)에는 노란 박스가 없다 */
+const initialHtml = renderToString(React.createElement(StatGrid, { draft: emptyDraft("상대"), onDraft: () => {}, side: "enemy" }));
+check("초기 빈 상태(missing 없음) 노란 박스 0개", missOf(initialHtml).length === 0, String(missOf(initialHtml).length));
+/* 이미 값이 채워진 칸은 missing 목록에 있어도 노란 박스가 아니다 */
+const filledMissDraft = emptyDraft("상대");
+filledMissDraft.fields.viewElecUp = "65.8";
+const filledMissHtml = renderToString(
+  React.createElement(StatGrid, { draft: filledMissDraft, onDraft: () => {}, side: "enemy", missing: [...WINDOW_KEYS] }),
+);
+const filledMissRows = missOf(filledMissHtml);
+check(
+  `채워진 칸(전기 강화)은 노란 박스 제외 — ${WINDOW_KEYS.length - 1}개`,
+  filledMissRows.length === WINDOW_KEYS.length - 1 && !filledMissRows.includes("viewElecUp"),
+  `${filledMissRows.length}개`,
+);
+/* 라우트·클라이언트가 쓰는 누락 계산도 창 67행 기준(PvP 39 + 참고 28) */
+const missSide = sanitizePlayer({ position: "only", cp: 100, view: { viewElecUp: 65.8 } });
+const missKeys = missingWindowKeys(missSide);
+check(
+  `missingWindowKeys = 창 67행 중 채워진 2행 제외 ${WINDOW_KEYS.length - 2}개`,
+  missKeys.length === WINDOW_KEYS.length - 2 && !missKeys.includes("cp") && !missKeys.includes("viewElecUp") && missKeys.includes("viewElecUp") === false,
+  `${missKeys.length}개`,
+);
+check("missingWindowKeys 에 참고 행(viewAirAtk) 포함", missKeys.includes("viewAirAtk"), String(missKeys.length));
 
 console.log("\n[5] 참고 값은 엔진 입력에 들어가지 않는다 (v6: 무기별 피감 3행 · v6.1: 무기별 크리률·저항 6행은 엔진 반영)");
 const filled = emptyDraft("나");

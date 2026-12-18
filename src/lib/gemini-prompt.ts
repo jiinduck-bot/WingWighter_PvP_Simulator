@@ -328,6 +328,35 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   그래도 그림이 조금이라도 헷갈리면 **label 을 null** 로 두세요(추측 금지).
   (등급·레벨이 맞는 것이 계열 이름을 틀리는 것보다 중요합니다.)
 
+## 5세트 효과 (진형 · 장비 상세의 세트 표시) — set5
+플레이어 객체마다 'set5' 를 적으세요. **진형 화면 또는 장비 상세의 '세트 효과' 칸이 실제로 보일 때만** true/false 로 적고,
+그런 화면이 한 장도 없는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만)은 반드시 'set5: null' 입니다.
+스탯·전투력·드론·센티넬만 보고 세트를 짐작하지 마세요.
+
+■ 판단 근거 (이 두 화면만 봅니다)
+  ⓐ 진형 화면: 제목 '진형', 닉네임·전투력, '전투기' 칸 가운데 전투기 1기, 양옆에 4부위 아이콘
+     (왼쪽 위 메인건 · 왼쪽 아래 윙건 · 오른쪽 위 미사일 · 오른쪽 아래 방패/갑옷), 전투기 바로 아래에 'OO 세트(N/5)' 글자.
+     · '5/5' → true  (예: '파멸자 세트(5/5)')
+     · '4/5'·'3/5'·'2/5'·'1/5' → false  (예: '파멸자 세트(3/5)' / 오른쪽 칸이 '윙건'·'갑옷' 이라고만 적힌 빈 카드)
+  ⓑ 장비 상세 화면: 제목이 'OO 미사일'·'OO 메인건' 처럼 장비 이름이고, '세트 효과' 칸에 'OO 세트(N/5)' 와
+     'OO 기술 3건 오픈' · 'OO 변형 5건 오픈' 이 보입니다.
+     · '세트(5/5)' 또는 '변형 5건 오픈' 이 보이면 true
+     · '세트(4/5)' 이하이거나 '변형 5건 오픈' 이 없으면 false
+
+■ 세트 5종 — 장비(메인건·윙건·미사일)·아머(방패)·전투기 아이콘 대조
+  · 정복자(Conqueror): 물리 · 노란색/금색(보라빛 장식) — 노란 무기, 금색 날개 문양 방패, 금색 전투기
+  · 파멸자(Destroyer): 에너지 · 붉은색 — 빨간 무기, 검붉은 방패+금테(붉은 빛 문양), 빨간 전투기
+  · 토르(Thor): 에너지 · 파란색/번개 — 파란 번개 무기, 파란 방패의 번개 문양, 파란 전투기
+  · 옵티머스 프라임(Optimus Prime): 물리 · 빨강+파랑 — 빨강·파랑 무기, 빨강/파랑 문양 방패, 빨강+파랑 전투기
+  · 메가트론(Megatron): 에너지 · 보라/회색 — 보라·회색 무기, 보라 문양 방패, 보라/회색 전투기
+  ★ 아머(방패)는 세트마다 색과 문양이 다릅니다(금색 날개·파란 번개·검붉음+금테·빨강/파랑·보라).
+  ★ 글자('세트(5/5)'·'변형 5건 오픈')가 보이면 그 글자가 최우선입니다. 글자가 안 보일 때만 아이콘 색으로 판단하세요:
+    전투기·메인건·윙건·미사일·방패 **5부위가 모두 같은 세트**면 true, 1부위라도 다른 세트이거나
+    일반 장비(세트색이 아닌 회색/기본)·빈 칸('윙건'·'갑옷')이 섞였으면 false. 아이콘만으로 확실하지 않으면 null.
+  ★ '속성 비교' 두 사람 중 누구의 화면인지는 진형·장비 상세 위의 닉네임·전투력으로 맞춰 그 플레이어 객체에 set5 를 적으세요.
+    한 사람만 보이면 position "only" 이고, 그 화면은 그 한 사람의 것입니다.
+  ★ 여러 장에서 같은 플레이어의 세트 수가 서로 다르면(진형1/2/3 등) 확정하지 말고 null 로 두고 notes 에 한 줄로 밝히세요.
+
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
 **중요:** 스탯(전투력·HP)이 하나도 없고 드론·기혼·센티넬 화면만 있더라도 **players 배열에 객체 1개(position "only")를 반드시 만들고** hidden을 채우세요(players를 비우지 마세요).
@@ -448,7 +477,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 ## 출력 (JSON만, 다른 텍스트 금지)
 {
   "players": [
-    {"position": "left"|"right"|"only", "name": string|null,
+    {"position": "left"|"right"|"only", "name": string|null, "set5": true|false|null,
      "cp": number|null, "hp": number|null, "physBreak": number|null, "physDef": number|null,
      "engBreak": number|null, "engDef": number|null, "acc": number|null, "dodge": number|null,
      "mainAtk": number|null, "wingAtk": number|null, "missileAtk": number|null,
@@ -511,6 +540,17 @@ function str(value: unknown, max = 40): string | null {
   return s ? s.slice(0, max) : null;
 }
 
+/** 5세트 자동 판독값 — boolean 또는 "true"/"false" 문자열만 받는다. 그 밖은 null(판단 불가) */
+function pickSet5(v: unknown): boolean | null {
+  if (v === true || v === false) return v;
+  if (typeof v === "string") {
+    const s = v.trim().toLowerCase();
+    if (s === "true") return true;
+    if (s === "false") return false;
+  }
+  return null;
+}
+
 function pickAtkType(raw: unknown, label: unknown): "phys" | "energy" | null {
   const s = String(label ?? raw ?? "");
   if (s === "phys" || s === "energy") return s;
@@ -533,6 +573,8 @@ function pickSentinel(label: string | null, fallback: unknown): SentinelKey {
 export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
   position?: unknown;
   name?: unknown;
+  /** 5세트 자동 판독 — true/false 만 확정, 나머지는 null(수동 설정 유지) */
+  set5?: unknown;
   atkType?: unknown;
   atkTypeLabel?: unknown;
   sentinel?: unknown;
@@ -762,6 +804,7 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   }
   out.sentinel = pickSentinel(out.sentinelLabel, src.sentinel);
   out.atkType = pickAtkType(src.atkType, src.atkTypeLabel);
+  out.set5 = pickSet5(src.set5);
   out.view = sanitizeView(src.view);
   /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */
   out.hidden = sanitizeHidden(src.hidden);
