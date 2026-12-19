@@ -95,6 +95,15 @@ export interface ParsedSide {
   burnUp: number | null;
   burnDown: number | null;
   atkType: AtkType | null;
+  /**
+   * v6.4 슬롯별 공격 속성 — 진형·장비 상세 화면에서 세트/속성이 확실히 보일 때만 채운다.
+   * null/undefined = 판단 불가 → 앱은 전체 atkType 을 따른다(추측 금지, 2026-12-19).
+   * fighterAtkType 은 전투기(드론이 이 속성을 상속) 슬롯이다.
+   */
+  mainAtkType?: AtkType | null;
+  wingAtkType?: AtkType | null;
+  missileAtkType?: AtkType | null;
+  fighterAtkType?: AtkType | null;
   sentinel: SentinelKey;
   sentinelLabel: string | null;
   /**

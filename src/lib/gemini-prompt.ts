@@ -358,6 +358,28 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
     한 사람만 보이면 position "only" 이고, 그 화면은 그 한 사람의 것입니다.
   ★ 여러 장에서 같은 플레이어의 세트 수가 서로 다르면(진형1/2/3 등) 확정하지 말고 null 로 두고 notes 에 한 줄로 밝히세요.
 
+## 슬롯별 공격 속성 (mainAtkType · wingAtkType · missileAtkType · fighterAtkType)
+플레이어 객체마다 네 슬롯의 공격 속성을 적으세요.
+  · mainAtkType = 주무기(메인건) · wingAtkType = 윙건 · missileAtkType = 미사일 · fighterAtkType = 전투기(드론이 이 속성을 상속)
+  · 값은 "phys"(물리) | "energy"(에너지) | null 세 가지뿐입니다.
+  · **진형 화면 또는 장비 상세 화면에서 세트/속성이 확실히 보일 때만** 채우고, 근거가 없거나 조금이라도 애매하면 반드시 null 로 두세요.
+    null 이면 앱이 전체 atkType 을 따릅니다. 스탯·전투력·전투기 그림만 보고 짐작하지 마세요(추측 금지).
+
+■ 세트 5종 → 속성 (위 5세트 효과의 세트 대조표와 같은 색·문양)
+  · 정복자(Conqueror) · 옵티머스 프라임(Optimus Prime) → "phys"
+  · 파멸자(Destroyer) · 토르(Thor) · 메가트론(Megatron) → "energy"
+
+■ 채우는 규칙
+  1) 진형 화면의 'OO 세트(5/5)' 또는 장비 상세의 '세트(5/5)'·'OO 변형 5건 오픈'이 확인되면 → 그 세트 속성으로 **네 슬롯을 모두** 채웁니다.
+     (예: '정복자 세트(5/5)' 진형 → mainAtkType·wingAtkType·missileAtkType·fighterAtkType 모두 "phys")
+  2) 세트가 섞였거나 일부만 세트일 때(예: '3/5'): 아이콘 색·문양이 위 세트 대조표와 **명확히** 일치하는 슬롯만 그 세트 속성으로 채우고, 나머지는 null.
+     · 일반 장비(세트색이 아닌 회색·기본)·빈 칸('윙건'·'갑옷')·등급 배경과 겹쳐 헷갈리는 슬롯 → 반드시 null.
+     · 장비 상세 화면은 그 화면 제목에 적힌 장비 종류(예: '파멸자 미사일' → missileAtkType, '토르 메인건' → mainAtkType) 한 칸만 채웁니다.
+       단 '세트(5/5)' 또는 '변형 5건 오픈'이 보이면 1)에 따라 네 칸 모두 채웁니다.
+  3) 진형·장비 상세 화면이 한 장도 없는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만) → 네 슬롯 모두 null.
+  4) 글자('OO 세트(N/5)')가 최우선이며, 글자가 없을 때만 아이콘 색·문양으로 판단합니다. 조금이라도 애매하면 null.
+  5) '속성 비교' 두 사람 중 누구의 화면인지는 진형·장비 상세 위의 닉네임·전투력으로 맞춰 그 플레이어 객체에 적으세요.
+
 ## 숨은 변수 (기혼 · 센티넬 · 드론)
 스탯 화면이 아니라 **아래 화면이 함께 올라왔을 때만** 'hidden'을 채우세요. 한 장도 없으면 'hidden'은 빈 값입니다.
 **중요:** 스탯(전투력·HP)이 하나도 없고 드론·기혼·센티넬 화면만 있더라도 **players 배열에 객체 1개(position "only")를 반드시 만들고** hidden을 채우세요(players를 비우지 마세요).
@@ -493,6 +515,8 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
      "dmgUp": number|null, "dmgRed": number|null, "pvpUp": number|null, "pvpDown": number|null, "allDmgDown": number|null, "healUp": number|null, "healDown": number|null,
      "sentUp": number|null, "sentDown": number|null, "burnUp": number|null, "burnDown": number|null,
      "atkType": "phys"|"energy"|null,
+     "mainAtkType": "phys"|"energy"|null, "wingAtkType": "phys"|"energy"|null,
+     "missileAtkType": "phys"|"energy"|null, "fighterAtkType": "phys"|"energy"|null,
      "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null,
      "view": {"viewElecUp": number|null, "viewElecDown": number|null, "viewReflectDown": number|null,
               "viewAllDmgUp": number|null, "viewAirDmgUp": number|null, "viewAirDmgDown": number|null,
@@ -563,6 +587,18 @@ function pickAtkType(raw: unknown, label: unknown): "phys" | "energy" | null {
   return null;
 }
 
+/**
+ * 슬롯별 공격 속성은 "phys"·"energy"(또는 정확히 '물리'·'에너지')만 받는다.
+ * 그 밖의 값·모호한 문자열은 전부 null — 앱이 전체 atkType 을 따르게 한다(추측 금지, 2026-12-19).
+ */
+function pickSlotAtkType(v: unknown): "phys" | "energy" | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  if (s === "phys" || s === "물리") return "phys";
+  if (s === "energy" || s === "에너지") return "energy";
+  return null;
+}
+
 function pickSentinel(label: string | null, fallback: unknown): SentinelKey {
   const s = String(label || "");
   if (s.includes("격노")) return "rage";
@@ -581,6 +617,10 @@ export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
   set5?: unknown;
   atkType?: unknown;
   atkTypeLabel?: unknown;
+  mainAtkType?: unknown;
+  wingAtkType?: unknown;
+  missileAtkType?: unknown;
+  fighterAtkType?: unknown;
   sentinel?: unknown;
   sentinelLabel?: unknown;
   view?: unknown;
@@ -808,6 +848,10 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   }
   out.sentinel = pickSentinel(out.sentinelLabel, src.sentinel);
   out.atkType = pickAtkType(src.atkType, src.atkTypeLabel);
+  out.mainAtkType = pickSlotAtkType(src.mainAtkType);
+  out.wingAtkType = pickSlotAtkType(src.wingAtkType);
+  out.missileAtkType = pickSlotAtkType(src.missileAtkType);
+  out.fighterAtkType = pickSlotAtkType(src.fighterAtkType);
   out.set5 = pickSet5(src.set5);
   out.view = sanitizeView(src.view);
   /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */

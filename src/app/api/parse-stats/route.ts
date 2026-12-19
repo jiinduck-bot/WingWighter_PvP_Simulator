@@ -120,6 +120,11 @@ function toSide(p: SanitizedPlayer): ParsedSide {
     wingCritDmgRes: p.wingCritDmgRes,
     missileCritDmgRes: p.missileCritDmgRes,
     atkType: p.atkType,
+    /* 슬롯별 공격 속성 — 진형·장비 상세에서 확실히 보인 경우만 값, 아니면 null(전체 atkType fallback) */
+    mainAtkType: p.mainAtkType ?? null,
+    wingAtkType: p.wingAtkType ?? null,
+    missileAtkType: p.missileAtkType ?? null,
+    fighterAtkType: p.fighterAtkType ?? null,
     sentinel: p.sentinel,
     sentinelLabel: p.sentinelLabel,
     /* 5세트 자동 판독 — 진형/장비 세트 화면이 없으면 null */
@@ -128,6 +133,10 @@ function toSide(p: SanitizedPlayer): ParsedSide {
     view: p.view ?? null,
     hidden: p.hidden,
   };
+}
+
+function hasSlotAtkType(p: ParsedSide): boolean {
+  return [p.mainAtkType, p.wingAtkType, p.missileAtkType, p.fighterAtkType].some((v) => v === "phys" || v === "energy");
 }
 
 function hasHidden(p: ParsedSide): boolean {
@@ -521,7 +530,7 @@ export async function POST(req: Request) {
     .slice(0, 4)
     .map((p) => sanitizePlayer(p as Record<string, unknown>))
     /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
-    .filter((p) => p.cp !== null || p.hp !== null || p.set5 !== null || hasHidden(p));
+    .filter((p) => p.cp !== null || p.hp !== null || p.set5 !== null || hasSlotAtkType(p) || hasHidden(p));
 
   /* 숨은 변수 화면의 닉네임으로 본인/상대 귀속을 바로잡는다 */
   reattributeHidden(players);

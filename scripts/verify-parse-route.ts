@@ -741,6 +741,187 @@ async function main() {
     check("side 없으면 누락 목록 빈 배열", unused.length === 0, String(unused.length));
   }
 
+  /* ── 2026-12-19 슬롯별 공격 속성(mainAtkType·wingAtkType·missileAtkType·fighterAtkType) ── */
+  console.log("\n[16] 슬롯별 공격 속성 판독 전달·정규화·수동 기본값 fallback");
+  {
+    const { sanitizePlayer } = await import("../src/lib/gemini-prompt");
+    const { applySlotAtkTypes, setSlotAtkType } = await import("../src/lib/hidden-apply");
+    const { emptyDraft, draftToRaw } = await import("../src/lib/draft");
+
+    const ans = {
+      players: [
+        {
+          position: "left",
+          name: "나",
+          cp: 62_020_280,
+          hp: 1_251_000,
+          set5: true,
+          mainAtkType: "phys",
+          wingAtkType: "phys",
+          missileAtkType: "phys",
+          fighterAtkType: "phys",
+        },
+        {
+          position: "right",
+          name: "상대",
+          cp: 67_516_200,
+          hp: 1_207_028,
+          set5: false,
+          mainAtkType: "energy",
+          wingAtkType: null,
+          missileAtkType: "maybe",
+          fighterAtkType: "energy",
+        },
+      ],
+      confidence: "high",
+      screens: ["진형"],
+      notes: "",
+    };
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: "STOP" }] },
+      }),
+    });
+    const { status, json } = await call([FRAME]);
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(
+      "프롬프트에 슬롯별 속성 절차·세트 대조·추측 금지",
+      receivedPrompt.includes("## 슬롯별 공격 속성") &&
+        receivedPrompt.includes("정복자(Conqueror)") &&
+        receivedPrompt.includes("파멸자(Destroyer)") &&
+        receivedPrompt.includes("옵티머스 프라임(Optimus Prime)") &&
+        receivedPrompt.includes("토르(Thor)") &&
+        receivedPrompt.includes("메가트론(Megatron)") &&
+        receivedPrompt.includes("세트(5/5)") &&
+        receivedPrompt.includes("변형 5건 오픈") &&
+        receivedPrompt.includes("네 슬롯을 모두") &&
+        receivedPrompt.includes("추측 금지") &&
+        receivedPrompt.includes('"mainAtkType": "phys"|"energy"|null') &&
+        receivedPrompt.includes('"fighterAtkType": "phys"|"energy"|null'),
+    );
+    const s16 = json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
+    const self = s16.self ?? {};
+    const enemy = s16.enemy ?? {};
+    check(
+      "정복자 5/5 → 네 슬롯 phys 전달",
+      self.mainAtkType === "phys" &&
+        self.wingAtkType === "phys" &&
+        self.missileAtkType === "phys" &&
+        self.fighterAtkType === "phys",
+      JSON.stringify({ m: self.mainAtkType, w: self.wingAtkType, mi: self.missileAtkType, f: self.fighterAtkType }),
+    );
+    check("혼합 세트: 명확한 슬롯만 energy, 나머지 null", enemy.mainAtkType === "energy" && enemy.fighterAtkType === "energy" && enemy.wingAtkType === null && enemy.missileAtkType === null, JSON.stringify({ m: enemy.mainAtkType, w: enemy.wingAtkType, mi: enemy.missileAtkType, f: enemy.fighterAtkType }));
+
+    /* 정규화 — "phys"/"energy"(대소문자·앞뒤 공백)와 정확한 '물리'/'에너지'만 받고, 모호한 값은 null */
+    const sp = sanitizePlayer({
+      position: "only",
+      mainAtkType: " Energy ",
+      wingAtkType: "물리",
+      missileAtkType: "에너지",
+      fighterAtkType: "물리/에너지",
+    } as never);
+    check(
+      `슬롯 정규화 (${String(sp.mainAtkType)}/${String(sp.wingAtkType)}/${String(sp.missileAtkType)}/${String(sp.fighterAtkType)})`,
+      sp.mainAtkType === "energy" && sp.wingAtkType === "phys" && sp.missileAtkType === "energy" && sp.fighterAtkType === null,
+    );
+    const noSlot = sanitizePlayer({ position: "only" } as never);
+    check(
+      "슬롯 값이 없으면 모두 null",
+      noSlot.mainAtkType === null && noSlot.wingAtkType === null && noSlot.missileAtkType === null && noSlot.fighterAtkType === null,
+    );
+
+    /* 슬롯 속성만 읽힌 진형 스샷 플레이어도 버리지 않는다 */
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      players: [{ position: "only", name: "크리", mainAtkType: "energy", fighterAtkType: "energy" }],
+                      confidence: "medium",
+                      screens: ["진형"],
+                      notes: "",
+                    }),
+                  },
+                ],
+              },
+              finishReason: "STOP",
+            },
+          ],
+        },
+      }),
+    });
+    const onlyRes = await call([FRAME]);
+    const onlyEnemy = (onlyRes.json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy;
+    check(
+      `슬롯 속성만 있는 플레이어도 남김 (${String(onlyEnemy?.mainAtkType)})`,
+      onlyEnemy?.mainAtkType === "energy" && onlyEnemy?.fighterAtkType === "energy",
+      JSON.stringify(onlyEnemy),
+    );
+
+    /* 클라이언트 반영 — 값이 있으면 저장, null/undefined 면 필드를 지워 전체 atkType 을 따르게 한다 */
+    const base = emptyDraft("나");
+    base.atkType = "phys";
+    base.mainAtkType = "energy";
+    base.wingAtkType = "energy";
+    base.missileAtkType = "energy";
+    base.fighterAtkType = "energy";
+    const applied = applySlotAtkTypes(base, {
+      mainAtkType: "phys",
+      wingAtkType: null,
+      missileAtkType: undefined,
+      fighterAtkType: "energy" as const,
+    });
+    check(
+      `클라이언트: main=phys 반영 · null 슬롯 삭제 (${String(applied.mainAtkType)}/${String(applied.wingAtkType)}/${String(applied.missileAtkType)}/${String(applied.fighterAtkType)})`,
+      applied.mainAtkType === "phys" &&
+        applied.wingAtkType === undefined &&
+        applied.missileAtkType === undefined &&
+        applied.fighterAtkType === "energy" &&
+        !("wingAtkType" in applied) &&
+        !("missileAtkType" in applied),
+    );
+    const rawApplied = draftToRaw(applied) as Record<string, unknown>;
+    check(
+      "draftToRaw: 있는 슬롯만 넘기고 지운 슬롯은 키 없음(전체 atkType fallback)",
+      rawApplied.mainAtkType === "phys" && rawApplied.fighterAtkType === "energy" && !("wingAtkType" in rawApplied) && !("missileAtkType" in rawApplied) && rawApplied.atkType === "phys",
+      JSON.stringify({ m: rawApplied.mainAtkType, w: rawApplied.wingAtkType, mi: rawApplied.missileAtkType, f: rawApplied.fighterAtkType }),
+    );
+
+    /* 누락(진형 화면 없음 = 모두 null) → 슬롯은 모두 지워지고 raw 가 atkType-only 와 완전히 같다 */
+    const cleared = applySlotAtkTypes(base, { mainAtkType: null, wingAtkType: null, missileAtkType: null, fighterAtkType: null });
+    const plain = emptyDraft("나");
+    plain.atkType = "phys";
+    plain.fields.cp = "1000";
+    plain.fields.hp = "1000";
+    cleared.fields.cp = "1000";
+    cleared.fields.hp = "1000";
+    plain.fields.cp = "1000";
+    plain.fields.hp = "1000";
+    check(
+      "미확인(null) 입력 → 슬롯 없이 atkType-only raw 와 완전히 일치",
+      JSON.stringify(draftToRaw(cleared)) === JSON.stringify(draftToRaw(plain)),
+      JSON.stringify(draftToRaw(cleared)),
+    );
+
+    /* 수기 UI 헬퍼 — 기본(전체)=null 이면 필드를 지운다 */
+    const picked = setSlotAtkType(base, "mainAtkType", "energy");
+    const reset = setSlotAtkType(picked, "mainAtkType", null);
+    check("수기: 에너지 선택 후 기본(전체) → 필드 삭제", picked.mainAtkType === "energy" && reset.mainAtkType === undefined && !("mainAtkType" in reset));
+
+    /* 기존 단일 atkType 동작 보존 — 슬롯 값이 없으면 raw 에 atkType 만 */
+    const legacy = draftToRaw(emptyDraft("나")) as Record<string, unknown>;
+    check(
+      "기존 atkType 단일 입력은 슬롯 키 없이 그대로",
+      legacy.atkType === "phys" && !("mainAtkType" in legacy) && !("wingAtkType" in legacy) && !("missileAtkType" in legacy) && !("fighterAtkType" in legacy),
+    );
+  }
+
   mock.close();
   console.log(failed === 0 ? "\nAPI 라우트 통합 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);
   process.exit(failed === 0 ? 0 : 1);

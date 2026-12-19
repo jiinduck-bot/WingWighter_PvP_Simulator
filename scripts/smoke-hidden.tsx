@@ -91,6 +91,34 @@ check("5세트 효과 체크박스 — 기본 해제 / true 면 체크", () => {
   if (!/<input[^>]*aria-label="5세트 효과"[^>]*checked=""/.test(onHtml)) throw new Error("set5=true 인데 체크가 안 됨");
   return onHtml;
 });
+check("슬롯별 공격 속성 UI — 4슬롯 × 기본(전체)/물리/에너지 · 드론 안내", () => {
+  /* 2026-12-19: 진형·장비 상세 자동 판독 값을 수기 확인·수정하는 박스 */
+  const offHtml = plain(renderToString(React.createElement(HiddenVars, { draft: emptyDraft("나"), onDraft: noop })));
+  for (const need of ["슬롯별 공격 속성", "주무기", "윙건", "미사일", "전투기(드론)", "기본(전체)", "드론은 전투기 속성을 따릅니다"]) {
+    if (!offHtml.includes(need)) throw new Error(`슬롯별 공격 속성 UI에 '${need}' 가 없음`);
+  }
+  for (const slot of ["주무기", "윙건", "미사일", "전투기(드론)"]) {
+    if (!offHtml.includes(`aria-label="${slot} 속성"`)) throw new Error(`${slot} 속성 그룹이 없음`);
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`<button[^>]*aria-pressed="true"[^>]*aria-label="${esc(slot)} 기본\\(전체\\)"`).test(offHtml)) {
+      throw new Error(`${slot}: 기본값인데 '기본(전체)' 가 선택 상태가 아님`);
+    }
+    if (!offHtml.includes(`aria-label="${slot} 물리"`) || !offHtml.includes(`aria-label="${slot} 에너지"`)) {
+      throw new Error(`${slot}: 물리/에너지 버튼이 없음`);
+    }
+  }
+  /* mainAtkType=energy · 나머지 기본(전체) → 그 슬롯만 에너지 선택, 나머지는 기본(전체) 유지 */
+  const onHtml = plain(
+    renderToString(
+      React.createElement(HiddenVars, { draft: { ...emptyDraft("나"), atkType: "energy", mainAtkType: "energy" }, onDraft: noop }),
+    ),
+  );
+  if (!/<button[^>]*aria-pressed="true"[^>]*aria-label="주무기 에너지"/.test(onHtml)) throw new Error("mainAtkType=energy 인데 주무기 에너지가 선택 상태가 아님");
+  if (/<button[^>]*aria-pressed="true"[^>]*aria-label="주무기 기본\(전체\)"/.test(onHtml)) throw new Error("주무기 에너지인데 기본(전체)도 선택 상태로 보임");
+  if (!/<button[^>]*aria-pressed="true"[^>]*aria-label="윙건 기본\(전체\)"/.test(onHtml)) throw new Error("윙건은 기본(전체)여야 하는데 아님");
+  if (!onHtml.includes("01·02의 공격 속성(에너지)")) throw new Error("기본(전체) 이 따르는 전체 공격 속성 안내가 없음");
+  return onHtml;
+});
 check("기혼 패널 (픽 3 · 종류/레벨만)", () => {
   const html = plain(renderToString(React.createElement(SpiritPanel, { draft, onDraft: noop })));
   assertLean(html, "기혼 패널");
@@ -274,6 +302,8 @@ check("로컬 저장값의 패시브 칸 복원", () => {
       baselineSentinelPassives: [{ grp: 2, grade: "Orange", level: 10 }],
       sentinelFieldBase: { healUp: "50" },
       set5: true,
+      mainAtkType: "energy",
+      wingAtkType: "weird",
     }),
   };
   const w = { localStorage: { getItem: (k: string) => store[k] ?? null, setItem: () => {}, removeItem: () => {} } };
@@ -290,6 +320,9 @@ check("로컬 저장값의 패시브 칸 복원", () => {
     if (d?.sentinelFieldBase?.healUp !== "50") throw new Error("Δ 원본값(fieldBase)이 복원되지 않음");
     /* 2026-12-18: 자동 판독으로 켜진 5세트 토글도 저장·복원된다 */
     if (d?.set5 !== true) throw new Error("5세트 토글 상태가 복원되지 않음");
+    /* 2026-12-19: 슬롯별 공격 속성도 저장·복원 — 이상한 값은 버리고 필드를 두지 않는다 */
+    if (d?.mainAtkType !== "energy") throw new Error("슬롯별 공격 속성(mainAtkType)이 복원되지 않음");
+    if (d?.wingAtkType !== undefined || "wingAtkType" in (d ?? {})) throw new Error("이상한 슬롯 값이 남음");
   } finally {
     delete g.window;
   }

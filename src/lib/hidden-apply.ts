@@ -101,6 +101,35 @@ function resolveStarsFromTotals(
   });
 }
 
+export const SLOT_ATK_KEYS = ["mainAtkType", "wingAtkType", "missileAtkType", "fighterAtkType"] as const;
+export type SlotAtkKey = (typeof SLOT_ATK_KEYS)[number];
+
+/**
+ * 슬롯별 공격 속성 자동 판독 반영 (2026-12-19).
+ * - "phys"·"energy" 로 오면 해당 슬롯에 저장한다.
+ * - null·undefined·그 밖의 값이면 해당 슬롯 필드를 지워 전체 `atkType` 을 따르게 한다(추측 금지).
+ */
+export function applySlotAtkTypes(
+  base: Draft,
+  side: Partial<Pick<ParsedSide, SlotAtkKey>>,
+): Draft {
+  const next: Draft = { ...base };
+  for (const k of SLOT_ATK_KEYS) {
+    const v = side[k];
+    if (v === "phys" || v === "energy") next[k] = v;
+    else delete next[k];
+  }
+  return next;
+}
+
+/** 수기 UI용 — 슬롯 하나를 바꾼다. null(기본(전체))이면 필드를 지워 전체 atkType 을 따르게 한다 */
+export function setSlotAtkType(d: Draft, key: SlotAtkKey, value: "phys" | "energy" | null): Draft {
+  const next: Draft = { ...d };
+  if (value === "phys" || value === "energy") next[key] = value;
+  else delete next[key];
+  return next;
+}
+
 /**
  * 5세트 자동 판독 반영 — `set5` 가 true/false 로 확인된 경우에만 초안의 값을 덮어쓴다.
  * null/undefined(진형·장비 세트 화면이 없는 입력)이면 사용자가 수동으로 켜 둔 값을 그대로 유지한다(2026-12-18).

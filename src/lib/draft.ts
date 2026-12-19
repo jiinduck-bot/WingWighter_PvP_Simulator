@@ -91,6 +91,11 @@ export function draftFromRaw(raw: RawSide, fallbackName = ""): Draft {
     Number(raw.cdSlots?.[2] ?? 0),
   ];
   d.set5 = raw.set5 === true || Number(raw.set5) > 0;
+  /* v6.4 슬롯별 속성(선택) — phys/energy 만 옴김 */
+  for (const k of ["mainAtkType", "wingAtkType", "missileAtkType", "fighterAtkType"] as const) {
+    const v = raw[k];
+    if (v === "phys" || v === "energy") d[k] = v;
+  }
   return d;
 }
 

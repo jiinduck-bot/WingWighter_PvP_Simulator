@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { Draft } from "@/lib/draft";
+import type { AtkType } from "@/lib/sim-engine";
+import { setSlotAtkType } from "@/lib/hidden-apply";
 import SentinelPanel from "./hidden/SentinelPanel";
 import SpiritPanel from "./hidden/SpiritPanel";
 import DronePanel from "./hidden/DronePanel";
@@ -12,6 +14,19 @@ const SECS: { key: Sec; label: string }[] = [
   { key: "sentinel", label: "① 센티넬" },
   { key: "spirit", label: "② 기혼" },
   { key: "drone", label: "③ 드론" },
+];
+
+type SlotKey = "mainAtkType" | "wingAtkType" | "missileAtkType" | "fighterAtkType";
+const SLOTS: { key: SlotKey; label: string }[] = [
+  { key: "mainAtkType", label: "주무기" },
+  { key: "wingAtkType", label: "윙건" },
+  { key: "missileAtkType", label: "미사일" },
+  { key: "fighterAtkType", label: "전투기(드론)" },
+];
+const SLOT_OPTIONS: { value: AtkType | null; label: string }[] = [
+  { value: null, label: "기본(전체)" },
+  { value: "phys", label: "물리" },
+  { value: "energy", label: "에너지" },
 ];
 
 interface Props {
@@ -44,6 +59,42 @@ export default function HiddenVars({ draft, onDraft }: Props) {
           5세트 효과 <span className="mini">— 최종 피해 ×1.30 (0.00초~종료 상시, 무기·전투기·드론·연소·반사)</span>
         </span>
       </label>
+
+      {/* v6.4 슬롯별 공격 속성 — 자동 판독 + 수기 확인·수정 (2026-12-19) */}
+      <div className="slotatk" role="group" aria-label="슬롯별 공격 속성">
+        <div className="slotatk-head">
+          <b>슬롯별 공격 속성</b>
+          <span className="mini">
+            기본(전체) = 01·02의 공격 속성({draft.atkType === "energy" ? "에너지" : "물리"})을 따름
+          </span>
+        </div>
+        {SLOTS.map((s) => {
+          const cur: AtkType | null = draft[s.key] ?? null;
+          return (
+            <div key={s.key} className="slotatk-row" role="group" aria-label={`${s.label} 속성`}>
+              <span className="slotatk-label">{s.label}</span>
+              <div className="pills">
+                {SLOT_OPTIONS.map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    className={`pill${cur === o.value ? " on" : ""}`}
+                    aria-pressed={cur === o.value}
+                    aria-label={`${s.label} ${o.label}`}
+                    onClick={() => onDraft(setSlotAtkType(draft, s.key, o.value))}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        <p className="mini slotatk-note">
+          진형·장비 상세에서 세트가 확실히 보일 때만 자동으로 채워지고, 애매한 슬롯은 기본(전체)로 둡니다. 드론은 전투기 속성을 따릅니다.
+        </p>
+      </div>
+
       <div className="tabs tabs3">
         {SECS.map((s) => (
           <button

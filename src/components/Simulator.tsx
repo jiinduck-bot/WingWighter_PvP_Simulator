@@ -19,7 +19,7 @@ import {
   type Draft,
 } from "@/lib/draft";
 import { missingWindowKeys, type ParsedSide, type ParseSuccess } from "@/lib/parse-types";
-import { applyHidden } from "@/lib/hidden-apply";
+import { applyHidden, applySlotAtkTypes } from "@/lib/hidden-apply";
 import { revertSentinelDelta } from "@/lib/sentinel-link";
 
 type Step = 1 | 2 | 3 | 4;
@@ -47,9 +47,11 @@ function mergeParsed(base: Draft, side: ParsedSide): { draft: Draft; notes: stri
   }
   if (side.name) next.name = side.name;
   if (side.atkType === "phys" || side.atkType === "energy") next.atkType = side.atkType;
-  if (side.sentinel && side.sentinel !== "other") next.sentinel = side.sentinel;
+  /* 슬롯별 속성 — 값이 있으면 반영, null 이면 슬롯 필드를 지워 전체 atkType 을 따르게 한다 */
+  const withSlots = applySlotAtkTypes(next, side);
+  if (side.sentinel && side.sentinel !== "other") withSlots.sentinel = side.sentinel;
   /* applyHidden 이 5세트 자동 판독(set5 true/false)도 반영한다 — null/undefined 면 수동 설정 유지 */
-  const res = applyHidden(next, side);
+  const res = applyHidden(withSlots, side);
   const out: Draft = { ...res.draft };
   /* 새 판독의 스탯은 실제 값 — 현재 패시브 4칸을 새 기준점(0점)으로 다시 잡는다(연동 ON · Δ=0) */
   if (out.sentinelPick?.id) {
