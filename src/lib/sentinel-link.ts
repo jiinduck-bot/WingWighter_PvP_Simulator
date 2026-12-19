@@ -15,8 +15,9 @@
 
 import type { Draft } from "./draft";
 import type { FieldKey } from "./fields";
+import type { SentinelKey } from "./sim-engine";
 import { SENTINEL_PASSIVE_BY_GRP, round2, sentinelPassiveVal } from "./wf-db";
-import type { SentinelPassivePick } from "./wf-engine-link";
+import { engineKeyOfSentinel, type SentinelPassivePick } from "./wf-engine-link";
 
 /** 센티넬 패시브 계열 grp → 01/02 스탯창(StatGrid) 필드 키 */
 export const SENTINEL_PASSIVE_FIELD: Record<number, FieldKey> = {
@@ -132,20 +133,16 @@ export function setSentinelLink(draft: Draft, on: boolean): Draft {
 }
 
 /**
- * 패시브 4칸을 수정했을 때 호출 — 연동 ON이면 기준점 대비 Δ를 스탯 필드에 동기화한다.
- * 연동 OFF이면 패시브 칸만 바뀌고 스탯은 그대로.
+ * 기준점 대비 Δ를 `prevPassives` → `nextPassives` 로 바꿔 준다.
+ * `sentinelFieldBase`(Δ 적용 전 원본)를 유지해 이전 Δ를 되돌리고 새 Δ를 씌운다.
  */
-export function applySentinelPassiveEdit(draft: Draft, nextPassives: SentinelPassivePick[]): Draft {
-  const pick = draft.sentinelPick;
-  if (!pick?.id) return draft;
-  const cur = pick.passives ?? [];
-  if (draft.sentinelLink === false) {
-    return { ...draft, sentinelPick: { ...pick, passives: nextPassives } };
-  }
-
-  /* 기준점이 아직 없으면(구 저장값·수기 입력) '수정 직전 상태'가 기준점 — 초기 스탯에 포함된 값으로 보고 Δ=0에서 출발 */
-  const baseline = draft.baselineSentinelPassives ?? cur;
-  const prevTotal = sentinelDelta(cur, baseline);
+function syncSentinelDeltaFields(
+  draft: Draft,
+  prevPassives: SentinelPassivePick[],
+  nextPassives: SentinelPassivePick[],
+  baseline: SentinelPassivePick[],
+): Draft {
+  const prevTotal = sentinelDelta(prevPassives, baseline);
   const nextTotal = sentinelDelta(nextPassives, baseline);
 
   const fields = { ...draft.fields };
@@ -168,15 +165,74 @@ export function applySentinelPassiveEdit(draft: Draft, nextPassives: SentinelPas
     }
   }
 
-  const out: Draft = {
-    ...draft,
-    fields,
-    sentinelPick: { ...pick, passives: nextPassives },
-    baselineSentinelPassives: baseline.map((p) => ({ ...p })),
-  };
+  const out: Draft = { ...draft, fields };
   if (Object.keys(baseFields).length > 0) out.sentinelFieldBase = baseFields;
   else delete out.sentinelFieldBase;
   return out;
+}
+
+/**
+ * 패시브 4칸을 수정했을 때 호출 — 연동 ON이면 기준점 대비 Δ를 스탯 필드에 동기화한다.
+ * 연동 OFF이면 패시브 칸만 바뀌고 스탯은 그대로.
+ */
+export function applySentinelPassiveEdit(draft: Draft, nextPassives: SentinelPassivePick[]): Draft {
+  const pick = draft.sentinelPick;
+  if (!pick?.id) return draft;
+  const cur = pick.passives ?? [];
+  if (draft.sentinelLink === false) {
+    return { ...draft, sentinelPick: { ...pick, passives: nextPassives } };
+  }
+
+  /* 기준점이 아직 없으면(구 저장값·수기 입력) '수정 직전 상태'가 기준점 — 초기 스탯에 포함된 값으로 보고 Δ=0에서 출발 */
+  const baseline = draft.baselineSentinelPassives ?? cur;
+  const synced = syncSentinelDeltaFields(draft, cur, nextPassives, baseline);
+
+  return {
+    ...synced,
+    sentinelPick: { ...pick, passives: nextPassives },
+    baselineSentinelPassives: baseline.map((p) => ({ ...p })),
+  };
+}
+
+/**
+ * 센티넬 종류 변경 — 2026-12-19 버그 수정.
+ *
+ * 예전에는 종류를 바꿀 때 기준점·Δ를 지워 버려서 ① 초기 스탯에 이미 포함된 이전 센티넬의
+ * 패시브가 차감되지 않았고 ② 이후 새 패시브를 넣으면 이전 패시브 위에 이중으로 더해졌다.
+ *
+ * 이제는 연동 ON이면 기준점(`baselineSentinelPassives`)을 유지(없으면 '변경 직전 패시브'로 고정)한 채
+ * 새 센티넬의 패시브 4칸을 비운다 — 비워진 만큼 `sentinelDelta([], baseline)`이 스탯에서 즉시 차감된다.
+ * 이후 새 패시브를 입력하면 `새 패시브 − 기존 기준점`으로 정확히 연동된다.
+ * 연동 OFF면 스탯은 건드리지 않고 픽만 교체(패시브 비움).
+ */
+export function changeSentinel(draft: Draft, id: number | null, engineKey?: SentinelKey): Draft {
+  const prev = draft.sentinelPick;
+  const prevId = prev?.id ?? null;
+  const nextId = id ?? null;
+  /* 같은 센티넬을 다시 고른 경우 — 아무것도 바꾸지 않는다 */
+  if (prevId === nextId) return draft;
+
+  const prevPassives = prev?.passives ?? [];
+  const nextSentinel: SentinelKey = nextId === null ? "none" : engineKey ?? engineKeyOfSentinel(nextId);
+  const nextPick = nextId === null ? null : { id: nextId, level: prev?.level ?? 150, passives: [] as SentinelPassivePick[] };
+
+  if (draft.sentinelLink === false) {
+    /* 연동 OFF — 스탯 무변동, 픽만 교체하고 패시브를 비운다 */
+    const next: Draft = { ...draft, sentinel: nextSentinel, sentinelPick: nextPick };
+    delete next.baselineSentinelPassives;
+    delete next.sentinelFieldBase;
+    return next;
+  }
+
+  /* 연동 ON — 기준점 유지(없으면 변경 직전 패시브로 고정) · 패시브 4칸 비움 → 기존 패시브만큼 차감 */
+  const baseline = (draft.baselineSentinelPassives ?? prevPassives).map((p) => ({ ...p }));
+  const synced = syncSentinelDeltaFields(draft, prevPassives, [], baseline);
+  return {
+    ...synced,
+    sentinel: nextSentinel,
+    sentinelPick: nextPick,
+    baselineSentinelPassives: baseline,
+  };
 }
 
 /** 지금 스탯에 반영돼 있는 Δ(필드별) — UI 표시용 */

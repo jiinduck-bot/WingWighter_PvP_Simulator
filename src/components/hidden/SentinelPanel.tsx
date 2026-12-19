@@ -22,7 +22,7 @@ import { FIELD_MAP, type FieldKey } from "@/lib/fields";
 import {
   SENTINEL_PASSIVE_UNMAPPED,
   applySentinelPassiveEdit,
-  revertSentinelDelta,
+  changeSentinel,
   sentinelAppliedDelta,
   setSentinelLink,
 } from "@/lib/sentinel-link";
@@ -70,15 +70,10 @@ export default function SentinelPanel({ draft, onDraft }: { draft: Draft; onDraf
   };
 
   const choose = (id: number | null) => {
-    /* 센티넬을 바꾸면 이전 센티넬의 Δ·기준점은 무효 — 스탯을 되돌리고 비운다 */
-    const cleared = revertSentinelDelta(draft);
-    delete cleared.baselineSentinelPassives;
-    delete cleared.sentinelFieldBase;
-    if (!id) {
-      onDraft({ ...cleared, sentinelPick: null, sentinel: "none" });
-      return;
-    }
-    onDraft({ ...cleared, sentinel: engineKeyOfSentinel(id), sentinelPick: { id, level: pick?.level ?? 150 } });
+    /* 종류를 바꿀 때 연동 ON이면 기준점은 유지한 채 새 센티넬 패시브 4칸을 비운다 —
+       기존 패시브만큼 스탯에서 즉시 차감되고, 이후 새 패시브는 '새 − 기존 기준점'으로 연동된다.
+       연동 OFF면 스탯은 그대로 두고 픽만 교체한다. */
+    onDraft(changeSentinel(draft, id, id === null ? "none" : engineKeyOfSentinel(id)));
   };
 
   const setPassive = (idx: number, patch: Partial<SentinelPassivePick>) => {

@@ -43,6 +43,7 @@ import {
   SENTINEL_PASSIVE_FIELD,
   SENTINEL_PASSIVE_UNMAPPED,
   applySentinelPassiveEdit,
+  changeSentinel,
   sentinelAppliedDelta,
   sentinelPassiveEffects,
   setSentinelLink,
@@ -546,6 +547,101 @@ check("공격력(1)·최대 HP(2)는 스탯창 미대응", SENTINEL_PASSIVES.fil
   const addD = applySentinelPassiveEdit(blank, [{ grp: 11, grade: "Blue", level: 1 }, { grp: 13, grade: "Blue", level: 1 }]);
   const back = applySentinelPassiveEdit(addD, [{ grp: 11, grade: "Blue", level: 1 }]);
   check("빈칸 필드에 Δ 적용 → '1.5' · 되돌리면 빈칸 복원", addD.fields.dodge === "1.5" && back.fields.dodge === "", JSON.stringify({ added: addD.fields.dodge, back: back.fields.dodge }));
+
+  /* 9) 2026-12-19 버그 수정 — 센티넬 종류 변경 시 기존 패시브 차감(Δ<0) · 기준점 유지 */
+  /* 기준 상태: 자동 추출 직후(연동 ON · 기준점 = 4칸) — 치료 강화 180 · 명중률 25 · 치료 약화 100 */
+  const mkAuto = () => {
+    const s = emptyDraft("나");
+    s.fields.healUp = "50";
+    s.fields.healDown = "120";
+    s.fields.crit = "30";
+    s.sentinelPick = {
+      id: 11,
+      level: 150,
+      passives: [
+        { grp: 17, grade: "Orange" as const, level: 10 },
+        { grp: 17, grade: "Purple" as const, level: 10 },
+        { grp: 14, grade: "Purple" as const, level: 10 },
+        { grp: 18, grade: "Orange" as const, level: 10 },
+      ],
+    };
+    s.baselineSentinelPassives = s.sentinelPick.passives!.map((p) => ({ ...p }));
+    s.sentinelLink = true;
+    return s;
+  };
+  const auto0 = mkAuto();
+
+  /* ① 종류 변경 → 기존 패시브만큼 즉시 차감, 패시브 4칸 비움, 기준점·fieldBase 유지 */
+  const sw = changeSentinel(auto0, 5, "rage");
+  check("① 종류 변경: 새 센티넬 id 5 · 레벨 유지 · 패시브 4칸 비움", sw.sentinelPick?.id === 5 && sw.sentinelPick?.level === 150 && (sw.sentinelPick?.passives ?? []).length === 0 && sw.sentinel === "rage", JSON.stringify(sw.sentinelPick));
+  check("① 기준점 4칸 유지 · fieldBase 기록", sw.baselineSentinelPassives?.length === 4 && sw.sentinelFieldBase?.healUp === "50" && sw.sentinelFieldBase?.healDown === "120" && sw.sentinelFieldBase?.acc === "", JSON.stringify(sw.sentinelFieldBase));
+  check("① 스탯 즉시 차감: healUp 50→−130 · healDown 120→20 · acc 빈칸→−25 · crit 그대로 30", sw.fields.healUp === "-130" && sw.fields.healDown === "20" && sw.fields.acc === "-25" && sw.fields.crit === "30", JSON.stringify({ healUp: sw.fields.healUp, healDown: sw.fields.healDown, acc: sw.fields.acc, crit: sw.fields.crit }));
+  check("① 표시 Δ = −기존 패시브 (치료 강화 −180 · 명중률 −25 · 치료 약화 −100)", JSON.stringify(sentinelAppliedDelta(sw)) === JSON.stringify({ healUp: -180, acc: -25, healDown: -100 }), JSON.stringify(sentinelAppliedDelta(sw)));
+  /* raw 의 healUp 은 스탯 −130 + 격노의 살육 액티브 rider +50 = −80. hateDown 은 스탯 20 그대로 */
+  const swAdds = sentinelApply(sw.sentinelPick)?.adds ?? {};
+  check("① 차감이 엔진 입력(raw)에도 그대로 (스탯 −130 + 센티넬 rider)", draftToRaw(sw).healUp === -130 + (swAdds.healUp ?? 0) && draftToRaw(sw).healDown === 20, JSON.stringify({ healUp: draftToRaw(sw).healUp, healDown: draftToRaw(sw).healDown, rider: swAdds.healUp }));
+
+  /* ② 변경 후 새 패시브 입력 → '새 − 기존 기준점'으로 연동 */
+  const addNew = applySentinelPassiveEdit(sw, [{ grp: 17, grade: "Orange", level: 10 }]);
+  check("② 새 패시브(치료 강화 주황10=100) → Δ 100−180=−80 → healUp −130→−30", addNew.fields.healUp === "-30", String(addNew.fields.healUp));
+  check("② 기준점에 없던 계열(치료 강화 외)은 Δ 그대로 · 치료 약화 −100 유지", addNew.fields.healDown === "20" && addNew.fields.acc === "-25", JSON.stringify({ healDown: addNew.fields.healDown, acc: addNew.fields.acc }));
+  const addNew2 = applySentinelPassiveEdit(addNew, [{ grp: 17, grade: "Orange", level: 10 }, { grp: 11, grade: "Orange", level: 10 }]);
+  check("② 새 계열(크리티컬률 주황10=25) 추가 → crit 30→55 (기준점 0 대비 +25)", addNew2.fields.crit === "55" && addNew2.fields.healUp === "-30", JSON.stringify({ crit: addNew2.fields.crit, healUp: addNew2.fields.healUp }));
+  const toBlue = applySentinelPassiveEdit(addNew2, [{ grp: 17, grade: "Orange", level: 10 }, { grp: 11, grade: "Blue", level: 1 }]);
+  check("② 크리티컬률 주황10→파랑1: Δ +25→+1.5 → crit 31.5", toBlue.fields.crit === "31.5", String(toBlue.fields.crit));
+  check("② 이중 합산 없음 — 한 번 더 종류를 바꿔도 기준점 그대로 한 번만 차감", 
+    (() => {
+      const sw2 = changeSentinel(toBlue, 20, "storm");
+      return sw2.fields.healUp === "-130" && sw2.fields.healDown === "20" && sw2.fields.acc === "-25" && sw2.fields.crit === "30" && sw2.baselineSentinelPassives?.length === 4 && sw2.sentinelPick?.id === 20;
+    })());
+  /* 기준점으로 되돌리기: 변경 후 기준점과 같은 패시브를 다시 넣으면 스탯 원복(Δ 0) */
+  const restored = applySentinelPassiveEdit(sw, mkAuto().baselineSentinelPassives!);
+  check("② 기준점과 같은 패시브 입력 → Δ 0 · 스탯 원복(50/120/30 · acc 빈칸)", restored.fields.healUp === "50" && restored.fields.healDown === "120" && restored.fields.acc === "" && restored.fields.crit === "30" && Object.keys(sentinelAppliedDelta(restored)).length === 0, JSON.stringify({ healUp: restored.fields.healUp, healDown: restored.fields.healDown, acc: restored.fields.acc }));
+
+  /* ③ 미장착(null) 변경 시 차감 */
+  const none = changeSentinel(auto0, null, "none");
+  check("③ 미장착: sentinelPick null · sentinel none · 기준점 유지 · 스탯 차감", none.sentinelPick === null && none.sentinel === "none" && none.baselineSentinelPassives?.length === 4 && none.fields.healUp === "-130" && none.fields.healDown === "20" && none.fields.acc === "-25", JSON.stringify({ healUp: none.fields.healUp, healDown: none.fields.healDown, acc: none.fields.acc }));
+  check("③ 미장착 Δ = −기존 패시브", JSON.stringify(sentinelAppliedDelta(none)) === JSON.stringify({ healUp: -180, acc: -25, healDown: -100 }), JSON.stringify(sentinelAppliedDelta(none)));
+  /* 미장착 뒤 다시 센티넬 선택 → 여전히 차감 상태(기준점 유지) */
+  const backPick = changeSentinel(none, 11, "arc");
+  check("③ 미장착→재선택: 기준점 유지 · 여전히 차감 상태", backPick.sentinelPick?.id === 11 && backPick.baselineSentinelPassives?.length === 4 && backPick.fields.healUp === "-130" && backPick.fields.healDown === "20", JSON.stringify({ healUp: backPick.fields.healUp, healDown: backPick.fields.healDown }));
+
+  /* ④ 연동 OFF 시 스탯 무변동 */
+  const off0 = setSentinelLink(auto0, false);
+  const swOff = changeSentinel(off0, 5, "rage");
+  check("④ 연동 OFF: 스탯 무변동 · 픽만 교체(패시브 비움) · 기준점 없음", swOff.fields.healUp === "50" && swOff.fields.healDown === "120" && swOff.fields.crit === "30" && swOff.fields.acc === "" && swOff.sentinelPick?.id === 5 && (swOff.sentinelPick?.passives ?? []).length === 0 && swOff.sentinel === "rage" && swOff.sentinelLink === false && swOff.baselineSentinelPassives === undefined && swOff.sentinelFieldBase === undefined, JSON.stringify({ healUp: swOff.fields.healUp, pick: swOff.sentinelPick }));
+  /* OFF 상태에서 변경 후 패시브 입력도 스탯 불변 */
+  const offAdd = applySentinelPassiveEdit(swOff, [{ grp: 17, grade: "Orange", level: 10 }]);
+  check("④ 연동 OFF 중 패시브 입력 → 스탯 불변", offAdd.fields.healUp === "50" && offAdd.fields.healDown === "120" && offAdd.sentinelPick?.passives?.length === 1, JSON.stringify({ healUp: offAdd.fields.healUp }));
+  /* OFF → 미장착도 스탯 불변 */
+  const offNone = changeSentinel(off0, null, "none");
+  check("④ 연동 OFF: 미장착 변경도 스탯 무변동", offNone.sentinelPick === null && offNone.sentinel === "none" && offNone.fields.healUp === "50" && offNone.fields.healDown === "120" && offNone.fields.acc === "", JSON.stringify({ healUp: offNone.fields.healUp }));
+
+  /* ⑤ 같은 센티넬 재선택 — 아무것도 바꾸지 않음 */
+  check("⑤ 같은 센티넬 재선택 = 무변동(같은 객체)", changeSentinel(auto0, 11, "arc") === auto0);
+  const sameAfterDelta = applySentinelPassiveEdit(auto0, [{ grp: 17, grade: "Orange", level: 10 }]);
+  check("⑤ 패시브 수정 뒤 같은 센티넬 재선택도 그대로", changeSentinel(sameAfterDelta, 11, "arc") === sameAfterDelta);
+  check("⑤ null→null 도 무변동", changeSentinel(none, null, "none") === none);
+
+  /* ⑥ 기준점 없는 구 저장값 — 변경 직전 패시브가 기준점으로 고정 */
+  const legacySw = emptyDraft("나");
+  legacySw.fields.crit = "30";
+  legacySw.sentinelPick = { id: 11, level: 150, passives: [{ grp: 11, grade: "Orange", level: 10 }] };
+  const legSwitched = changeSentinel(legacySw, 5, "rage");
+  check("⑥ 기준점 없는 저장값: 변경 직전 패시브 고정 → crit 30−25=5 · Δ −25", legSwitched.fields.crit === "5" && legSwitched.baselineSentinelPassives?.length === 1 && legSwitched.baselineSentinelPassives?.[0].grp === 11 && JSON.stringify(sentinelAppliedDelta(legSwitched)) === JSON.stringify({ crit: -25 }), JSON.stringify({ crit: legSwitched.fields.crit, delta: sentinelAppliedDelta(legSwitched) }));
+
+  /* ⑦ 패시브를 이미 수정해 Δ가 켜져 있는 상태에서 종류 변경 — 이전 Δ를 되돌리고 '−기준점'으로 다시 씌운다 */
+  const mid = applySentinelPassiveEdit(auto0, [
+    { grp: 17, grade: "Orange", level: 10 },
+    { grp: 17, grade: "Purple", level: 10 },
+    { grp: 14, grade: "Purple", level: 10 },
+    { grp: 11, grade: "Orange", level: 10 },
+  ]);
+  const midSw = changeSentinel(mid, 5, "rage");
+  check("⑦ 수정 중 종류 변경: crit 55→30 · healUp −130 · healDown 20 (이전 Δ 잔존 없음)", midSw.fields.crit === "30" && midSw.fields.healUp === "-130" && midSw.fields.healDown === "20" && midSw.fields.acc === "-25", JSON.stringify({ crit: midSw.fields.crit, healUp: midSw.fields.healUp, healDown: midSw.fields.healDown, acc: midSw.fields.acc }));
+
+  /* ⑧ 엔진 입력(raw)의 sentinel 키 교체 확인 */
+  check("⑧ raw sentinel 키 교체(arc→rage) · 패시브는 raw에 안 들어감", draftToRaw(sw).sentinel === "rage" && (draftToRaw(sw) as Record<string, unknown>).passives === undefined);
 }
 
 console.log("");

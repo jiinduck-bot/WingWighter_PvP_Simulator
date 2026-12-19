@@ -13,6 +13,7 @@ import ImageDrop from "../src/components/ImageDrop";
 import SpiritPanel from "../src/components/hidden/SpiritPanel";
 import DronePanel from "../src/components/hidden/DronePanel";
 import SentinelPanel from "../src/components/hidden/SentinelPanel";
+import { changeSentinel } from "../src/lib/sentinel-link";
 import { draftToRaw, emptyDraft, loadMyDraft } from "../src/lib/draft";
 
 let failed = 0;
@@ -184,6 +185,36 @@ check("센티넬 패시브 Δ 연동 — 바꾸면 Δ가 화면에 표시된다"
   if (!/<input[^>]*type="checkbox"[^>]*aria-label="변경분 스탯 연동"/.test(offHtml)) throw new Error("OFF 상태 체크박스가 없음");
   if (/<input[^>]*aria-label="변경분 스탯 연동"[^>]*checked=""/.test(offHtml)) throw new Error("연동 OFF인데 체크박스가 켜져 있음");
   return html + offHtml.slice(0, 0);
+});
+check("센티넬 종류 변경 → 스탯 반영 Δ에 음수(−%p) 표시", () => {
+  /* 2026-12-19 버그 수정: 종류를 바꾸면 기존 패시브만큼 스탯에서 즉시 차감되고 Δ에 −로 표시된다 */
+  const base = emptyDraft("나");
+  base.fields.healUp = "50";
+  base.fields.healDown = "120";
+  base.fields.crit = "30";
+  base.sentinelPick = {
+    id: 11,
+    level: 150,
+    passives: [
+      { grp: 17, grade: "Orange" as const, level: 10 },
+      { grp: 17, grade: "Purple" as const, level: 10 },
+      { grp: 14, grade: "Purple" as const, level: 10 },
+      { grp: 18, grade: "Orange" as const, level: 10 },
+    ],
+  };
+  base.baselineSentinelPassives = base.sentinelPick.passives!.map((p) => ({ ...p }));
+  base.sentinelLink = true;
+  const changed = changeSentinel(base, 5, "rage");
+  if (changed.fields.healUp !== "-130" || changed.fields.healDown !== "20") {
+    throw new Error(`변경 직후 스탯 차감이 아님: healUp=${changed.fields.healUp} healDown=${changed.fields.healDown}`);
+  }
+  if ((changed.sentinelPick?.passives ?? []).length !== 0) throw new Error("변경 후 패시브 칸이 비워지지 않음");
+  const html = plain(renderToString(React.createElement(SentinelPanel, { draft: changed, onDraft: noop })));
+  for (const need of ["스탯 반영 Δ:", "치료 강화 -180%p", "명중률 -25%p", "치료 약화 -100%p", "+ 패시브 칸 추가 (0/4)"]) {
+    if (!html.includes(need)) throw new Error(`종류 변경 후 UI에 '${need}' 가 없음`);
+  }
+  if (html.includes("기준점과 같음 (Δ 0)")) throw new Error("차감 뒤인데 'Δ 0' 문구가 보임");
+  return html;
 });
 check("센티넬 패시브 4칸 (SSR) + 입력값 표시", () => {
   const d = {
