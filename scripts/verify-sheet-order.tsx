@@ -243,6 +243,10 @@ const ENGINE_VIEW_KEYS: string[] = [
   "viewMainTakenDown", "viewWingTakenDown", "viewMissileTakenDown",
   "viewMainCritRate", "viewWingCritRate", "viewMissileCritRate",
   "viewMainCritRes", "viewWingCritRes", "viewMissileCritRes",
+  /* v7.0: 공개 PvP 피해식의 대공 쌍(대공 피증·공중 피감)·모든 적 피증 행 → 엔진 입력(airUp/airDown/pubAllUp) */
+  "viewAirDmgUp", "viewAirDmgDown", "viewAllDmgUp",
+  /* v7.3: 드론 원소 강화·약화(전기 강화·전기 약화) · 반사 약화 → 엔진 입력(panelElecUp/elecDown/reflectDown) */
+  "viewElecUp", "viewElecDown", "viewReflectDown",
 ];
 const refOnlyView = (VIEW_KEYS as string[]).filter((k) => !ENGINE_VIEW_KEYS.includes(k));
 const base = emptyDraft("나");
@@ -250,7 +254,7 @@ for (const k of SHEET_KEYS) base.fields[k] = filled.fields[k];
 const withView = { ...base, fields: { ...base.fields } };
 for (const k of refOnlyView) (withView.fields as Record<string, string>)[k] = "999";
 check(
-  "참고 값만 바꿔도 엔진 입력 동일(무기별 피감·크리률·저항 9행 제외)",
+  "참고 값만 바꿔도 엔진 입력 동일(무기별 피감·크리률·저항 + v7.0 대공·전체 + v7.3 전기·반사 12행 제외)",
   JSON.stringify(draftToRaw(base)) === JSON.stringify(draftToRaw(withView)),
 );
 const withDown = { ...base, fields: { ...base.fields, viewMainTakenDown: "3", viewWingTakenDown: "5", viewMissileTakenDown: "8" } };

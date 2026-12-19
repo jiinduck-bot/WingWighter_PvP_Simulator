@@ -140,6 +140,8 @@ export interface OfficialPatch {
   battleDr?: number;
   repair?: number;
   seongsa?: number;
+  /** v7.3 성사 「열에너지 난류」 연소 데미지 증가 %/중첩 (스킬 Lv.3 = 35%) */
+  seongsaBoost?: number;
   droneCd?: number;
   cdSlots?: number[];
   /** 모든 적에 대한 데미지 증가 — 최종 피해 증가와 같은 분자 풀(2026-12-16) */
@@ -181,6 +183,11 @@ export interface OfficialPatch {
   /** 주기 피해 %(선령 6 = 290% / 2초) */
   spDmg?: number;
   spDmgCd?: number;
+  /* ── v6.4 와황(13) 「오버히트」 ──
+     2초마다 첫 공격 크리 시 크리티컬 피해 +%(층당), 최대 8층 */
+  toadPct?: number;
+  toadPeriod?: number;
+  toadMax?: number;
 }
 
 export interface OfficialResult {
@@ -272,6 +279,8 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
       const ok = burnDrones >= 3;
       /* v6 ④: 성사 조건 — 연소 드론 3기 미만이면 발동 0 */
       patch.seongsa = ok ? 1 : 0;
+      const saBoost = NUM(vals[0]);
+      if (ok && saBoost > 0) patch.seongsaBoost = saBoost;
       rows.push({
         kind: ok ? "applied" : "note",
         label: `${displayName(s.name)} · 연소 피해 증가 ${vals[0]} (최대 ${vals[1]}중첩)`,
@@ -314,6 +323,23 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
           label: "무당벌레 비상 리페어",
           official: "기혼 3장착 제한으로 마안과 함께 쓸 수 없음",
           engine: "리페어 힐 0",
+        });
+      }
+    } else if (pick.id === 13) {
+      /* v6.4 와황 「오버히트」 — 19153 실측: 2초마다 첫 공격 크리가 터지면 크리 피해 +10.5%(Lv.12)씩 최대 8층,
+         연소 3층 해제. 크리 배율 2.615 → 3.455(×8층) 0.00% 일치. */
+      const period = NUM(vals[0]) || 2;
+      const per = NUM(vals[1]);
+      const maxS = NUM(vals[2]) || 8;
+      if (per > 0) {
+        patch.toadPct = per;
+        patch.toadPeriod = period;
+        patch.toadMax = maxS;
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 크리티컬 피해 +${per}%×${maxS}층`,
+          official: `스킬 ${skillLv} · ${period}초마다 첫 전투기·메인건·윙건·미사일 공격이 크리이면 연소 3층 해제 + 크리 피해 +${per}%`,
+          engine: `2초 주기 · 최대 ${maxS}층 · 크리 배율 +${per / 100}/층`,
         });
       }
     } else if (pick.id === 34) {
@@ -556,8 +582,10 @@ export interface DroneActivePatch {
   dispel?: number;
   /** 공작자리 — 드론 반사 피해 +30%/층 (3중첩) */
   reflectUpDrone?: number;
-  /** 극락조자리 — 전투기 최대 HP +5%/층 (3중첩) */
+  /** 극락조자리 — 전투기 최대 HP +5%/층 (최대 6층 — v6.4) */
   apusHp?: number;
+  /** v6.4 극락조자리 초기 층 — activeLv−1 을 0~3 으로(19050 3급→2층 · 19153 7급→3층) */
+  apusInit?: number;
   /** 두루미자리 — 물리·에너지 방어 +100/층 (3중첩) */
   grusDef?: number;
   /** 유니콘 20 · 수비수 10 — 받는 물리 피해 감소% */
@@ -604,7 +632,10 @@ export function droneActivePatch(picks: DronePick[]): DroneActivePatch {
     if (r.stackBonus && pick.id === 17) out.cerbStack = r.stackBonus;
     if (r.dispel) out.dispel = Math.max(out.dispel ?? 0, r.dispel);
     if (r.reflectUp) out.reflectUpDrone = Math.max(out.reflectUpDrone ?? 0, r.reflectUp);
-    if (r.hpPct) out.apusHp = Math.max(out.apusHp ?? 0, r.hpPct);
+    if (r.hpPct) {
+      out.apusHp = Math.max(out.apusHp ?? 0, r.hpPct);
+      out.apusInit = Math.max(out.apusInit ?? 0, Math.min(3, Math.max(0, (pick.activeLv ?? 1) - 1)));
+    }
     if (r.defFlat) out.grusDef = Math.max(out.grusDef ?? 0, r.defFlat);
     if (r.physShield) out.physShield = Math.max(out.physShield ?? 0, r.physShield);
     if (r.engShield) out.engShield = Math.max(out.engShield ?? 0, r.engShield);
@@ -613,6 +644,127 @@ export function droneActivePatch(picks: DronePick[]): DroneActivePatch {
     if (r.engBreak) out.engBreakFlat = (out.engBreakFlat ?? 0) + r.engBreak;
   }
   if (multN > 0) out.activeMultAvg = round2(multSum / multN);
+  return out;
+}
+
+/** v6.4: 드론 패시브 전종(공개 데이터 `passives` cat1~23) — 19153 판독분 포함 15종을 엔진 입력으로.
+ *  · 전역 최고 1개(공개 규칙 `only the highest-grade copy of an effect works`): cat5 · 18 · 19 · 6 · 1 · 2 · 3
+ *    ─ 19153 내 드론 3기 일반타가 모두 ×1.12(첫 5초 탄도 G4) · 5초 후 모두 0.68초(전역 최고 O7 49% 속도)
+ *  · 드론별 적용(3기 평균): cat9 · 10 · 11 · 12 · 13 · 14 · 15 · 17
+ *    ─ 19153 내 일반타 3472/2324/2605 가 「본인 탄도/속도」로만 설명되고, 약점 정위는 붙은 드론만 크리(궁수 0/62)
+ *  · PvP 미적용(cat8 · 16 · 20~23)과 cat4 · 7(쿨·구사일생 기존 경로)은 제외한다. */
+export interface DronePassivePatch {
+  droneDmgBoost: number;
+  droneNormalPct: number;
+  dronePhysPct: number;
+  droneEngPct: number;
+  droneTrajPct: number;
+  droneExpTrajPct: number;
+  droneReloadPct: number;
+  droneExpReloadPct: number;
+  /** 약점 정위 — 일반 공격 크리티컬률(3기 평균, 0~1) */
+  droneCritP: number;
+  droneCritDmgPct: number;
+  dronePrecisionPct: number;
+  droneResistPct: number;
+  droneSkillBoostPct: number;
+  droneReflectBoostPct: number;
+  droneBurnBoostPct: number;
+  rows: LinkRow[];
+}
+
+export function dronePassivePatch(picks: DronePick[]): DronePassivePatch {
+  const out: DronePassivePatch = {
+    droneDmgBoost: 0,
+    droneNormalPct: 0,
+    dronePhysPct: 0,
+    droneEngPct: 0,
+    droneTrajPct: 0,
+    droneExpTrajPct: 0,
+    droneReloadPct: 0,
+    droneExpReloadPct: 0,
+    droneCritP: 0,
+    droneCritDmgPct: 0,
+    dronePrecisionPct: 0,
+    droneResistPct: 0,
+    droneSkillBoostPct: 0,
+    droneReflectBoostPct: 0,
+    droneBurnBoostPct: 0,
+    rows: [],
+  };
+  const occupied = (picks || []).filter((p) => p.id && DRONE_BY_ID.get(p.id));
+  const n = occupied.length;
+  if (n === 0) return out;
+  const GLOBAL = new Set([5, 6, 18, 19, 1, 2, 3]);
+  const PER_DRONE = [9, 10, 11, 12, 13, 14, 15, 17];
+  const gmax: Record<number, number> = {};
+  const per: Record<number, number[]> = {};
+  const labels: Record<number, { name: string; max: number }> = {};
+  for (const pick of occupied) {
+    const byCat: Record<number, number> = {};
+    for (const p of pick.passives) {
+      const fam = PASSIVE_BY_CAT.get(p.cat);
+      const row = fam ? passiveRow(fam, p.grade, p.level) : null;
+      if (!fam || !row) continue;
+      /* cat17 「탄도 개량」은 vals[0]=탄도 수(1), vals[1]=피해 % */
+      const v = p.cat === 17 ? NUM(row.vals[1]) : NUM(row.vals[0]);
+      if (!(v > 0)) continue;
+      if (GLOBAL.has(p.cat)) {
+        gmax[p.cat] = Math.max(gmax[p.cat] ?? 0, v);
+        labels[p.cat] = { name: fam.name, max: gmax[p.cat] };
+      } else if (PER_DRONE.includes(p.cat)) {
+        byCat[p.cat] = Math.max(byCat[p.cat] ?? 0, v);
+        labels[p.cat] = { name: fam.name, max: Math.max(labels[p.cat]?.max ?? 0, v) };
+      }
+    }
+    for (const cat of PER_DRONE) (per[cat] ??= []).push(byCat[cat] ?? 0);
+  }
+  const avg = (cat: number) => {
+    const a = per[cat] ?? [];
+    return a.length ? round2(a.reduce((x, y) => x + y, 0) / a.length) : 0;
+  };
+  out.droneDmgBoost = round2(gmax[5] ?? 0);
+  out.droneExpTrajPct = round2(gmax[18] ?? 0);
+  out.droneExpReloadPct = round2(gmax[19] ?? 0);
+  out.droneResistPct = round2(gmax[6] ?? 0);
+  out.droneSkillBoostPct = round2(gmax[1] ?? 0);
+  out.droneReflectBoostPct = round2(gmax[2] ?? 0);
+  out.droneBurnBoostPct = round2(gmax[3] ?? 0);
+  out.droneNormalPct = avg(9);
+  out.dronePhysPct = avg(10);
+  out.droneEngPct = avg(11);
+  out.dronePrecisionPct = avg(12);
+  out.droneCritP = round2(avg(13) / 100);
+  out.droneCritDmgPct = avg(14);
+  out.droneReloadPct = avg(15);
+  out.droneTrajPct = avg(17);
+  /* 표시용 행 */
+  const fmt: [number, string, string][] = [
+    [5, "드론 전체 피해", `+${out.droneDmgBoost}%`],
+    [9, "일반 공격 피해(3기 평균)", `+${out.droneNormalPct}%`],
+    [10, "일반 공격 물리 피해(3기 평균)", `+${out.dronePhysPct}%`],
+    [11, "일반 공격 에너지 피해(3기 평균)", `+${out.droneEngPct}%`],
+    [17, "탄도 개량(3기 평균)", `+${out.droneTrajPct}%`],
+    [18, "첫 5초 탄도(최고)", `+${out.droneExpTrajPct}%`],
+    [15, "일반 공격 속도(3기 평균)", `+${out.droneReloadPct}%`],
+    [19, "5초 후 일반 공격 속도(최고)", `+${out.droneExpReloadPct}%`],
+    [13, "약점 정위(3기 평균)", `${round2(out.droneCritP * 100)}%`],
+    [14, "일반 공격 크리 피해(3기 평균)", `+${out.droneCritDmgPct}%`],
+    [12, "일반 공격 명중(3기 평균)", `+${out.dronePrecisionPct}%`],
+    [6, "적 드론 피해 감소(최고)", `-${out.droneResistPct}%`],
+    [1, "전기 드론 스킬 피해", `+${out.droneSkillBoostPct}%`],
+    [2, "반사 드론 반사 피해", `+${out.droneReflectBoostPct}%`],
+    [3, "연소 드론 연소 피해", `+${out.droneBurnBoostPct}%`],
+  ];
+  for (const [cat, label, val] of fmt) {
+    if (!labels[cat] && !(parseFloat(val.replace(/[^0-9.\-]/g, "")) > 0)) continue;
+    out.rows.push({
+      kind: "applied",
+      label: `드론 패시브 · ${label}`,
+      official: `${labels[cat]?.name ?? `cat${cat}`} (공개 데이터)`,
+      engine: val,
+    });
+  }
   return out;
 }
 
@@ -739,6 +891,19 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
       }
       const field = SENT_RIDER_FIELD[k];
       if (field) {
+        /* v7.1: 격노의 살육(Doomblast) 「치료 강화 +10%×5중첩(영구)」 은 엔진이 사건마다 doomStack 으로
+           굴린다(첫 발동 0 → 발동 후 +1, 19153 221,400→269,873 4자리 일치). 같은 값을 정적
+           stat(+50)으로도 넣으면 이중 합산된다 — 19153 상대 힐 +18.7%(첫 이벤 283,062 vs 221,400).
+           maxStack>1 인 Healing Enhancement 만 정적 가산에서 뺀다. */
+        if (k === "Healing Enhancement" && buff.maxStack && buff.maxStack > 1) {
+          rows.push({
+            kind: "applied",
+            label: `${displayName(s.name)} · ${KO_SENTINEL_ATTR[k] ?? k} +${pct}%`,
+            official: `패시브 · 최대 ${buff.maxStack}중첩(최대 +${pct}%) · ${buff.permanent ? "전투 종료까지" : ""}`.trim(),
+            engine: `엔진 격노 중첩(발동마다 +10%p, 최대 ${buff.maxStack}중첩) — 정적 가산 제외`,
+          });
+          continue;
+        }
         adds[field] = round2((adds[field] ?? 0) + pct);
         const stackTxt = buff.maxStack && buff.maxStack > 1 ? ` · 최대 ${buff.maxStack}중첩(최대 +${round2((buff.self[k] ?? v) * 100)}%)` : "";
         const durTxt = buff.permanent ? "전투 종료까지" : buff.duration ? `${buff.duration}초` : "";

@@ -309,3 +309,56 @@ export function auditDroneRiders(): { id: number; name: string; element: string;
     riders: droneRider(d.id) as DroneRider,
   }));
 }
+
+/* ─────────────────────────────────────────────────────────────
+   4. 드론 패시브 (cat1~23) — wfdb `passives` 표에서 읽는다 (v6.4)
+   ─────────────────────────────────────────────────────────────
+   · 수치: `wf-db.PASSIVE_BY_CAT` / `passiveRow(가문, 등급, 레벨)` → vals (G/B/P/O × 레벨)
+   · 적용 규범(19153 실측으로 확정):
+       - 전역 최고 1개(같은 효과 중복 시 최고값만): cat5 전체 피해 · cat18 첫 5초 탄도 ·
+         cat19 5초 후 속도 · cat6 저항 · cat1/2/3 원소 전용 스킬·반사·연소
+       - 드론별(3기 평균): cat9 일반 피해 · cat10/11 물리/에너지 · cat12 명중 · cat13 약점 정위(일반타 크리) ·
+         cat14 크리 피해 · cat15 속도 · cat17 탄도
+       - 특수 경로: cat4 쿨감(드론별) · cat7 구사일생(cdSlots)
+       - PvP 미적용: cat8 · 16 · 20 ~ 23
+   · 19153 대조: 내 드론 0~5초 일반타 ×1.12(전역 cat18 12%) · 5초 후 0.68초(전역 cat19 49%) ·
+     상대 드론 크리는 약점 정위(cat13)가 붙은 드론에만 ×2.0 발동(궁수자리 0/62)
+*/
+
+export type DronePassiveScope = "global" | "per-drone" | "special" | "off";
+
+export interface DronePassiveMeta {
+  cat: number;
+  name: string;
+  scope: DronePassiveScope;
+  /** 엔진 입력으로 연결되는 필드명(참고) */
+  engine?: string;
+  note?: string;
+}
+
+/** cat1~23 → 엔진 적용 범위·입력 매핑 (수치는 wfdb grades/레벨 표에서 읽는다) */
+export const DRONE_PASSIVE_META: Record<number, DronePassiveMeta> = {
+  1: { cat: 1, name: "Skill Boost", scope: "global", engine: "droneSkillBoostPct", note: "전기 드론 전용" },
+  2: { cat: 2, name: "Reflect Boost", scope: "global", engine: "droneReflectBoostPct", note: "반사 드론 전용" },
+  3: { cat: 3, name: "Burning Boost", scope: "global", engine: "droneBurnBoostPct", note: "연소 드론 전용" },
+  4: { cat: 4, name: "Cooldown Cut", scope: "special", engine: "droneCd(드론별 쿨감)", note: "드론별 max(자기 쿨감, 화로 −10%) 후 발동률 평균" },
+  5: { cat: 5, name: "Drone Damage Boost", scope: "global", engine: "droneDmgBoost" },
+  6: { cat: 6, name: "Resistance Boost", scope: "global", engine: "droneResistPct", note: "적 드론에게 받는 피해 −%" },
+  7: { cat: 7, name: "Cheating Death", scope: "special", engine: "cdSlots(구사일생)" },
+  8: { cat: 8, name: "Overload Strike", scope: "off", note: "보스 전용 — PvP 미적용" },
+  9: { cat: 9, name: "Normal Attack Boost", scope: "per-drone", engine: "droneNormalPct" },
+  10: { cat: 10, name: "Physical Boost", scope: "per-drone", engine: "dronePhysPct", note: "전투기 속성이 물리일 때" },
+  11: { cat: 11, name: "Energy Boost", scope: "per-drone", engine: "droneEngPct", note: "전투기 속성이 에너지일 때" },
+  12: { cat: 12, name: "Precision Strike", scope: "per-drone", engine: "dronePrecisionPct" },
+  13: { cat: 13, name: "Spot Weakness", scope: "per-drone", engine: "droneCritP", note: "일반 공격 크리티컬 ×2.0(크리 피해 100%) — 19153 확인" },
+  14: { cat: 14, name: "Raging Assault", scope: "per-drone", engine: "droneCritDmgPct" },
+  15: { cat: 15, name: "Quick Reload", scope: "per-drone", engine: "droneReloadPct" },
+  16: { cat: 16, name: "Giant Bullet", scope: "off", note: "not effective in PvP" },
+  17: { cat: 17, name: "Trajectory Refined", scope: "per-drone", engine: "droneTrajPct", note: "vals[1]=피해 % (vals[0]=탄도 수)" },
+  18: { cat: 18, name: "Experimental Trajectory Refined", scope: "global", engine: "droneExpTrajPct", note: "첫 5초 · vals[0]=피해 %" },
+  19: { cat: 19, name: "Experimental Quick Reload", scope: "global", engine: "droneExpReloadPct", note: "5초 이후 · vals[0]=속도 %" },
+  20: { cat: 20, name: "Explosive Shell", scope: "off", note: "not effective in PvP" },
+  21: { cat: 21, name: "Armor Piercer", scope: "off", note: "not effective in PvP" },
+  22: { cat: 22, name: "Tracking Bomb", scope: "off", note: "not effective in PvP" },
+  23: { cat: 23, name: "Jamming Shot", scope: "off", note: "not effective in PvP" },
+};

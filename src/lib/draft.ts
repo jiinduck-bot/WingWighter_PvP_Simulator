@@ -3,6 +3,7 @@ import { ALL_KEYS, FIELDS, type FieldKey, type SpiritKey } from "./fields";
 import {
   cooldownCutSum,
   droneActivePatch,
+  dronePassivePatch,
   officialDronePatch,
   officialSpiritPatch,
   sentinelApply,
@@ -11,7 +12,7 @@ import {
   type SentinelPick,
   type SpiritPick,
 } from "./wf-engine-link";
-import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVE_BY_GRP, SENTINEL_PASSIVE_GRADES, SPIRIT_BY_ID, displayName, round2 } from "./wf-db";
+import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVE_BY_GRP, SENTINEL_PASSIVE_GRADES, SPIRIT_BY_ID, displayName, passiveRow, round2 } from "./wf-db";
 import type { SentinelPassiveGrade } from "./wf-db";
 import { DRONE_STAR_MAX, droneStat, droneTotals, starActiveLv } from "./drone-stats";
 
@@ -19,6 +20,11 @@ export interface Draft {
   name: string;
   /** 공격 속성 — 물리(phys) / 에너지(energy). 방어 격파 얼굴을 고른다 */
   atkType: AtkType;
+  /** v6.4 슬롯별 속성(선택) — 없으면 atkType 을 따른다. 드론은 fighterAtkType 상속 */
+  mainAtkType?: AtkType;
+  wingAtkType?: AtkType;
+  missileAtkType?: AtkType;
+  fighterAtkType?: AtkType;
   fields: Record<FieldKey, string>;
   sentinel: SentinelKey;
   /**
@@ -102,6 +108,11 @@ export function draftToRaw(d: Draft): RawSide {
     sentinel: d.sentinel,
     cdSlots: [d.cdSlots[0] || 0, d.cdSlots[1] || 0, d.cdSlots[2] || 0],
   };
+  /* v6.4 슬롯별 속성(선택) — 입력이 있으면 그대로, 없으면 엔진이 atkType 으로 fallback */
+  if (d.mainAtkType) out.mainAtkType = d.mainAtkType === "energy" ? "energy" : "phys";
+  if (d.wingAtkType) out.wingAtkType = d.wingAtkType === "energy" ? "energy" : "phys";
+  if (d.missileAtkType) out.missileAtkType = d.missileAtkType === "energy" ? "energy" : "phys";
+  if (d.fighterAtkType) out.fighterAtkType = d.fighterAtkType === "energy" ? "energy" : "phys";
 
   for (const f of FIELDS) {
     /* 인게임 창의 참고 행(PvP 미반영)은 표시·저장만 한다 — 엔진 입력에 절대 넣지 않는다 */
@@ -134,6 +145,7 @@ export function draftToRaw(d: Draft): RawSide {
   if (spiritPatch.patch.battleDr) battleDr += spiritPatch.patch.battleDr;
   if (spiritPatch.patch.repair !== undefined) out.repair = spiritPatch.patch.repair;
   if (spiritPatch.patch.seongsa) seongsa = 1;
+  if (spiritPatch.patch.seongsaBoost) out.seongsaBoost = spiritPatch.patch.seongsaBoost;
   /* v6 ② 수령 — 동적 발동(HP 문턱) · 실드 배율 (1−shield)×(1−광룡) */
   if (spiritPatch.patch.shield) {
     out.shield = spiritPatch.patch.shield;
@@ -180,6 +192,12 @@ export function draftToRaw(d: Draft): RawSide {
     out.spDmg = round2((typeof out.spDmg === "number" ? (out.spDmg as number) : 0) + spiritPatch.patch.spDmg);
     out.spDmgCd = spiritPatch.patch.spDmgCd ?? 2;
   }
+  /* v6.4 와황(13) 「오버히트」 — 2초 주기 · 층당 크리 피해 +% · 최대 8층 */
+  if (spiritPatch.patch.toadPct) {
+    out.toadPct = spiritPatch.patch.toadPct;
+    out.toadPeriod = spiritPatch.patch.toadPeriod ?? 2;
+    out.toadMax = spiritPatch.patch.toadMax ?? 8;
+  }
 
   if (battleDr !== 0) out.battleDr = battleDr;
   if (seongsa) out.seongsa = seongsa;
@@ -193,6 +211,11 @@ export function draftToRaw(d: Draft): RawSide {
     if (!sen.active.isHeal && sen.active.cd > 0 && sen.active.dam > 0 && sen.active.dam > 0 && sen.key !== "sky") {
       out.sentCd = sen.active.cd;
       out.sentDam = sen.active.dam;
+    }
+    /* v7.0 회복형 센티넬 액티브 — 공개 표 그대로(stage 별 dam% · cd)를 치유식에 넘긴다 */
+    if (sen.active.isHeal && sen.active.cd > 0 && sen.active.dam > 0) {
+      out.sentHealDam = sen.active.dam;
+      out.sentHealCd = sen.active.cd;
     }
     /* rider(패시브)는 스탯 가산 — 업타임 평균값 */
     for (const [k, v] of Object.entries(sen.adds)) {
@@ -211,6 +234,7 @@ export function draftToRaw(d: Draft): RawSide {
   const droneAct = droneActivePatch(d.dronePicks ?? []);
   out.burnDrones = droneAct.burnDrones;
   out.reflectDrones = droneAct.reflectDrones;
+  out.electricDrones = droneAct.electricDrones;
   if (droneAct.orionUp) out.orionUp = droneAct.orionUp;
   if (droneAct.dracoShock) out.dracoShock = droneAct.dracoShock;
   if (droneAct.aquilaCritDmg) out.aquilaCritDmg = droneAct.aquilaCritDmg;
@@ -222,18 +246,56 @@ export function draftToRaw(d: Draft): RawSide {
   if (droneAct.cerbStack) out.cerbStack = droneAct.cerbStack;
   if (droneAct.dispel) out.dispel = droneAct.dispel;
   if (droneAct.reflectUpDrone) out.reflectUpDrone = droneAct.reflectUpDrone;
-  if (droneAct.apusHp) out.apusHp = droneAct.apusHp;
+  if (droneAct.apusHp) {
+    out.apusHp = droneAct.apusHp;
+    if (droneAct.apusInit) out.apusInit = droneAct.apusInit;
+  }
   if (droneAct.grusDef) out.grusDef = droneAct.grusDef;
   if (droneAct.physShield) out.physShield = droneAct.physShield;
   if (droneAct.engShield) out.engShield = droneAct.engShield;
   if (droneAct.droneCritUp) out.droneCritUp = droneAct.droneCritUp;
   if (droneAct.physBreakFlat) out.physBreakFlat = droneAct.physBreakFlat;
   if (droneAct.engBreakFlat) out.engBreakFlat = droneAct.engBreakFlat;
+  /* v6.4 드론 패시브 전종(공개 데이터) — 19153 판독분 포함 */
+  const dronePas = dronePassivePatch(d.dronePicks ?? []);
+  if (dronePas.droneDmgBoost) out.droneDmgBoost = dronePas.droneDmgBoost;
+  if (dronePas.droneNormalPct) out.droneNormalPct = dronePas.droneNormalPct;
+  if (dronePas.dronePhysPct) out.dronePhysPct = dronePas.dronePhysPct;
+  if (dronePas.droneEngPct) out.droneEngPct = dronePas.droneEngPct;
+  if (dronePas.droneTrajPct) out.droneTrajPct = dronePas.droneTrajPct;
+  if (dronePas.droneExpTrajPct) out.droneExpTrajPct = dronePas.droneExpTrajPct;
+  if (dronePas.droneReloadPct) out.droneReloadPct = dronePas.droneReloadPct;
+  if (dronePas.droneExpReloadPct) out.droneExpReloadPct = dronePas.droneExpReloadPct;
+  if (dronePas.droneCritP) out.droneCritP = dronePas.droneCritP;
+  if (dronePas.droneCritDmgPct) out.droneCritDmgPct = dronePas.droneCritDmgPct;
+  if (dronePas.dronePrecisionPct) out.dronePrecisionPct = dronePas.dronePrecisionPct;
+  if (dronePas.droneResistPct) out.droneResistPct = dronePas.droneResistPct;
+  if (dronePas.droneSkillBoostPct) out.droneSkillBoostPct = dronePas.droneSkillBoostPct;
+  if (dronePas.droneReflectBoostPct) out.droneReflectBoostPct = dronePas.droneReflectBoostPct;
+  if (dronePas.droneBurnBoostPct) out.droneBurnBoostPct = dronePas.droneBurnBoostPct;
   if (typeof out.droneCd !== "number") {
-    /* v6: 기준 쿨 3.0초 (성사는 쿨을 줄이지 않는다 — 19058 실측) — 쿨감 패시브 + 화로자리 −10% */
+    /* v6.4 드론 쿨 — 드론별 max(자기 cat4 쿨감, 화로자리 −10%)의 발동률 평균.
+       19153: 화로 28% → 2.16초 · 나머지 10% → 2.7초 (평균 3.0/2.49 = 1.204배).
+       v6.3의 합산(38% → 1.86초)은 화로 본인에게만 붙는 쿨감까지 전 드론에 적용해 과대했다. */
     const base = 3.0;
-    const cut = cooldownCutSum(d.dronePicks ?? []) + (droneAct.fornaxCdCut ?? 0);
-    out.droneCd = Math.max(1.0, round2(base * (1 - Math.min(90, cut) / 100)));
+    const fornax = droneAct.fornaxCdCut ?? 0;
+    let rateSum = 0;
+    let nDrone = 0;
+    for (const pick of d.dronePicks ?? []) {
+      if (!pick?.id) continue;
+      let own = 0;
+      for (const p of pick.passives ?? []) {
+        if (p.cat !== 4) continue;
+        const fam = PASSIVE_BY_CAT.get(4);
+        const row = fam ? passiveRow(fam, p.grade, p.level) : null;
+        if (row) own = Math.max(own, Number(String(row.vals[0]).replace(/[^0-9.\-]/g, "")) || 0);
+      }
+      const cut = Math.max(own, fornax);
+      const cd = Math.max(1.0, base * (1 - Math.min(90, cut) / 100));
+      rateSum += base / cd;
+      nDrone++;
+    }
+    out.droneCd = nDrone > 0 ? Math.max(1.0, round2(base / (rateSum / nDrone))) : Math.max(1.0, round2(base * (1 - Math.min(90, Math.max(0, fornax)) / 100)));
   }
 
   if (dronePatch.patch.cdSlots && dronePatch.patch.cdSlots.some((v) => v > 0)) {
@@ -250,6 +312,24 @@ export function draftToRaw(d: Draft): RawSide {
     const n = Number(raw.replace(/,/g, ""));
     return Number.isFinite(n) ? n : 0;
   };
+  /* v7.0 공개 PvP 피해식 입력 — 대공 피증/공중 피감(플레이어=공중 적) · 모든 적 피증 행 */
+  const airUp = fieldNum("viewAirDmgUp");
+  const airDown = fieldNum("viewAirDmgDown");
+  const pubAllUp = fieldNum("viewAllDmgUp");
+  if (airUp > 0) out.airUp = airUp;
+  if (airDown > 0) out.airDown = airDown;
+  if (pubAllUp > 0) out.pubAllUp = pubAllUp;
+  /* 공개 드론 표(drone_levels×drone_stars) 3기 공격 합 — 드론 채널 척도 */
+  const droneTot = dronePickTotals(d.dronePicks ?? []);
+  if (droneTot.atk > 0) out.droneAtkSum = droneTot.atk;
+  /* v7.3 드론 원소 강화·약화 패널값 — 전기 강화/약화 · 반사 약화 (드론 원소 배율 · 연소 지수 재산정) */
+  const elecUpP = fieldNum("viewElecUp");
+  const elecDownP = fieldNum("viewElecDown");
+  const reflectDownP = fieldNum("viewReflectDown");
+  if (elecUpP > 0) out.panelElecUp = elecUpP;
+  if (elecDownP > 0) out.elecDown = elecDownP;
+  if (reflectDownP > 0) out.reflectDown = reflectDownP;
+
   const mainDown = fieldNum("viewMainTakenDown");
   const wingDown = fieldNum("viewWingTakenDown");
   const missileDown = fieldNum("viewMissileTakenDown");
@@ -276,15 +356,20 @@ export function draftToRaw(d: Draft): RawSide {
   if (d.set5) out.set5 = true;
 
   /* 반사 — v5.3 B5: 반사 딜은 **반사 스킬·드론 보유** 시에만 생긴다.
-     반사 강화 스탯만으로는 생기지 않고, 보유 시에는 명시 입력·드론 rider%·반사강화 환산 중 가장 큰 값을 쓴다. */
+     v6.4: 드론 rider %(반사 드론 17%/층)가 있으면 그것을 그대로 쓴다 — 19153 반사 = 스킬타×17%×층(소수점 일치).
+     반사 강화 스탯 환산(0.386×반사강화)은 반사 드론이 없을 때만 쓰는 구식 보정이다. */
   const explicitRefl = typeof out.reflectPct === "number" ? (out.reflectPct as number) : 0;
   const fromUp = round2(CONST.REFLECT_K * (typeof out.reflectUp === "number" ? (out.reflectUp as number) : 0));
   const fromDrone = dronePatch.patch.reflectPct ?? 0;
-  if (explicitRefl > 0 || fromDrone > 0) {
-    out.reflectPct = Math.max(explicitRefl, fromUp, fromDrone);
+  if (fromDrone > 0) {
+    /* v6.4: 반사 드론 rider %(17%/층)가 1순위 — 19153 반사 = 스킬타×17%×층 소수점 일치 */
+    out.reflectPct = fromDrone;
+    out.reflectSkill = 1;
+  } else if (explicitRefl > 0) {
+    out.reflectPct = Math.max(explicitRefl, fromUp);
     out.reflectSkill = 1;
   } else if (typeof out.reflectPct === "number") {
-    /* 반사 스킬 없이 '스킬타 반사' 값만 있는 경우 — 엔진에 반사 채널을 열지 않는다 */
+    /* 반사 스킬 없이 '스킬타 반사' 값만 있는 경우 — 엔진에 반사 채널을 열지 않는다(v5.3 B5) */
     delete out.reflectPct;
   }
 
@@ -519,6 +604,11 @@ function normalize(input: unknown): Draft {
   const o = input as Partial<Draft> & { fields?: Record<string, unknown> };
   const d = emptyDraft(typeof o.name === "string" ? o.name : "");
   if (o.atkType === "energy" || o.atkType === "phys") d.atkType = o.atkType;
+  /* v6.4 슬롯별 속성(선택 입력) */
+  for (const k of ["mainAtkType", "wingAtkType", "missileAtkType", "fighterAtkType"] as const) {
+    const v = o[k];
+    if (v === "energy" || v === "phys") d[k] = v;
+  }
   /* 5세트 토글도 저장·복원한다 — 내 스탯 자동 판독으로 켜진 값이 새로고침 뒤 풀리지 않게 */
   if (o.set5 === true) d.set5 = true;
   if (o.fields && typeof o.fields === "object") {
