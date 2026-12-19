@@ -348,6 +348,19 @@ body::before {
   flex: 1;
   min-width: 0;
 }
+.slotatk-base {
+  padding-bottom: 7px;
+  border-bottom: 1px dashed var(--line);
+}
+.slotatk-base .slotatk-label {
+  color: var(--ink);
+}
+.slotatk-hint {
+  margin: -2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--dim);
+}
 .slotatk-note {
   margin: 2px 0 0;
   font-size: 10.5px;

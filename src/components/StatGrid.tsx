@@ -2,7 +2,6 @@
 
 import { SECTIONS, windowRowsOf, type FieldDef, type FieldKey } from "@/lib/fields";
 import type { Draft } from "@/lib/draft";
-import type { AtkType } from "@/lib/sim-engine";
 
 interface Props {
   draft: Draft;
@@ -12,16 +11,13 @@ interface Props {
   side: "me" | "enemy";
 }
 
-const ATK_OPTIONS: { key: AtkType; label: string; hint: string }[] = [
-  { key: "phys", label: "물리", hint: "물리 방어 격파 ↔ 상대 물리 방어" },
-  { key: "energy", label: "에너지", hint: "에너지 방어 격파 ↔ 상대 에너지 방어" },
-];
-
 /**
  * 인게임 '속성 정보' 창과 같은 순서의 입력판 (2026-12-16 유저 스샷 4장 확정).
  *
- * 헤더(닉네임·전투력·공격 속성) → 기본 속성 → 전투 속성 → 전투 저항 → 특수 속성.
+ * 헤더(닉네임·전투력) → 기본 속성 → 전투 속성 → 전투 저항 → 특수 속성.
  * 배열 순서를 그대로 쓰므로 스샷을 위에서 아래로 훑으며 1:1로 대조할 수 있다.
+ * 2026-12-20 유저 지시: 공격 속성 [물리 | 에너지] 선택 UI는 01·02에서 빼고 03 숨은 변수
+ * '슬롯별 공격 속성' 박스의 '전체 기본'으로 옮긴다(atkType 데이터 구조는 그대로).
  * 2026-12-17 유저 지시: "스탯입력창에서 참고라는 라벨은 다 빼. 일단 인게임 스탯을 모두다
  * 읽어와서 있는 그대로 보여줘" — 67행을 구분 표시 없이 같은 모양으로 보여 준다.
  * (계산에 들어가는 행 구분은 `fields.ts`의 ref 플래그로 그대로 유지된다.)
@@ -100,25 +96,6 @@ export default function StatGrid({ draft, onDraft, missing = [], side }: Props) 
             aria-label="전투력"
           />
         </span>
-      </div>
-
-      <div className="fld" style={{ margin: "9px 0 4px" }}>
-        <span className="fld-label">공격 속성</span>
-        <div className="pills" role="group" aria-label="공격 속성">
-          {ATK_OPTIONS.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              className={`pill${draft.atkType === o.key ? " on" : ""}`}
-              onClick={() => onDraft({ ...draft, atkType: o.key })}
-              aria-pressed={draft.atkType === o.key}
-              title={o.hint}
-            >
-              {o.label}
-              <small>{o.hint}</small>
-            </button>
-          ))}
-        </div>
       </div>
 
       <p className="note" style={{ whiteSpace: "normal", margin: "8px 0 0", lineHeight: 1.5 }}>

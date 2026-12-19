@@ -28,6 +28,11 @@ const SLOT_OPTIONS: { value: AtkType | null; label: string }[] = [
   { value: "phys", label: "물리" },
   { value: "energy", label: "에너지" },
 ];
+/* 2026-12-20: 01·02에 있던 공격 속성 선택을 이 박스의 '전체 기본'으로 옮김 — draft.atkType 제어 */
+const ATK_OPTIONS: { key: AtkType; label: string; hint: string }[] = [
+  { key: "phys", label: "물리", hint: "물리 방어 격파 ↔ 상대 물리 방어" },
+  { key: "energy", label: "에너지", hint: "에너지 방어 격파 ↔ 상대 에너지 방어" },
+];
 
 interface Props {
   draft: Draft;
@@ -60,14 +65,32 @@ export default function HiddenVars({ draft, onDraft }: Props) {
         </span>
       </label>
 
-      {/* v6.4 슬롯별 공격 속성 — 자동 판독 + 수기 확인·수정 (2026-12-19) */}
+      {/* v6.4 슬롯별 공격 속성 — 자동 판독 + 수기 확인·수정 (2026-12-19) · 전체 기본(01·02에서 이동, 2026-12-20) */}
       <div className="slotatk" role="group" aria-label="슬롯별 공격 속성">
         <div className="slotatk-head">
           <b>슬롯별 공격 속성</b>
-          <span className="mini">
-            기본(전체) = 01·02의 공격 속성({draft.atkType === "energy" ? "에너지" : "물리"})을 따름
-          </span>
         </div>
+        <div className="slotatk-row slotatk-base" role="group" aria-label="전체 기본 속성">
+          <span className="slotatk-label">전체 기본</span>
+          <div className="pills">
+            {ATK_OPTIONS.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={`pill${draft.atkType === o.key ? " on" : ""}`}
+                aria-pressed={draft.atkType === o.key}
+                aria-label={`전체 기본 ${o.label}`}
+                title={o.hint}
+                onClick={() => onDraft({ ...draft, atkType: o.key })}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="mini slotatk-hint">
+          기본(전체) = 위 전체 기본 속성(현재 {draft.atkType === "energy" ? "에너지" : "물리"})을 따름
+        </p>
         {SLOTS.map((s) => {
           const cur: AtkType | null = draft[s.key] ?? null;
           return (

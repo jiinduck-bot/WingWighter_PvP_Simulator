@@ -313,6 +313,18 @@ console.log("\n[7] 와랑 중첩은 화면에 없다");
 check("StatGrid에 '와랑' 없음", !html.includes("와랑"));
 check("StatGrid 안내문은 인게임 순서만 안내", html.includes("인게임 <b>속성 정보</b> 창과 같은 순서"));
 check("StatGrid에 게임 창에 없는 내부 값(빈 슬롯·전투기 1발) 없음", !html.includes("무기 미장착") && !html.includes("전투기 1발"));
+/* 2026-12-20: 공격 속성 [물리 | 에너지] 선택 UI는 01·02에서 빠지고 03 숨은 변수 '전체 기본'으로 이동 */
+check(
+  "StatGrid에 공격 속성 선택 UI 없음",
+  !html.includes('aria-label="공격 속성"') &&
+    !html.includes('role="group" aria-label="공격 속성"') &&
+    !html.includes("물리 방어 격파 ↔ 상대 물리 방어") &&
+    !html.includes("에너지 방어 격파 ↔ 상대 에너지 방어"),
+);
+check(
+  "StatGrid 안내문 다음 바로 기본 속성 섹션",
+  html.indexOf("인게임 <b>속성 정보</b> 창과 같은 순서") < html.indexOf('aria-label="기본 속성"'),
+);
 
 console.log("");
 if (failed) {

@@ -91,12 +91,19 @@ check("5세트 효과 체크박스 — 기본 해제 / true 면 체크", () => {
   if (!/<input[^>]*aria-label="5세트 효과"[^>]*checked=""/.test(onHtml)) throw new Error("set5=true 인데 체크가 안 됨");
   return onHtml;
 });
-check("슬롯별 공격 속성 UI — 4슬롯 × 기본(전체)/물리/에너지 · 드론 안내", () => {
-  /* 2026-12-19: 진형·장비 상세 자동 판독 값을 수기 확인·수정하는 박스 */
+check("슬롯별 공격 속성 UI — 전체 기본 + 4슬롯 × 기본(전체)/물리/에너지 · 드론 안내", () => {
+  /* 2026-12-19: 진형·장비 상세 자동 판독 값을 수기 확인·수정하는 박스
+     2026-12-20: 01·02에 있던 공격 속성 선택을 이 박스의 '전체 기본'으로 이동 */
   const offHtml = plain(renderToString(React.createElement(HiddenVars, { draft: emptyDraft("나"), onDraft: noop })));
-  for (const need of ["슬롯별 공격 속성", "주무기", "윙건", "미사일", "전투기(드론)", "기본(전체)", "드론은 전투기 속성을 따릅니다"]) {
+  for (const need of ["슬롯별 공격 속성", "전체 기본", "주무기", "윙건", "미사일", "전투기(드론)", "기본(전체)", "드론은 전투기 속성을 따릅니다"]) {
     if (!offHtml.includes(need)) throw new Error(`슬롯별 공격 속성 UI에 '${need}' 가 없음`);
   }
+  if (!offHtml.includes('aria-label="전체 기본 속성"')) throw new Error("전체 기본 속성 그룹이 없음");
+  if (!/<button[^>]*aria-pressed="true"[^>]*aria-label="전체 기본 물리"/.test(offHtml)) {
+    throw new Error("전체 기본: 기본값인데 '물리' 가 선택 상태가 아님");
+  }
+  if (!offHtml.includes('aria-label="전체 기본 에너지"')) throw new Error("전체 기본 에너지 버튼이 없음");
+  if (!offHtml.includes("위 전체 기본 속성(현재 물리)을 따름")) throw new Error("기본(전체) 이 따르는 전체 기본 안내가 없음");
   for (const slot of ["주무기", "윙건", "미사일", "전투기(드론)"]) {
     if (!offHtml.includes(`aria-label="${slot} 속성"`)) throw new Error(`${slot} 속성 그룹이 없음`);
     const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -116,7 +123,9 @@ check("슬롯별 공격 속성 UI — 4슬롯 × 기본(전체)/물리/에너지
   if (!/<button[^>]*aria-pressed="true"[^>]*aria-label="주무기 에너지"/.test(onHtml)) throw new Error("mainAtkType=energy 인데 주무기 에너지가 선택 상태가 아님");
   if (/<button[^>]*aria-pressed="true"[^>]*aria-label="주무기 기본\(전체\)"/.test(onHtml)) throw new Error("주무기 에너지인데 기본(전체)도 선택 상태로 보임");
   if (!/<button[^>]*aria-pressed="true"[^>]*aria-label="윙건 기본\(전체\)"/.test(onHtml)) throw new Error("윙건은 기본(전체)여야 하는데 아님");
-  if (!onHtml.includes("01·02의 공격 속성(에너지)")) throw new Error("기본(전체) 이 따르는 전체 공격 속성 안내가 없음");
+  if (!/<button[^>]*aria-pressed="true"[^>]*aria-label="전체 기본 에너지"/.test(onHtml)) throw new Error("atkType=energy 인데 전체 기본 에너지가 선택 상태가 아님");
+  if (/<button[^>]*aria-pressed="true"[^>]*aria-label="전체 기본 물리"/.test(onHtml)) throw new Error("atkType=energy 인데 전체 기본 물리도 선택 상태로 보임");
+  if (!onHtml.includes("위 전체 기본 속성(현재 에너지)을 따름")) throw new Error("기본(전체) 이 따르는 전체 공격 속성 안내가 없음");
   return onHtml;
 });
 check("기혼 패널 (픽 3 · 종류/레벨만)", () => {
