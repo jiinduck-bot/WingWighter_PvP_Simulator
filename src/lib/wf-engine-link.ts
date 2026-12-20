@@ -495,7 +495,10 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
         });
       } else if (p.cat === 7) {
         const chance = NUM(row.vals[0]);
-        if (i < 3) cdSlots[i] = chance;
+        /* v7.5: 같은 드론에 같은 계열(cat7 구사일생)이 중복되면 **높은 등급/확률만** 적용한다.
+           공개 규칙(drones.html) `only the highest-grade copy of an effect works`.
+           구 코드는 같은 슬롯 i 를 뒤 칸이 덮어써 19317 세라핌 궁수(Purple6 12% → Green4 4.5%)처럼 역전됐다. */
+        if (i < 3) cdSlots[i] = Math.max(cdSlots[i] ?? 0, chance);
         rows.push({
           kind: "applied",
           label: `${displayName(d.name)} · 사망 회피 ${row.vals[0]}`,

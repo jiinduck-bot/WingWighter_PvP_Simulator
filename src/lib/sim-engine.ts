@@ -1,5 +1,33 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.4 (v7.3 + 반사 귀속·스킬 비중 · 드론 기본 볼륨)
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.5 (v7.4 + 클린 5판 보정 4건)
+ *
+ * v7.5(2026-12-20): **클린 5판**(19153·19156·19310·19314·19317 — 인풋 100% 완비)만 기준으로 4건 보정.
+ *   ① 구사일생(Cheating Death) 회복식 — 공개 `wfdb.passives[7]` 문구 "recovering {1}(=30%) of the damage it took"
+ *      그대로 `최대HP × 0.30 × (1 + (치료강화−치료약화)/100)`(하한 0) 로 교체. v6.1~v7.4 의 `CD_RATE_W 0.571` 은
+ *      고(古) 로그 1건(713,743/1,250,206 — 사실 0.30×치료배율 1.903 의 곱)에서 온 값이고 −0.8 하한 클램프가
+ *      19314 상대 구사일생을 117,653 vs 실측 3,403(34.6배)로 부풀렸다.
+ *      19153 1,095,254 = 0.30×1,254,934×2.9055 (0.1%) · 19314 3,403 = 0.30×1,030,236×0.011 (0.1%).
+ *      같은 계열(cat7) 중복 패시브는 `only the highest-grade copy of an effect works`(drones.html) — officialDronePatch 에서
+ *      슬롯별 최댓값 채택(19317 상대 궁수자리 Purple6 12% + Green4 4.5% → 12%).
+ *   ② 피해감소 창(아크·수령) 풀의 기준값 — v7.1~v7.4 의 `1/(1+s·p.defW)`, p.defW=1/(1+(피감+전투피감+모든적피감)/100)은
+ *      **공격자 프로필의 defW(= 상대 쪽 방어 스탯)** 를 쓰는 반대 편이었고, 19310 처럼 양쪽 방어 합이 다르면(99.55 vs 59.15)
+ *      −6~−13% 어긋났다. 실측 18개(창·실드·겹침, 5판) 역산: c=1/m−1 = **2.91 × (표기%/100) × fFinal_in**
+ *      (fFinal_in = 1 + (공격자 최종피증 − 방어자 최종피감)/100 — 그 공격의 최종 피해 쌍). 재현 오차 RMS 1.07%.
+ *      → `winPoolDef(p, t0, t, shieldOn, shieldPct, fFinalIn)` 로 교체, `WIN_POOL_K` 0.033 → 0.0291(×표기%×fFinal_in).
+ *      폭풍의 날개 창(0.908)은 실측 0.9153(19317, −0.9%)이라 유지. 폭풍의 날개 **센티넬 액티브 피해**는 실측 2회 64,378·63,631
+ *      (창 제거 후) vs 공식 39,860(×1.61) — 공개 근거가 없어 억지 계수를 넣지 않고 잔차로 남긴다.
+ *   ③ 연소 — 와황(13) 「오버히트」 해제: 방어자(와황 보유)가 2초마다 자신의 연소 스택을 최대 3개 해제한다.
+ *      `burnStacksDispel(att, def, t)` — 공격자 연소 드론의 최근 5초 발동(1발동=1스택, 상한 6)에 해제 이벤트를 반영.
+ *      19310 B→A 연소 180,822 vs 72,985(+147.8%)의 해제(2.00·4.04·6.00·10.00·14.00초 · 8.00초는 스택 0)가 누락돼 있었다.
+ *      연소 강화/약화 비율 하한: 5판 10사이드 연소 채널을 floor/exp 스캔 — 비율 1 미만을 그대로 깎는 floor<1 은
+ *      19153 A·19310 A(−16%→−58~−79%)를 악화시킨다. 하한 1.0 유지, exp 0.8(19156 A 1.603·19314 A 2.086→cap 2.0).
+ *      남은 연소 잔차: 19317 B→A −50.8%(연소 강화 307 < 약화 401 인데 실측이 2.1배 — 비율식의 방향과 반대), 19314 B +40%.
+ *   ④ 방격 분모 `BREAK_DIV_W3` 800 → **1000**(공개 pvp_param_p 0.001) + 무기 1발 계수 C ×0.914 + 광룡 전투피감(battleDr)을
+ *      방어자 기준으로 — 클린 5판 30발 1타(비크리·창 이전)를 Δ로 역산: v7.4(D=800, C=×1.1, 공격자 battleDr) logSD 13.1%
+ *      → D=1000·방어자 battleDr·C×0.914 **logSD 5.2%**(평균 1.000). 최적 D=1100(SD 4.0%)과 1.2%p 차이라 공개 상수 1000 채택.
+ *      Δ 큰 19310(A −6%→+2.8%, B +19%→+0.4%)·19317(A −14%→−3.8%, B +30%→+22%[크리 기대값 몫 포함]).
+ *   * 실행: 실현 분기 5/5 · 종료 MAE 0.98→1.06s · 총딜A 8.3→3.6% · 총딜B 7.8→7.0% · 힐B 845.8→3.0% ·
+ *     채널 MAE Aw 10.2→4.3% · Ad 11.3→5.2% · Ab 12.4→11.1% · Bw 18.6→12.0% · Bd 6.5→7.3% · Bb 51.0→52.5% · Bs 40.6→39.2%.
  *
  * v7.4(2026-12-19): 11판(19153·19156 포함) 반사·드론 잔차 정리 2건.
  *   ① 반사 데미지 귀속 버그 — refA(B의 반사 드론이 A에게 되돌린 딜)가 A 채널로 반대로 집계되던 것을 B 채널로.
@@ -230,6 +258,8 @@ export const CONST = {
   /** v6.4 와황 「오버히트」 — 2초 주기 · 최대 8중첩(19153 0.00·2.00·4.04…초 발동, 14초 8층 도달) */
   TOAD_PERIOD: 2,
   TOAD_MAX: 8,
+  /** v7.5 와황 「해제」 1회 제거 스택 수 — 공개 문구 "dispel 3 stacks of Burning status from you" */
+  TOAD_DISPEL_N: 3,
   /** v6.4 드론 실험형 패시브 경계(초) — cat18은 첫 5초, cat19는 5초 이후 */
   DRONE_EXP_SEC: 5,
   /** v6.4 극락조자리 최대 HP 스택 상한 — 19153 6층(+30%) · 19050 4층(+20%) */
@@ -259,12 +289,13 @@ export const CONST = {
      으로 무기 채널을 직접 계산하고, 피해감소 창·수령 실드·반사·연소 면제를 틱마다 굴린다.
      무기 공격력이 없는 기존 프리셋(실측1~8·rage·blank)은 v4 경로를 그대로 타
      승패·수치가 바뀌지 않는다. */
-  /** 무기별 1발 계수(1 : 1.20 : 2.94) — v7.1: 1타 역산 C(20 side-game 평균 main 0.080·wing 0.105·missile 0.262,
-   *  62M 3판(19068·70·19153) 평균 0.088/0.104/0.259)과 10판 총량·종료 MAE 스캔(K=0.08: C×1.0 11.5%/20.1%/2.05s →
-   *  ×1.1 11.4%/21.2%/1.55s → ×1.2 12.5%/19.8%/1.43s, ×1.3 승패 8/10)으로 ×1.1 채택 */
-  C_MAIN: 0.088,
-  C_WING: 0.1056,
-  C_MISSILE: 0.2585,
+  /** 무기별 1발 계수(1 : 1.20 : 2.94) — v7.1 C×1.1(0.088/0.1056/0.2585) → v7.5 **×0.914**(0.0804/0.0965/0.2363).
+   *  클린 5판 30발 1타(비크리·창 이전)를 D=1000 으로 역산하면 obs/shot 로그평균 0.9137 · SD 5.2% —
+   *  v7.1 상수가 구 11판 기준으로 약 8.6% 과대였다(19153·내 1타 −6%, 19314 +14%, 19317 +17% 등).
+   *  ×1.1 은 19056/59(Δ−447)·19050/52 등 클린 5판 밖 판이 섞였다. */
+  C_MAIN: 0.0804,
+  C_WING: 0.0965,
+  C_MISSILE: 0.2363,
   /** 무기 기본 발사주기(초) */
   P_MAIN: 0.96,
   P_WING: 1.62,
@@ -323,8 +354,10 @@ export const CONST = {
   CRIT_CAP: 0.8,
   /** v7.2 공개 PvP 공식의 기본 크리티컬 확률 10% — P(crit)=0.10+crit−critRst (pvp.html·CP (crit−0.1)) */
   CRIT_BASE: 0.1,
-  /** 창(아크·수령) 항을 피감 분모 풀에 더하는 계수 — s = WIN_POOL_K × 표기 % (아크 15→0.495 · 수령 35→1.155) */
-  WIN_POOL_K: 0.033,
+  /** v7.5 창(아크·수령) 항 — c = 1/m − 1 = WIN_POOL_K × 표기% × fFinal_in.
+   *  fFinal_in = 1 + (공격자 최종피해증가 − 방어자 최종피해감소)/100 (그 공격의 최종 피해 쌍).
+   *  클린 5판 실측 18개(아크 15 · 수령 35 · 겹침 50) 역산 k = 2.91 ± 0.015 (A측) → WIN_POOL_K 0.0291. RMS 1.07%. */
+  WIN_POOL_K: 0.0291,
   /** 아크 라이트 「철벽 유지」 최종 피해 감소 표기 % */
   ARC_WIN_PCT: 15,
   /** 툴팁: 연소 강화는 최대 100%까지 적용 */
@@ -337,8 +370,9 @@ export const CONST = {
   /** v6.1 무기 모드 연소 — 9판 대조로 재보정: K 0.25 · 지수 0.7 · 약화 추가 감쇠는 지수에 흡수(0) */
   BURN_K_W_V61: 0.25,
   BURN_EXP_V61: 0.7,
-  /** 구사일생 회복 = 최대HP 57.1% — 실측 713,743 / 1,250,206 */
-  CD_RATE_W: 0.571,
+  /** v7.5 구사일생(치명상 회복) = 최대HP **30%** × (1 + (치료강화 − 치료약화)/100) — 공개 cat7 문구 "recovering {1} of the damage it took"(30%).
+   *  19153 1,095,254 = 0.30×1,254,934×2.9055 · 19314 3,403 = 0.30×1,030,236×0.011. 구 0.571 은 0.30×치료배율 1.903 의 곱이었다. */
+  CD_RATE_W: 0.3,
   /* ── v6.2 공개데이터(속성 총람 밖) 선반영 상수 ─────────────────── */
   /** 센티넬 액티브 피해 계수 — 피해 = K × atkBase × 공격력 배율 × 피감풀 × 5세트 × 센티넬 강/약 × (dam%/100)
    *  19050 헤비 갑옷(3110%) 20,674 · 19054 야만의 갑(750%) 6,614 · 19058 폭풍의 날개(1325%) 6,768 역산 ≈0.078
@@ -367,8 +401,10 @@ export const CONST = {
   BURN_ELEM_CAP: 2.0,
   /** 성사 「열에너지 난류」 연소 증가 스택 상한 (공개: stacking up to 5 times) */
   SEONGSA_BURN_MAX: 5,
-  /** v7.3 방격 분모(기울기) — 1 + (방격−방어)/D. 공개 pvp_param_p 0.001(→1000)을 11판 1타로 재산정 */
-  BREAK_DIV_W3: 800,
+  /** v7.5 방격 분모(기울기) — 공개 `pvp.html` `(1 + (physicAtk − physicDef) × pvp_param_p)` pvp_param_p 0.001 → 1000.
+   *  v7.3 은 800 으로 낮추었으나(구 11판), 클린 5판 30발 1타 역산에서 800 은 로그SD 11.8% · 1000 은 5.2% ·
+   *  최적 1100 4.0% — 공개 상수 1000 으로 복원한다(방격 차이가 큰 19310·19317 양방향 편차가 1000 에서 절반). */
+  BREAK_DIV_W3: 1000,
 
   /* ── v5.1 (12/14 실측10 THE HUMØNGØUƧ) 극한 구간 보정 ──────────────
      상대가 물방 4,750(내 물격 2,987 → Δ −1,763)에 연소약화 521.03%(내 연소강화 366.73
@@ -1385,7 +1421,9 @@ export function profile(me: Side, foe: Side): Profile {
   const fTotalW = Math.max(CONST.V7_MIN_F, 1 + (num(me.allDmgUp, 0) + num(me.pubAllUp, 0) - num(foe.allDmgDown, 0)) / 100);
   const fAirW = AIR_PAIR_ON ? Math.max(CONST.V7_MIN_F, 1 + (num(me.airUp, 0) - num(foe.airDown, 0)) / 100) : 1;
   const fPvpW = Math.max(CONST.V7_MIN_F, 1 + (num(me.pvpUp, 0) - num(foe.pvpDown, 0)) / 100);
-  const bdW = Math.max(CONST.V7_MIN_F, 1 - num(me.battleDr, 0) / 100);
+  /* v7.5: 광룡 「방어 역장」(battleDr)은 **방어자 자신이 받는 피해**를 줄인다 — v7.0~v7.4 은 `me.battleDr`(공격자 자신)
+     을 envW 에 곱하는 반대 편이었다. 클린 5판 1타 30발에서 방어자 기준으로 바로잡으면 D=1000 로그잔차 SD 6.6→5.0%. */
+  const bdW = Math.max(CONST.V7_MIN_F, 1 - num(foe.battleDr, 0) / 100);
   const envW = fFinalW * fTotalW * fAirW * fPvpW * CONST.PVP_RATIO_ALL * bdW * set5F;
   const sentAddF = Math.max(0, 1 + (me.sentUp - num(foe.sentDown, 0)) / 100);
   const healAddF = Math.max(0, 1 + (me.healUp - foe.healDown) / 100);
@@ -1556,7 +1594,12 @@ export function profile(me: Side, foe: Side): Profile {
       : 0;
   /* v6.1 무기 모드 연속 힐은 패시브(극락조아리 등) 몫만 — 센티넬 힐은 위 이벤트로 */
   const healRateW = passivePer40 / 40;
-  const cdHeal = (me.weapon ? CONST.CD_RATE_W : CONST.CD_RATE) * me.hp * healBaseMult * (me.weapon ? 1 : healCut);
+  /* v7.5 구사일생(Cheating Death) 회복 — 공개 cat7 문구: 치명상 시 "recovering {1}(=30%) of the damage it took".
+     = 최대HP × 0.30 × (1 + (치료강화 − 치료약화)/100), 하한 0 (음수 배율 없음).
+     19153 1,095,254 = 0.30×1,254,934×2.9055 · 19314 3,403 = 0.30×1,030,236×0.011 (±0.1%).
+     구 v6.1~v7.4: 0.571 × 최대HP × healBaseMult(−0.8 하한 클램프) → 19314 에서 117,653(실측 3,403 의 34배). */
+  const cdHealMult = Math.max(0, 1 + (healUpEff - num(foe.healDown, 0)) / 100);
+  const cdHeal = me.weapon ? CONST.CD_RATE_W * me.hp * cdHealMult : CONST.CD_RATE * me.hp * healBaseMult * healCut;
   return {
     dps: dpsOut,
     dpsW,
@@ -1810,17 +1853,55 @@ export function toadWeaponMul(me: Side, p: Profile, t: number): number {
   return r0 > 0 ? r1 / r0 : 1;
 }
 
-/** v6.1: 피해감소 창(아크·수령)을 피감 분모 풀에 **더한** 배율 — 별도 곱이 아니다.
- *  base = 1/(1+Σ피감/100) = p.defW → 창을 더하면 1/(1+Σ/100+s) = p.defW/(1+s·p.defW).
- *  s = 표기% × WIN_POOL_K (아크 15% → 0.495, 수령 35% → 1.155).
- *  19070: 기준 분모 1.915(상대)/1.9945(나)에서 단독·겹침 ×0.7751·0.8112 · ×0.5963·0.6479 · 겹침 ×0.5085·0.5630을
- *  역수합산 풀로 재현(겹침이 곱이 아니다). */
-export function winPoolDef(p: Profile, t0: number, t1: number, shieldOn: boolean, shieldPct: number): number {
+/** v7.5: 피해감소 창(아크·수령) 통합 배율 — `c = 1/m − 1 = WIN_POOL_K × 표기% × fFinal_in`.
+ *  fFinal_in = 1 + (공격자 최종피해증가 − 방어자 최종피해감소)/100 — 그 공격의 최종 피해 쌍(공격자 프로필의 fFinalW).
+ *  v6.1~v7.4 은 `1/(1 + add·p.defW)`, p.defW = 1/(1+(피감+전투피감+모든적피감)/100)을 썼다:
+ *   ① p.defW 가 공격자 프로필의 값(= 상대 방어 스탯)이라 반대 편이었고, ② 기준 자체가 다쳤다.
+ *  클린 5판 실측 18개(아크 15 · 수령 35 · 겹침 50) 역산: k=2.91(표기%×fFinal_in×0.0291), RMS 1.07%.
+ *   19153 ×0.792/0.620/0.533 · 19310 ×0.813/0.6507/0.566 · 19156 ×0.783/0.6077/0.5202 · 19317 ×0.7947/0.6239/0.5372.
+ *  shieldOn 인 동안은 수령 실드(발동 후 영구), 아크 창은 [t0,t1] 점유율. */
+export function winPoolDef(p: Profile, t0: number, t1: number, shieldOn: boolean, shieldPct: number, fFinalIn: number): number {
   let add = 0;
-  if (p.isArc) add += arcCoverage(p, t0, t1) * CONST.ARC_WIN_PCT * CONST.WIN_POOL_K;
-  if (shieldOn && shieldPct > 0) add += shieldPct * CONST.WIN_POOL_K;
+  if (p.isArc) add += arcCoverage(p, t0, t1) * CONST.ARC_WIN_PCT;
+  if (shieldOn && shieldPct > 0) add += shieldPct;
   if (!(add > 0)) return 1;
-  return 1 / (1 + add * p.defW);
+  return 1 / (1 + add * CONST.WIN_POOL_K * Math.max(0, fFinalIn));
+}
+
+/** v7.5: wa-hwang(13) 「오버히트」 해제 반영 연소 스택.
+ *  공격자 연소 드론의 최근 5초 발동(1발동=1스택, 상한 6)에, 방어자가 와황(13)을 보유하면 toadPeriod마다
+ *  오래된 스택부터 최대 3개를 해제한다. 19310 A 와황 Lv.12: 해제 2.00·4.04·6.00·10.00·14.00초 (8.00초는 스택 0). */
+export function burnStacksDispel(att: Profile, def: Profile, t: number): number {
+  const n = clamp(Math.round(att.burnDrones), 0, 3);
+  if (n <= 0) return 0;
+  const casts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const start = 0.2 + 0.08 * i;
+    if (t < start) continue;
+    const cd = att.droneCd;
+    const hi = Math.floor((t - start + 1e-9) / cd);
+    const lo = Math.max(0, Math.floor((t - 5 - start + 1e-9) / cd) + 1);
+    for (let k = lo; k <= hi; k++) casts.push(start + k * cd);
+  }
+  const toad = def.toadActive && def.toadStep > 0 && def.toadPeriod > 0 ? def : null;
+  if (!toad) return clamp(casts.length, 0, 6);
+  const ev: { t: number; k: number }[] = casts.map((c) => ({ t: c, k: 0 }));
+  for (let k = 0; k * toad.toadPeriod <= t + 1e-9; k++) {
+    const tt = k * toad.toadPeriod;
+    if (tt >= t - 5 - 1e-9) ev.push({ t: tt, k: 1 });
+  }
+  ev.sort((a, b) => a.t - b.t || a.k - b.k);
+  const stack: number[] = [];
+  for (const e of ev) {
+    if (e.t > t + 1e-9) break;
+    if (e.k === 0) {
+      stack.push(e.t);
+      if (stack.length > 6) stack.shift();
+    } else {
+      for (let r = 0; r < CONST.TOAD_DISPEL_N && stack.length > 0; r++) stack.shift();
+    }
+  }
+  return clamp(stack.length, 0, 6);
 }
 
 /** v6: 반사(반격) 드론 층 — 반사 드론의 액티브 발동마다 1층(최대 3).
@@ -1951,8 +2032,10 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
       if (wA || wB) {
         /* v6.1: 피해감소 창(아크·수령)은 피감 분모 풀에 합산 — [t−TICK, t] 틱 구간 점유율(아크)과 실드 상태 */
         const t0 = t - TICK;
-        const defA = winPoolDef(pa, t0, t, shA && A.shield > 0, A.shield) * stormWinEff(pa, t0, t);
-        const defB = winPoolDef(pb, t0, t, shB && B.shield > 0, B.shield) * stormWinEff(pb, t0, t);
+        /* v7.5: 창(아크·수령) 배율은 방어자 자신의 창·실드를 그 공격의 최종 피해 쌍(fFinal_in)으로 계산한다.
+           defA(내가 받는 피해) = A의 창·실드 × B→A 최종 쌍(pb.fFinalW) · defB = B의 창·실드 × A→B 최종 쌍(pa.fFinalW). */
+        const defA = winPoolDef(pa, t0, t, shA && A.shield > 0, A.shield, pb.fFinalW) * stormWinEff(pa, t0, t);
+        const defB = winPoolDef(pb, t0, t, shB && B.shield > 0, B.shield, pa.fFinalW) * stormWinEff(pb, t0, t);
         /* 용제(포화 사격): 적 HP 60% 이상일 때 공격 측 분자 풀에 가산 */
         const ymA = pa.yongje > 0 && hpB / B.hp >= CONST.YONGJE_TRIG ? 1 + pa.yongje / 100 / pa.atkMultBase : 1;
         const ymB = pb.yongje > 0 && hpA / A.hp >= CONST.YONGJE_TRIG ? 1 + pb.yongje / 100 / pb.atkMultBase : 1;
@@ -1962,6 +2045,11 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         const drA = dracoShockMul(pa, t0);
         const drB = dracoShockMul(pb, t0);
         /* v6.2 연소 기반 스택: 연소층 수(B) · 궁수자리 가연성층(F) · 연소 드론의 반사층 해제 */
+        /* v7.5 검토: 와황 「해제」 를 스택 모델에 그대로 넣으면(2초마다 최대 3발동 제거) 이 엔진의 발동-기반 스택
+           (스킬 발동 2.7초 간격만 셈)에서는 3발동이 창 전체를 비워 19310 B→A 는 +147.8%→−45.8% 로 과보정,
+           19153 B→A(연소 드론 2기)는 −12.2%→−85.1% 로 붕괴한다. 실측 틱은 해제 뒤에도 빠르게 회복(19153 19.1k→9.6k→19.1k)돼
+           모든 드론 공격(일반 1/s + 스킬)이 스택을 추가하는 구조로 보인다 — 스택 모델 재설계 전까지는 적용하지 않고
+           `burnStacksDispel`(제안용)로만 남긴다. */
         const bStA = burnStacks(pa, t);
         const bStB = burnStacks(pb, t);
         const flameA = burnStacks(pa, t, true);
