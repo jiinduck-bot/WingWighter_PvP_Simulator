@@ -1,5 +1,44 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.5 (v7.4 + 클린 5판 보정 4건)
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.7 (v7.6 + 연소 6층 FIFO 스택 모델 재구성)
+ *
+ * v7.7(2026-12-20): **클린 6판** 연소·와황 축 재구성 (`BURN_MODEL_ON`).
+ *   공개 문안(Sagittarius activeDesc: "dealing 70% damage per second per stack (max 6 stacks) for 5 seconds.
+ *   Apply flaming status simultaneously, increasing burning damage by 25% per stack (max 6 stacks) for 5 seconds")
+ *   + 공개 커뮤니티 요약(ox 논문, wfpub/community.json: "Six-stack FIFO queue, normally ticking each second, with a
+ *   70% baseline contribution. New stacks replace the oldest; each applying drone can contribute a different amount").
+ *   ① 연소 틱 = **0.7 × Σ(스택 X) × (1 + 0.25×F + 성사증가×K)** — 19321 A→B 틱 38개 전수 대조(0.04% 일치).
+ *      X = 그 캐스트의 드론 스킬 피해 ÷ 액티브 계수 = X_base × (1+0.05×캐스트 시 연소층, 상한 6) × 캐스트 시점 방어 배율.
+ *      19321 A→B: 1층 1,250 = 0.7×1,429.2×1×1.25 · 포화 19,515 = 0.7×1,429.2×7.8×2.5 · 15.48초 실드 뒤
+ *      19,515→18,273(×0.936=5/6+1/6·0.618)→15,788→14,545→12,060 이 FIFO 교체 순서와 정확히 일치.
+ *      X_base(100%당) = SKILL_SHARE×droneW ÷ Σ_i(activeMult_i/cd_i) — 19321 A 엔진 1,860 vs 로그 1,858(0.1%).
+ *   ② 스택 큐 = **최대 6칸 FIFO** — 연소 드론(원소 Burning)의 스킬 캐스트마다 1스택(첫 발동 0.20+0.08×슬롯, 이후 슬롯별 cd).
+ *      슬롯별 cd·액티브 계수는 draft→RawSide `droneCds`·`droneMults`·`sagSlot` (원소 Burning 만).
+ *   ③ 가연성(궁수자리) = **궁수자리 스킬 캐스트 누계(상한 6) × 25%** — `activeLv>=8` 게이트 제거(19321 A 궁수 6급도 ×1.25→2.5).
+ *   ④ 성사 「열에너지 난류」 = **가연성과 같은 가산 층**: (1+0.25F + seongsaBoost/100×K) — 19156·19314 A→B 틱 비
+ *      1.000→1.219(F=1)→1.434(성사 2)→1.600(3)→1.739(4)→1.853(5) 를 0.35×K 가산으로 재현(구 곱셈 1+0.35K 는 과대).
+ *   ⑤ 와황 「오버히트」 해제 = 방어자가 2초마다 첫 공격 크리 시 자신에게 걸린 연소 최대 3층(오래된 것부터) 해제.
+ *      엔진은 결정론이므로 **확률 분포(burnDist: 상태별 스택 배열 + 확률)** 로 기대값 전파 — cc=0.8 이면 경계마다 80% 분기.
+ *      (분기 평균 맞은 19321 B→A: 분포 기대 178.9 vs 몬테카를로 300회 평균 179.3 vs 실측 152.7 단위.)
+ *   ⑥ 방어 스냅샷은 최근 6캐스트 창의 가중 평균(winA/winB) — 19321 A→B 실드 후 감쇠를 0.1% 안으로 재현.
+ *   * 실행(실현 분기): 6/6 · 종료 MAE 2.15→**0.83s** · 딜A 6.9→**5.8%** · 딜B 6.8→7.1% · 힐A 19.9→**1.2%** · 힐B 9.7→9.8% ·
+ *     채널 MAE Aw 7.2→**6.1** · Ad 8.7→**6.2** · Ab 10.9→12.9 · Bw 14.0→**6.1** · Bd 10.0→**7.6** · Bb 52.8→**23.7** · Bs 39.2→**20.2**.
+ *   * 19314 힐A +100.8% 해결의 실체: 힐식이 아니라 종료 시각(8.0→7.0초, 엔진이 8.00초 아크 힐을 1회 더 쏨)이었고
+ *     연소·딜이 고쳐져 7.0초 종료 → 힐A +0.4%. 19317 폭풍의 날개 ×1.615 와 19321 B→A 연소 강화 약화 방향 잔차는 그대로 남는다(리포트 §잔차).
+ *
+ * v7.6(2026-12-20): **클린 6판**(19153·19156·19310·19314·19317 + **19321**)의 1타 36발을 재점검.
+ *   ① 방어 격파 Δ<0 비선형 — 19321 A→B 1타 ×1.31 잔차(메인 4,712 vs 3,597 = ×1.310 · 윙 1.299 · 미사일 1.326)의 원인.
+ *      19321 A 의 67행 인풋은 19318·19320 영상 재대조로 확정(19310 A 와 같은 빌드·같은 67행, 오독 아님).
+ *      창·실드 배율은 fFinal_in(0.5925)으로 0.8% 이내 재현 → fFinalW·pvp·전투력 등 다른 항은 정상.
+ *      Δ = 방격 − 방어: Δ≥0 구간은 선형 1+Δ/1000 이 정확(기울기 0.00098~0.0010)하지만, Δ<0 구간은
+ *      Δ=−244 +5.6% · −360 +9.5% · −549 +31% 로 |Δ| 가 클수록 선형이 과소평가 → **Δ<0 은 1/(1+|Δ|/900)** 로 교체.
+ *      36발 obs/shot 로그SD **8.90% → 3.13%** (기하평균 1.022→0.980, 최대 1.326→1.026). `breakWCalc`.
+ *      19321 A 1타 3,597→4,954 vs 실측 4,712 (0.951) · 연소·드론도 같은 방격 계수를 타 함께 교정.
+ *   ② 와황 「해제」·연소 스택 재설계는 **후보 코드로만** 남김(기본 경로 OFF).
+ *      `BURN_DISPEL_ON`(0) · `BURN_STACK_MODE`(0) · `burnStacksDispel`. 클린 6판 결과: 스킬-발동 스택 모델에 와황 3층 해제를
+ *      켜면 19310 B→A +138.5→−58.2% · 19321 B→A +63.8→−64.2% · 19153 B→A −8.4→−85.1% 로 과보정,
+ *      해제 N=2 면 19310 −2.4% · 19321 −25.7% · 종료 MAE 2.15→0.82s 지만 19153 이 −85.1%. 일반타 포함 스택모드(1)는 더 나빠지고
+ *      (Bb 52.8→60.3%), 이 판 로그로는 **연소 스택 적립량·해제량이 아직 하나의 식으로 닫히지 않는다**(리포트 §연소).
+ *      반면 19321 연소 틱은 공개 문안과 정합: 1층 1,250 = 0.7×X×1.25 (X = 드론 스킬 100%당 1,429.2) · 포화 19,515 = 0.7×X×6×1.3×2.5.
  *
  * v7.5(2026-12-20): **클린 5판**(19153·19156·19310·19314·19317 — 인풋 100% 완비)만 기준으로 4건 보정.
  *   ① 구사일생(Cheating Death) 회복식 — 공개 `wfdb.passives[7]` 문구 "recovering {1}(=30%) of the damage it took"
@@ -405,6 +444,36 @@ export const CONST = {
    *  v7.3 은 800 으로 낮추었으나(구 11판), 클린 5판 30발 1타 역산에서 800 은 로그SD 11.8% · 1000 은 5.2% ·
    *  최적 1100 4.0% — 공개 상수 1000 으로 복원한다(방격 차이가 큰 19310·19317 양방향 편차가 1000 에서 절반). */
   BREAK_DIV_W3: 1000,
+  /** v7.6 와황 「해제」 반영 여부 — 0=v7.5 burnStacks(스킬 발동만) · 1=burnStacksDispel(같은 스택 + 와황 3층 해제)
+   *  클린 6판 검증 결과 기본 경로에는 넣지 않는다(리포트 §연소 참조). */
+  BURN_DISPEL_ON: 0 as number,
+  /** v7.6 연소 스택 모델 — 0=스킬 발동만(v7.5) · 1=모든 드론 공격(일반타+스킬) */
+  BURN_STACK_MODE: 0 as number,
+  /** v7.6 방격(Δ<0) 비선형 — 공개 선형식 `1+Δ×p`는 Δ≥0 에서 정확하지만, Δ<0 가 크면 과소평가한다.
+   *  클린 6판 36발 실측 breakW: Δ=−244 +5.6% · −360 +9.5% · −549 +31% (선형 대비) → 19321 A→B 1타 ×1.31 잔차.
+   *  BREAK_NEG_MODE: 0=선형(v7.5) · 1=역수 1/(1+|Δ|/BREAK_NEG_K) · 2=하한 BREAK_FLOOR_W */
+  BREAK_NEG_MODE: 1 as number,
+  BREAK_NEG_K: 900 as number,
+  BREAK_FLOOR_W: 0.6 as number,
+  /* ── v7.7 연소 채널 — 6층 FIFO 스택 모델 ──────────────────────────
+     공개 문안(Sagittarius activeDesc): "dealing 70% damage per second per stack (max 6 stacks) for 5 seconds.
+     Apply flaming status simultaneously, increasing burning damage by 25% per stack (max 6 stacks)".
+     공개 커뮤니티(ox 논문 요약, wfpub/community.json): "Six-stack FIFO queue, normally ticking each second,
+     with a 70% baseline contribution. New stacks replace the oldest; each applying drone can contribute a different amount."
+     클린 6판 19321 A→B 틱 38개 전수 검증(0.04%): 틱 = 0.7 × Σ(스택 X) × (1+0.25F) ·
+     X = 그 캐스트의 드론 스킬 피해÷액티브 계수 = X_base × (1+0.05×캐스트 시 연소층, 상한 6) × 캐스트 시점 방어 배율.*/
+  BURN_MODEL_ON: 1 as number,
+  BURN_TICK_K: 0.7,
+  BURN_STACK_MAX: 6,
+  /* 19156 A 성사 없는 판도 캐스트 스킬 피해가 1.0→1.15(3층)→1.20→1.25→1.30 으로 자란다 → +5%/층 */
+  BURN_STACK_BONUS: 0.05,
+  /* 가연성(궁수자리): 연소 데미지 +25%/층(최대 6) — 공개 desc */
+  BURN_FLAME_BONUS: 0.25,
+  BURN_FLAME_MAX: 6,
+  /* 엔진 droneW 는 6층 스택 계수(×1.3) 수준의 스킬 피해액 — 스택 가중치를 (1+0.05n)/1.3 로 정규화 */
+  BURN_STACK_BASE: 1.3,
+  /* 와황 「오버히트」 해제 3층(공개: dispel 3 stacks of Burning status from you) */
+  BURN_DISPEL_N: 3,
 
   /* ── v5.1 (12/14 실측10 THE HUMØNGØUƧ) 극한 구간 보정 ──────────────
      상대가 물방 4,750(내 물격 2,987 → Δ −1,763)에 연소약화 521.03%(내 연소강화 366.73
@@ -587,6 +656,10 @@ export interface RawSide {
   sentinel?: string;
   passive?: NumInput;
   cdSlots?: NumInput[];
+  /** v7.7 연소 6층 FIFO 스택 — 슬롯별(0=레프트·1=디펜더·2=라이트) 스킬 쿨(초) · 액티브 계수 · 궁수 슬롯(0~2, 없으면 −1) */
+  droneCds?: NumInput[];
+  droneMults?: NumInput[];
+  sagSlot?: NumInput;
   /* v5 무기·반사·실드 */
   mainAtk?: NumInput;
   wingAtk?: NumInput;
@@ -798,6 +871,10 @@ export interface Side {
   sentinel: SentinelKey;
   passive: number;
   cdSlots: number[];
+  /** v7.7 연소 6층 FIFO 스택 — 슬롯별 스킬 쿨·액티브 계수·궁수 슬롯 */
+  droneCds: number[];
+  droneMults: number[];
+  sagSlot: number;
   cd: number;
   /* v5 무기·반사·실드 */
   mainAtk: number;
@@ -1010,6 +1087,9 @@ export interface Profile {
   breakWFighter: number;
   /** v6.4 드론 채널 패시브 종합 배율(5초 이후 정상상태) · 첫 5초 배율 · 스킬 비중(실효) */
   dronePassF: number;
+  /** v7.6 연소 스택 모델용 — 드론 일반공격 속도 가산(%): 첫 5초 droneReloadPct, 5초 이후 +droneExpReloadPct */
+  droneReloadPct: number;
+  droneExpReloadPct: number;
   droneEarlyF: number;
   droneSkillShareEff: number;
   /** v6.4 드론 실효 크리 확률(약점 정위 평균) · 크리 배율 */
@@ -1020,6 +1100,9 @@ export interface Profile {
   toadPeriod: number;
   toadMax: number;
   toadActive: boolean;
+  /** v7.7 연소 6층 FIFO 스택 — 슬롯별 캐스트 일정(첫 발동 0.20+0.08i)·스택 단위 burnUnit = SH×droneW/Σ(mult/cd)/1.3 */
+  burnSlots: BurnSlot[];
+  burnUnit: number;
   /** 상대 두루미자리 방어 +%/층 — simulate 에서 틱마다 방격에 반영 */
   foeGrusDef: number;
   /** 드론 반사 피해 배율(공작자리) */
@@ -1302,14 +1385,36 @@ export function norm(raw: RawSide | null | undefined): Side {
       num(r.mainAtk, 0) + num(r.wingAtk, 0) + num(r.missileAtk, 0) > 0 || num(r.fighterOnly, 0) > 0,
     cdSlots: (r.cdSlots || []).slice() as number[],
     cd: clamp(cdProb(r.cdSlots), 0, 0.95),
+    /* v7.7 연소 6층 FIFO 스택 입력 */
+    droneCds: (r.droneCds || []).slice(0, 3).map((x) => Math.max(1.0, num(x, 3.0))),
+    droneMults: (r.droneMults || []).slice(0, 3).map((x) => Math.max(0, num(x, 0))),
+    sagSlot: Math.round(num(r.sagSlot, -1)),
   };
 }
 
 export function cloneSide(s: Side): Side {
-  return { ...s, cdSlots: (s.cdSlots || []).slice() };
+  return { ...s, cdSlots: (s.cdSlots || []).slice(), droneCds: (s.droneCds || []).slice(), droneMults: (s.droneMults || []).slice() };
+}
+
+/** v7.6 방어 격파 배율(무기 모드) — Δ = 방격 − 방어.
+ *  Δ≥0: 공개 `pvp_param_p 0.001` 선형 1 + Δ/1000 (클린 6판 실측 기울기 0.00098~0.0010과 일치).
+ *  Δ<0: 선형식은 큰 음의 Δ에서 과소평가(19321 A→B Δ=−549 → 실측 ×1.31) → 역수 또는 하한으로 보정. */
+export function breakWCalc(delta: number, lo = CONST.BREAK_LO_W, hi = CONST.BREAK_HI_W): number {
+  const mode = CONST.BREAK_NEG_MODE;
+  if (delta < 0 && mode === 1) return clamp(1 / (1 + -delta / Math.max(1, CONST.BREAK_NEG_K)), lo, hi);
+  if (delta < 0 && mode === 2) return clamp(Math.max(CONST.BREAK_FLOOR_W, 1 + delta / CONST.BREAK_DIV_W3), lo, hi);
+  return clamp(1 + delta / CONST.BREAK_DIV_W3, lo, hi);
 }
 
 /** 상대별 실효 프로필 */
+export interface BurnSlot {
+  slot: number;
+  start: number;
+  cd: number;
+  mult: number;
+  sag: boolean;
+}
+
 export function profile(me: Side, foe: Side): Profile {
   const sent = sentinelDef(me.sentinel, me.sentinelMods);
   const foeSent = sentinelDef(foe.sentinel, foe.sentinelMods);
@@ -1388,12 +1493,12 @@ export function profile(me: Side, foe: Side): Profile {
   const breakOf = (t: AtkType, flat = 0) => {
     const b = t === "energy" ? num(me.engBreak, CONST.DEF_BASE) : num(me.physBreak, CONST.DEF_BASE);
     const d = t === "energy" ? num(foe.engDef, CONST.DEF_BASE) : num(foe.physDef, CONST.DEF_BASE);
-    return clamp(1 + (b + flat - d) / CONST.BREAK_DIV_W3, CONST.BREAK_LO_W, CONST.BREAK_HI_W);
+    return breakWCalc(b + flat - d);
   };
   const myBreak = me.atkType === "energy" ? num(me.engBreak, CONST.DEF_BASE) : num(me.physBreak, CONST.DEF_BASE);
   const foeDef = me.atkType === "energy" ? num(foe.engDef, CONST.DEF_BASE) : num(foe.physDef, CONST.DEF_BASE);
   const breakF = clamp(1 + (myBreak - foeDef) / CONST.BREAK_DIV, CONST.BREAK_LO, CONST.BREAK_HI);
-  const breakW = clamp(1 + (myBreak - foeDef) / CONST.BREAK_DIV_W3, CONST.BREAK_LO_W, CONST.BREAK_HI_W);
+  const breakW = breakWCalc(myBreak - foeDef);
   const breakWMain = breakOf(me.mainAtkType);
   const breakWWing = breakOf(me.wingAtkType);
   const breakWMissile = breakOf(me.missileAtkType);
@@ -1600,6 +1705,28 @@ export function profile(me: Side, foe: Side): Profile {
      구 v6.1~v7.4: 0.571 × 최대HP × healBaseMult(−0.8 하한 클램프) → 19314 에서 117,653(실측 3,403 의 34배). */
   const cdHealMult = Math.max(0, 1 + (healUpEff - num(foe.healDown, 0)) / 100);
   const cdHeal = me.weapon ? CONST.CD_RATE_W * me.hp * cdHealMult : CONST.CD_RATE * me.hp * healBaseMult * healCut;
+  /* v7.7 연소 6층 FIFO 스택 — 연소 드론 스킬 캐스트마다 1스택(최대 6, 오래된 것부터 교체).
+     스택 X = (그 캐스트의 드론 스킬 피해)÷액티브 계수 = X_base×(1+0.05×캐스트 시 연소층)×방어 배율(캐스트 시점).
+     X_base(100%당) = SKILL_SHARE×droneW ÷ Σ_i(activeMult_i/cd_i) — 19321 A 1,860 vs 로그 1,858(0.1%).
+     엔진 droneW 가 이미 6층 스택 계수(×1.3) 수준이라 스택 가중치를 (1+0.05n)/1.3 로 정규화한다(첫 발동 0.20+0.08i). */
+  const burnSlots: BurnSlot[] = [];
+  if (CONST.BURN_MODEL_ON !== 0) {
+    const nB = clamp(Math.round(me.burnDrones), 0, 3);
+    if (nB > 0) {
+      const hasSlots = me.droneMults.length >= 3 && me.droneMults.some((v) => v > 0);
+      if (hasSlots) {
+        for (let i = 0; i < 3; i++) {
+          const mult = me.droneMults[i] ?? 0;
+          const cd = Math.max(1.0, me.droneCds[i] ?? droneCd);
+          if (mult > 0) burnSlots.push({ slot: i, start: 0.2 + 0.08 * i, cd, mult, sag: me.sagSlot === i });
+        }
+      } else {
+        for (let i = 0; i < nB; i++) burnSlots.push({ slot: i, start: 0.2 + 0.08 * i, cd: droneCd, mult: 1, sag: me.sagFlame > 0 && i === 0 });
+      }
+    }
+  }
+  const burnRateSum = burnSlots.reduce((s, b) => s + b.mult / b.cd, 0);
+  const burnUnit = CONST.BURN_MODEL_ON !== 0 && burnRateSum > 0 && !droneOff ? (SH * droneW) / burnRateSum : 0;
   return {
     dps: dpsOut,
     dpsW,
@@ -1700,6 +1827,8 @@ export function profile(me: Side, foe: Side): Profile {
     breakWMissile,
     breakWFighter,
     dronePassF,
+    droneReloadPct: num(me.droneReloadPct, 0),
+    droneExpReloadPct: num(me.droneExpReloadPct, 0),
     droneEarlyF,
     droneSkillShareEff,
     droneCritP: spotP,
@@ -1711,6 +1840,8 @@ export function profile(me: Side, foe: Side): Profile {
       me.toadPct > 0 &&
       (cc > 0 || ccMain > 0 || ccWing > 0 || ccMissile > 0) &&
       !critOff,
+    burnSlots,
+    burnUnit,
     foeGrusDef: num(foe.grusDef, 0),
     refUpF: (1 + (num(me.reflectUpDrone, 0) / 100) * CONST.REFLECT_CAP) * (1 + me.droneReflectBoostPct / 100),
     healEventW,
@@ -1875,13 +2006,26 @@ export function burnStacksDispel(att: Profile, def: Profile, t: number): number 
   const n = clamp(Math.round(att.burnDrones), 0, 3);
   if (n <= 0) return 0;
   const casts: number[] = [];
+  const allAtk = CONST.BURN_STACK_MODE === 1;
   for (let i = 0; i < n; i++) {
     const start = 0.2 + 0.08 * i;
-    if (t < start) continue;
-    const cd = att.droneCd;
-    const hi = Math.floor((t - start + 1e-9) / cd);
-    const lo = Math.max(0, Math.floor((t - 5 - start + 1e-9) / cd) + 1);
-    for (let k = lo; k <= hi; k++) casts.push(start + k * cd);
+    if (t >= start) {
+      const cd = att.droneCd;
+      const hi = Math.floor((t - start + 1e-9) / cd);
+      const lo = Math.max(0, Math.floor((t - 5 - start + 1e-9) / cd) + 1);
+      for (let k = lo; k <= hi; k++) casts.push(start + k * cd);
+    }
+    /* v7.6 모드1: 일반타도 1스택 — 첫 5초 1.0초 간격(0.24+0.08i), 5초 뒤 1/(1+(장전+실험형)/100) 간격 */
+    if (allAtk) {
+      const ns = 0.24 + 0.08 * i;
+      const earlyEnd = 5.0;
+      const gapLate = 1 / (1 + (att.droneReloadPct + att.droneExpReloadPct) / 100);
+      for (let tt = ns; tt <= Math.min(t, earlyEnd) + 1e-9 && tt >= t - 5 - 1e-9; tt += 1.0) casts.push(tt);
+      if (t > earlyEnd) {
+        const firstLate = ns + Math.ceil((earlyEnd - ns) / 1.0 + 1e-9) * gapLate;
+        for (let tt = firstLate; tt <= t + 1e-9; tt += gapLate) if (tt >= t - 5 - 1e-9) casts.push(tt);
+      }
+    }
   }
   const toad = def.toadActive && def.toadStep > 0 && def.toadPeriod > 0 ? def : null;
   if (!toad) return clamp(casts.length, 0, 6);
@@ -1957,6 +2101,78 @@ export function burnStacks(p: Profile, t: number, flame = false): number {
 export function burnFactor(p: Profile, bStacks: number, flameStacks: number): number {
   return (bStacks / 6) * (1 + (p.sagFlame / 100) * flameStacks);
 }
+/** v7.7 연소 6층 FIFO 스택 — 슬롯의 캐스트 누계(첫 발동 start, 이후 cd 간격) */
+/** v7.7 연소 6층 FIFO 스택 — 분포 상태(와황 해제의 베르누이 분기를 기대값으로 전파) */
+export interface BurnBranch {
+  q: number[];
+  p: number;
+}
+/** 같은 스택 배열을 가진 분기 합치기 */
+export function burnDistMerge(states: BurnBranch[]): BurnBranch[] {
+  const m = new Map<string, BurnBranch>();
+  for (const s of states) {
+    if (s.p < 1e-12) continue;
+    const k = s.q.map((v) => v.toFixed(4)).join(",");
+    const e = m.get(k);
+    if (e) e.p += s.p;
+    else m.set(k, { q: s.q.slice(), p: s.p });
+  }
+  return Array.from(m.values());
+}
+/** 캐스트 1회 — 모든 분기에 스택 1개 추가(가중치 (1+0.05×현재 층)/1.3, 상한 6, 오래된 것부터 교체) */
+export function burnDistPush(dist: BurnBranch[]): BurnBranch[] {
+  const next: BurnBranch[] = [];
+  for (const s of dist) {
+    const q = s.q.slice();
+    const w = (1 + CONST.BURN_STACK_BONUS * Math.min(CONST.BURN_STACK_MAX, q.length)) / CONST.BURN_STACK_BASE;
+    q.push(Math.round(w * 10000) / 10000);
+    if (q.length > CONST.BURN_STACK_MAX) q.shift();
+    next.push({ q, p: s.p });
+  }
+  return burnDistMerge(next);
+}
+/** 와황 「오버히트」 해제 — 확률 p 로 큐 앞의 최대 3층을 뺀다(발동 안 한 분기는 유지) */
+export function burnDistDispel(dist: BurnBranch[], p: number): BurnBranch[] {
+  if (p <= 0) return dist;
+  const next: BurnBranch[] = [];
+  for (const s of dist) {
+    const q = s.q.slice();
+    const k = Math.min(q.length, CONST.BURN_DISPEL_N);
+    const qd = k > 0 ? q.slice(k) : q;
+    next.push({ q: qd, p: s.p * p });
+    next.push({ q, p: s.p * (1 - p) });
+  }
+  return burnDistMerge(next);
+}
+/** 기대 스택 가중치 합과 기대 층수 */
+export function burnDistMean(dist: BurnBranch[]): { sum: number; len: number } {
+  let sum = 0;
+  let len = 0;
+  for (const s of dist) {
+    let t = 0;
+    for (const v of s.q) t += v;
+    sum += s.p * t;
+    len += s.p * s.q.length;
+  }
+  return { sum, len };
+}
+export function burnCastCount(slot: BurnSlot, t: number): number {
+  if (t < slot.start - 1e-9) return 0;
+  return 1 + Math.floor((t - slot.start + 1e-9) / slot.cd);
+}
+/** v7.7 와황 해제 — 큐의 오래된 스택부터 n개(소수 가능)를 뺀다 */
+export function burnDispelFront(q: number[], n: number): void {
+  let rem = n;
+  while (rem > 0 && q.length > 0) {
+    if (q[0] <= rem) {
+      rem -= q[0];
+      q.shift();
+    } else {
+      q[0] -= rem;
+      rem = 0;
+    }
+  }
+}
 /** v6.2: 연소 드론이 적 반사층을 해제한 누적 층(발동 횟수 × 해제 확률) */
 export function dispelCount(p: Profile, t: number): number {
   if (!(p.dispel > 0)) return 0;
@@ -2007,6 +2223,14 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
   /* v7.0 격노(Doomblast) 「치료 강화 +10%」 영구 중첩(앞선 발동 수) */
   let doomStA = 0;
   let doomStB = 0;
+  /* v7.7 연소 6층 FIFO 스택 — distA = A가 받은 연소(B가 부여) · distB = B가 받은 연소(A가 부여), fl = 가연성(궁수)
+     win = 최근 6캐스트의 방어 스냅샷 창(가중 평균으로 방어 배율 변화를 점진 반영) */
+  let distA: BurnBranch[] = [{ q: [], p: 1 }];
+  let distB: BurnBranch[] = [{ q: [], p: 1 }];
+  const winA: number[] = [];
+  const winB: number[] = [];
+  let flA = 0;
+  let flB = 0;
   /* v6.4: 전투 시작 시점 초기 층(19153 3층 ×1.15 · 19050 2층 ×1.10) — 최대 HP와 현재 HP를 같이 올린다 */
   if (pa.apusHp > 0 && A.apusInit > 0) {
     apusA = Math.min(CONST.APUS_HP_MAX, A.apusInit);
@@ -2050,10 +2274,58 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
            19153 B→A(연소 드론 2기)는 −12.2%→−85.1% 로 붕괴한다. 실측 틱은 해제 뒤에도 빠르게 회복(19153 19.1k→9.6k→19.1k)돼
            모든 드론 공격(일반 1/s + 스킬)이 스택을 추가하는 구조로 보인다 — 스택 모델 재설계 전까지는 적용하지 않고
            `burnStacksDispel`(제안용)로만 남긴다. */
-        const bStA = burnStacks(pa, t);
-        const bStB = burnStacks(pb, t);
-        const flameA = burnStacks(pa, t, true);
-        const flameB = burnStacks(pb, t, true);
+        const burnMeanA = CONST.BURN_MODEL_ON !== 0 ? burnDistMean(distA) : { sum: 0, len: 0 };
+        const burnMeanB = CONST.BURN_MODEL_ON !== 0 ? burnDistMean(distB) : { sum: 0, len: 0 };
+        const bStA = CONST.BURN_MODEL_ON !== 0 ? Math.round(burnMeanA.len) : (CONST.BURN_DISPEL_ON || CONST.BURN_STACK_MODE === 1 ? burnStacksDispel(pa, pb, t) : burnStacks(pa, t));
+        const bStB = CONST.BURN_MODEL_ON !== 0 ? Math.round(burnMeanB.len) : (CONST.BURN_DISPEL_ON || CONST.BURN_STACK_MODE === 1 ? burnStacksDispel(pb, pa, t) : burnStacks(pb, t));
+        const flameA = CONST.BURN_MODEL_ON !== 0 ? flA : burnStacks(pa, t, true);
+        const flameB = CONST.BURN_MODEL_ON !== 0 ? flB : burnStacks(pb, t, true);
+        /* v7.7 연소 6층 FIFO 스택 — 틱 구간 (t0, t] 의 드론 스킬 캐스트를 스택에 넣는다.
+           스택 X = X_base × (1+0.05×캐스트 시 연소층) × 캐스트 시점 방어 배율 — 19321 A→B 38틱 전수 검증. */
+        let burnStackA = 0;
+        let burnStackB = 0;
+        let burnDefA = 1;
+        let burnDefB = 1;
+        if (CONST.BURN_MODEL_ON !== 0) {
+          const evA: { tau: number; sag: boolean }[] = [];
+          for (const sl of pa.burnSlots) {
+            const n1 = burnCastCount(sl, t);
+            const n0 = burnCastCount(sl, t0);
+            for (let k = n0; k < n1; k++) evA.push({ tau: sl.start + k * sl.cd, sag: sl.sag });
+          }
+          evA.sort((x, y) => x.tau - y.tau);
+          for (const e of evA) {
+            distB = burnDistPush(distB);
+            winB.push(defB * ymA);
+            if (winB.length > CONST.BURN_STACK_MAX) winB.shift();
+            if (e.sag) flB = Math.min(CONST.BURN_FLAME_MAX, flB + 1);
+          }
+          const evB: { tau: number; sag: boolean }[] = [];
+          for (const sl of pb.burnSlots) {
+            const n1 = burnCastCount(sl, t);
+            const n0 = burnCastCount(sl, t0);
+            for (let k = n0; k < n1; k++) evB.push({ tau: sl.start + k * sl.cd, sag: sl.sag });
+          }
+          evB.sort((x, y) => x.tau - y.tau);
+          for (const e of evB) {
+            distA = burnDistPush(distA);
+            winA.push(defA * ymB);
+            if (winA.length > CONST.BURN_STACK_MAX) winA.shift();
+            if (e.sag) flA = Math.min(CONST.BURN_FLAME_MAX, flA + 1);
+          }
+          /* 와황 「오버히트」 — 방어자가 2초마다 첫 공격 크리 시 **자신에게 걸린** 연소 최대 3층 해제.
+             A의 와황(pa.toadActive)은 A가 받은 연소(distA)를, B의 와황은 B가 받은 연소(distB)를 뺀다. */
+          if (pa.toadActive && Math.floor((t + 1e-9) / pa.toadPeriod) > Math.floor((t0 + 1e-9) / pa.toadPeriod)) {
+            distA = burnDistDispel(distA, pa.cc);
+          }
+          if (pb.toadActive && Math.floor((t + 1e-9) / pb.toadPeriod) > Math.floor((t0 + 1e-9) / pb.toadPeriod)) {
+            distB = burnDistDispel(distB, pb.cc);
+          }
+          burnStackA = burnDistMean(distA).sum;
+          burnStackB = burnDistMean(distB).sum;
+          burnDefA = winA.length ? winA.reduce((s, v) => s + v, 0) / winA.length : 1;
+          burnDefB = winB.length ? winB.reduce((s, v) => s + v, 0) / winB.length : 1;
+        }
         const dyA = 1 + (pa.lyraStack + pa.cerbStack) * bStA / 260 * CONST.SKILL_SHARE;
         const dyB = 1 + (pb.lyraStack + pb.cerbStack) * bStB / 260 * CONST.SKILL_SHARE;
         /* 반사 층: 반사 드론 보유 수 × 액티브 발동 횟수(최대 3) — v6.4: 19153에서 적 연소 드론의 해제 로그에도
@@ -2077,14 +2349,16 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         /* v6.2 두루미자리 방어 +100/층(최대 3): 틱마다 방격 비율로 반영 — 19050 Grus +100 방어 스텝 실측 */
         const grusStB = pa.foeGrusDef > 0 ? Math.min(3, droneCastCount(0, pb.droneCd, t)) : 0;
         const grusStA = pb.foeGrusDef > 0 ? Math.min(3, droneCastCount(0, pa.droneCd, t)) : 0;
-        const grusFA = grusStB > 0 ? clamp(1 + (pa.myBreak - (pa.foeDef + grusStB * pa.foeGrusDef)) / CONST.BREAK_DIV_W3, CONST.BREAK_LO_W, CONST.BREAK_HI_W) / Math.max(1e-6, pa.breakW) : 1;
-        const grusFB = grusStA > 0 ? clamp(1 + (pb.myBreak - (pb.foeDef + grusStA * pb.foeGrusDef)) / CONST.BREAK_DIV_W3, CONST.BREAK_LO_W, CONST.BREAK_HI_W) / Math.max(1e-6, pb.breakW) : 1;
+        const grusFA = grusStB > 0 ? breakWCalc(pa.myBreak - (pa.foeDef + grusStB * pa.foeGrusDef)) / Math.max(1e-6, pa.breakW) : 1;
+        const grusFB = grusStA > 0 ? breakWCalc(pb.myBreak - (pb.foeDef + grusStA * pb.foeGrusDef)) / Math.max(1e-6, pb.breakW) : 1;
         if (wA) {
           const toadA = toadWeaponMul(A, pa, t);
           const drExpA = t < CONST.DRONE_EXP_SEC ? pa.droneEarlyF : 1;
           aw = pa.wRate * toadA * defB * ymA * TICK * grusFA;
           ad = pa.droneW * drExpA * defB * ymA * orA * drA * dyA * TICK * (1 + CONST.DRONE_STACK * senSt3(A, t)) * grusFA;
-          ab = pa.burnW * bfA * ymA * TICK * senBurnMul(pa, t); /* 연소는 피해감소 창·실드 면제 · v7.3 성사 연소 증가 */
+          ab = CONST.BURN_MODEL_ON !== 0
+            ? pa.burnUnit * CONST.BURN_TICK_K * burnStackB * burnDefB * (1 + CONST.BURN_FLAME_BONUS * flB + (pa.seongsaBoost / 100) * senBurnSt(pa, t)) * TICK
+            : pa.burnW * bfA * ymA * TICK * senBurnMul(pa, t); /* v7.7 6층 FIFO 스택 · 성사 「열에너지 난류」는 가연성과 같은 가산 층(19156·19314 ×1.0→1.2→1.43→1.60→1.74) */
           asv = 0;
         } else {
           aw = pa.dpsW * multA * TICK;
@@ -2097,7 +2371,9 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           const drExpB = t < CONST.DRONE_EXP_SEC ? pb.droneEarlyF : 1;
           bw = pb.wRate * toadB * defA * ymB * TICK * grusFB;
           bd = pb.droneW * drExpB * defA * ymB * orB * drB * dyB * TICK * (1 + CONST.DRONE_STACK * senSt3(B, t)) * grusFB;
-          bb = pb.burnW * bfB * ymB * TICK * senBurnMul(pb, t);
+          bb = CONST.BURN_MODEL_ON !== 0
+            ? pb.burnUnit * CONST.BURN_TICK_K * burnStackA * burnDefA * (1 + CONST.BURN_FLAME_BONUS * flA + (pb.seongsaBoost / 100) * senBurnSt(pb, t)) * TICK
+            : pb.burnW * bfB * ymB * TICK * senBurnMul(pb, t);
           bsv = 0;
         } else {
           bw = pb.dpsW * multB * TICK;

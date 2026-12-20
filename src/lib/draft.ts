@@ -286,8 +286,12 @@ export function draftToRaw(d: Draft): RawSide {
     const fornax = droneAct.fornaxCdCut ?? 0;
     let rateSum = 0;
     let nDrone = 0;
-    for (const pick of d.dronePicks ?? []) {
-      if (!pick?.id) continue;
+    /* v7.7 연소 6층 FIFO 스택용 — 슬롯별(0=레프트·1=디펜더·2=라이트) 스킬 쿨·액티브 계수·궁수 슬롯 */
+    const slotCd: number[] = [0, 0, 0];
+    const slotMult: number[] = [0, 0, 0];
+    let sagSlot = -1;
+    (d.dronePicks ?? []).slice(0, 3).forEach((pick, slot) => {
+      if (!pick?.id) return;
       let own = 0;
       for (const p of pick.passives ?? []) {
         if (p.cat !== 4) continue;
@@ -299,8 +303,20 @@ export function draftToRaw(d: Draft): RawSide {
       const cd = Math.max(1.0, base * (1 - Math.min(90, cut) / 100));
       rateSum += base / cd;
       nDrone++;
-    }
+      slotCd[slot] = round2(cd);
+      const dInfo = DRONE_BY_ID.get(pick.id);
+      if (dInfo && dInfo.element === "Burning") {
+        const lv = Math.max(1, Math.min(8, pick.activeLv ?? 1));
+        slotMult[slot] = dInfo.activeMults[lv - 1] ?? 0;
+        if (pick.id === 7) sagSlot = slot; /* 궁수자리 — 가연성(연소 데미지 +25%/층) */
+      }
+    });
     out.droneCd = nDrone > 0 ? Math.max(1.0, round2(base / (rateSum / nDrone))) : Math.max(1.0, round2(base * (1 - Math.min(90, Math.max(0, fornax)) / 100)));
+    if (nDrone > 0) {
+      out.droneCds = slotCd;
+      out.droneMults = slotMult;
+      out.sagSlot = sagSlot;
+    }
   }
 
   if (dronePatch.patch.cdSlots && dronePatch.patch.cdSlots.some((v) => v > 0)) {

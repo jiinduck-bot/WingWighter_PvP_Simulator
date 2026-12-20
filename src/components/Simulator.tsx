@@ -373,7 +373,7 @@ export default function Simulator() {
           게임사와 무관한 비공식 팬 도구입니다. 공식 이미지·아이콘·데이터 파일을 쓰지 않았고 모든 도형은 직접 그린
           SVG입니다.
         </p>
-        <p>엔진 v2026.12.20.1 (v7.5 — 클린 5판 보정 · 구사일생 30%×치료배율 · cat7 중복 최댓값 · 창·실드 기준 재정의 · 방격 D=1000 · 무기 1발 계수×0.914 · 광룡 방어자 기준) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
+        <p>엔진 v2026.12.20.2 (v7.7 — 클린 6판 보정 · Δ&lt;0 방격 역수 1/(1+|Δ|/900) · 연소 6층 FIFO·성사 가산·와황 해제 분포기대) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
       </footer>
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} snapshot={snapshot} />
