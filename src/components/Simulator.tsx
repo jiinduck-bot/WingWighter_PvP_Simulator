@@ -373,7 +373,7 @@ export default function Simulator() {
           게임사와 무관한 비공식 팬 도구입니다. 공식 이미지·아이콘·데이터 파일을 쓰지 않았고 모든 도형은 직접 그린
           SVG입니다.
         </p>
-        <p>엔진 v2026.12.20.2 (v7.7 — 클린 6판 보정 · Δ&lt;0 방격 역수 1/(1+|Δ|/900) · 연소 6층 FIFO·성사 가산·와황 해제 분포기대) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
+        <p>엔진 v2026.12.21.1 (v7.8 — 30사이드 3축·가중 F · 명중 1:1·회피 하한 0.2 · 힐 최소 1포인트 · 극락조 HP 가산 제거) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
       </footer>
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} snapshot={snapshot} />
