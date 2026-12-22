@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Draft } from "@/lib/draft";
-import type { AtkType } from "@/lib/sim-engine";
+import { SCRAMBLE_ITEMS, normalizeScrambleItem, type AtkType } from "@/lib/sim-engine";
 import { setSlotAtkType } from "@/lib/hidden-apply";
 import SentinelPanel from "./hidden/SentinelPanel";
 import SpiritPanel from "./hidden/SpiritPanel";
@@ -37,6 +37,8 @@ const ATK_OPTIONS: { key: AtkType; label: string; hint: string }[] = [
 interface Props {
   draft: Draft;
   onDraft: (d: Draft) => void;
+  /** 이 탭이 어느 쪽 숨은 변수창인가 — 스타 쟁탈전 방어 아이템 임시 스위치는 상대(B)에만 노출한다 */
+  side?: "me" | "enemy";
 }
 
 /**
@@ -47,8 +49,9 @@ interface Props {
  * — 세 탭 모두 입력창(과 드론의 계산 공격/HP·3기 합산·구사일생)만 남기고, 공개 데이터 표·원문
  * 설명·반영 줄·출처 줄은 화면에 싣지 않는다. 자동 추출 파이프라인과 엔진 계산은 그대로다.
  */
-export default function HiddenVars({ draft, onDraft }: Props) {
+export default function HiddenVars({ draft, onDraft, side = "me" }: Props) {
   const [sec, setSec] = useState<Sec>("spirit");
+  const scramble = normalizeScrambleItem(draft.scrambleItem);
 
   return (
     <div>
@@ -64,6 +67,34 @@ export default function HiddenVars({ draft, onDraft }: Props) {
           5세트 효과 <span className="mini">— 최종 피해 ×1.30 (0.00초~종료 상시, 무기·전투기·드론·연소·반사)</span>
         </span>
       </label>
+
+      {/* 스타 쟁탈전(Star Scramble) 방어 아이템 14종 — 임시 스위치 (상대 B 전용·미검증, 2026-12-22) */}
+      {side === "enemy" && (
+        <div className="scramble" role="group" aria-label="스타 쟁탈전 방어 아이템 (임시 · 미검증)">
+          <label className="scramble-head" htmlFor="scramble-item">
+            <b>스타 쟁탈전 방어 아이템 (임시 · 미검증)</b>
+          </label>
+          <select
+            id="scramble-item"
+            className="fld-input scramble-select"
+            aria-label="스타 쟁탈전 방어 아이템 (임시 · 미검증)"
+            value={scramble}
+            onChange={(e) => onDraft({ ...draft, scrambleItem: normalizeScrambleItem(e.target.value) })}
+          >
+            {SCRAMBLE_ITEMS.map((it) => (
+              <option key={it.key} value={it.key}>
+                {it.key === "none"
+                  ? "없음"
+                  : `${it.ko} (${it.en}${it.translated ? ", 번역" : ""}) — ${it.effect}`}
+              </option>
+            ))}
+          </select>
+          <p className="mini slotatk-note">임시·실전 로그 미검증 (합/곱·고정피해·반사 범위 추정)</p>
+          {scramble === "nano_repair" && (
+            <p className="mini slotatk-note">나노 수리 로봇: 전투 종료 후 HP &gt; 70% 시 풀회복 (전투 중 효과 없음 — 표기만)</p>
+          )}
+        </div>
+      )}
 
       {/* v6.4 슬롯별 공격 속성 — 자동 판독 + 수기 확인·수정 (2026-12-19) · 전체 기본(01·02에서 이동, 2026-12-20) */}
       <div className="slotatk" role="group" aria-label="슬롯별 공격 속성">

@@ -368,6 +368,43 @@ body::before {
   color: var(--dim);
 }
 
+/* ── 스타 쟁탈전 방어 아이템 (임시 스위치 · 상대 B 숨은 변수) ── */
+.scramble {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 8px 9px;
+  border: 1px dashed var(--amber);
+  border-radius: 10px;
+  background: var(--amber-soft);
+}
+.scramble-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 12px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  color: var(--ink);
+  margin: 0;
+}
+.scramble-select {
+  width: 100%;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 7px 8px;
+  border-color: var(--line2);
+  background: var(--panel);
+  white-space: normal;
+}
+.scramble-select:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
 /* ── form grid ──────────────────────────────────────── */
 .grid2 {
   display: grid;

@@ -892,6 +892,22 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
         });
         continue;
       }
+      /* v7.10: 주기형 자기 「피해 증가」 버프(규격의 별 +10%·2.1초/6초 · 섬광 타격 +20%·2.1초/8초) —
+         업타임 평균을 dmgUp 정적 가산(+3.5)으로 넣으면 0.00초 1타부터 오염된다(19628 B→A 1타 +7.37~7.71%).
+         창 안 표기%(buff.self)·주기(s.cd)·지속(buff.duration)을 엔진 타임라인 창으로 넘긴다(19628 실측 6.00~8.00 ×1.0756). */
+      if (k === "Damage Boost" && !buff.permanent && !(buff.maxStack && buff.maxStack > 1) && buff.duration && (buff.uptime ?? 1) < 1) {
+        const inWin = round2(((buff.self && buff.self[k]) ?? v) * 100);
+        mods.boostPct = inWin;
+        mods.boostCd = s.cd ?? 0;
+        mods.boostDur = buff.duration;
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · ${KO_SENTINEL_ATTR[k] ?? k} +${inWin}%`,
+          official: `패시브 · ${buff.duration}초 지속 · ${s.cd ?? "?"}초 주기(업타임 평균 ${pct}%)`,
+          engine: `${s.cd ?? "?"}초 주기·${buff.duration}초 지속 타임라인 창(창 안 ×${(1 + (inWin / 100) * CONST.BOOST_WIN_K).toFixed(4)}) — 정적 가산 제외`,
+        });
+        continue;
+      }
       const field = SENT_RIDER_FIELD[k];
       if (field) {
         /* v7.1: 격노의 살육(Doomblast) 「치료 강화 +10%×5중첩(영구)」 은 엔진이 사건마다 doomStack 으로

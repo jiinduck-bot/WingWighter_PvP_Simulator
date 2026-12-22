@@ -1,4 +1,4 @@
-import { CONST, type AtkType, type RawSide, type SentinelKey } from "./sim-engine";
+import { CONST, normalizeScrambleItem, type AtkType, type RawSide, type SentinelKey } from "./sim-engine";
 import { ALL_KEYS, FIELDS, type FieldKey, type SpiritKey } from "./fields";
 import {
   cooldownCutSum,
@@ -41,6 +41,8 @@ export interface Draft {
   cdSlots: [number, number, number];
   /** v6: 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) 효과 — 최종 피해 ×1.30 */
   set5: boolean;
+  /** 스타 쟁탈전 방어 아이템 — 임시 스위치(상대 B 숨은 변수창 전용·미검증). 없으면 'none' */
+  scrambleItem?: string;
   /**
    * 센티넬 패시브 [변경분 스탯 연동] — 기본 ON.
    * ON이면 기준점(`baselineSentinelPassives`) 대비 차이(Δ)만 `fields`에 가산된다(2026-12-18).
@@ -91,6 +93,8 @@ export function draftFromRaw(raw: RawSide, fallbackName = ""): Draft {
     Number(raw.cdSlots?.[2] ?? 0),
   ];
   d.set5 = raw.set5 === true || Number(raw.set5) > 0;
+  const scramble = normalizeScrambleItem(raw.scrambleItem);
+  if (scramble !== "none") d.scrambleItem = scramble;
   /* v6.4 슬롯별 속성(선택) — phys/energy 만 옴김 */
   for (const k of ["mainAtkType", "wingAtkType", "missileAtkType", "fighterAtkType"] as const) {
     const v = raw[k];
@@ -118,6 +122,9 @@ export function draftToRaw(d: Draft): RawSide {
   if (d.wingAtkType) out.wingAtkType = d.wingAtkType === "energy" ? "energy" : "phys";
   if (d.missileAtkType) out.missileAtkType = d.missileAtkType === "energy" ? "energy" : "phys";
   if (d.fighterAtkType) out.fighterAtkType = d.fighterAtkType === "energy" ? "energy" : "phys";
+  /* TODO(unverified): Star Scramble item formula — 상대 B 숨은 변수창의 임시 스위치. 'none' 이면 키를 넣지 않는다 */
+  const scramble = normalizeScrambleItem(d.scrambleItem);
+  if (scramble !== "none") out.scrambleItem = scramble;
 
   for (const f of FIELDS) {
     /* 인게임 창의 참고 행(PvP 미반영)은 표시·저장만 한다 — 엔진 입력에 절대 넣지 않는다 */
@@ -289,6 +296,9 @@ export function draftToRaw(d: Draft): RawSide {
     /* v7.7 연소 6층 FIFO 스택용 — 슬롯별(0=레프트·1=디펜더·2=라이트) 스킬 쿨·액티브 계수·궁수 슬롯 */
     const slotCd: number[] = [0, 0, 0];
     const slotMult: number[] = [0, 0, 0];
+    /* v7.10 연소 채널 — 슬롯별 cat3 「연소 드론 연소 피해 +%」 · 드론 3기 전체 스킬 발동률 Σ(activeMult/cd) */
+    const slotBurn: number[] = [0, 0, 0];
+    let rateAll = 0;
     let sagSlot = -1;
     (d.dronePicks ?? []).slice(0, 3).forEach((pick, slot) => {
       if (!pick?.id) return;
@@ -305,10 +315,20 @@ export function draftToRaw(d: Draft): RawSide {
       nDrone++;
       slotCd[slot] = round2(cd);
       const dInfo = DRONE_BY_ID.get(pick.id);
-      if (dInfo && dInfo.element === "Burning") {
+      if (dInfo) {
         const lv = Math.max(1, Math.min(8, pick.activeLv ?? 1));
-        slotMult[slot] = dInfo.activeMults[lv - 1] ?? 0;
-        if (pick.id === 7) sagSlot = slot; /* 궁수자리 — 가연성(연소 데미지 +25%/층) */
+        const am = dInfo.activeMults[lv - 1] ?? 0;
+        rateAll += am / cd;
+        if (dInfo.element === "Burning") {
+          slotMult[slot] = am;
+          if (pick.id === 7) sagSlot = slot; /* 궁수자리 — 가연성(연소 데미지 +25%/층) */
+        }
+      }
+      for (const p of pick.passives ?? []) {
+        if (p.cat !== 3) continue;
+        const fam = PASSIVE_BY_CAT.get(3);
+        const row = fam ? passiveRow(fam, p.grade, p.level) : null;
+        if (row) slotBurn[slot] = Math.max(slotBurn[slot], Number(String(row.vals[0]).replace(/[^0-9.\-]/g, "")) || 0);
       }
     });
     out.droneCd = nDrone > 0 ? Math.max(1.0, round2(base / (rateSum / nDrone))) : Math.max(1.0, round2(base * (1 - Math.min(90, Math.max(0, fornax)) / 100)));
@@ -316,6 +336,8 @@ export function draftToRaw(d: Draft): RawSide {
       out.droneCds = slotCd;
       out.droneMults = slotMult;
       out.sagSlot = sagSlot;
+      out.droneBurnBoosts = slotBurn;
+      out.droneRateAll = Math.round(rateAll * 10000) / 10000;
     }
   }
 
@@ -632,6 +654,9 @@ function normalize(input: unknown): Draft {
   }
   /* 5세트 토글도 저장·복원한다 — 내 스탯 자동 판독으로 켜진 값이 새로고침 뒤 풀리지 않게 */
   if (o.set5 === true) d.set5 = true;
+  /* 스타 쟁탈전 방어 아이템(임시 스위치) — B 전용이지만 저장값에 있으면 복원해 둔다 */
+  const scramble = normalizeScrambleItem(o.scrambleItem);
+  if (scramble !== "none") d.scrambleItem = scramble;
   if (o.fields && typeof o.fields === "object") {
     for (const k of ALL_KEYS) {
       const v = o.fields[k];
