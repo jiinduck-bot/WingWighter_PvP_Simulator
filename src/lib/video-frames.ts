@@ -204,8 +204,10 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
   /* 2) 구간 → 스크롤 구간 또는 정지 홀드들 */
   const states: ScreenState[] = [];
   for (const [a, b] of segs) {
-    // 컷 직후 첫 샘플은 화면이 열리는 과도기/페이드인인 경우가 많아 후보에서 뺀다 (구간에 다른 샘플이 있을 때만)
-    const a2 = b - a + 1 >= 2 ? a + 1 : a;
+    // 영상 첫 구간(a === 0)의 첫 샘플은 시작 화면 그대로라 유지한다 (19645처럼 0초부터 속성 비교가 이어지면
+    // 맨 위 기본 속성 행이 이 첫 샘플에만 보인다). 그 외 컷 직후 첫 샘플은 화면이 열리는 과도기/페이드인인 경우가 많아
+    // 후보에서 뺀다 (구간에 다른 샘플이 있을 때만)
+    const a2 = a === 0 ? 0 : b - a + 1 >= 2 ? a + 1 : a;
     const steps: number[] = [];
     for (let i = a2 + 1; i <= b; i++) steps.push(dist(i, i - 1));
     const moving = steps.filter((x) => x > STILL_MAD).length;
