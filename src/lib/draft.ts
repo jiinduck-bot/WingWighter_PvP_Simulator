@@ -304,7 +304,7 @@ export function draftToRaw(d: Draft): RawSide {
       if (!pick?.id) return;
       let own = 0;
       for (const p of pick.passives ?? []) {
-        if (p.cat !== 4) continue;
+        if (p.cat !== 4 || !p.grade || p.level === null) continue;
         const fam = PASSIVE_BY_CAT.get(4);
         const row = fam ? passiveRow(fam, p.grade, p.level) : null;
         if (row) own = Math.max(own, Number(String(row.vals[0]).replace(/[^0-9.\-]/g, "")) || 0);
@@ -325,7 +325,7 @@ export function draftToRaw(d: Draft): RawSide {
         }
       }
       for (const p of pick.passives ?? []) {
-        if (p.cat !== 3) continue;
+        if (p.cat !== 3 || !p.grade || p.level === null) continue;
         const fam = PASSIVE_BY_CAT.get(3);
         const row = fam ? passiveRow(fam, p.grade, p.level) : null;
         if (row) slotBurn[slot] = Math.max(slotBurn[slot], Number(String(row.vals[0]).replace(/[^0-9.\-]/g, "")) || 0);
@@ -580,15 +580,21 @@ function parseDronePicks(input: unknown): DronePick[] {
     };
     if (Array.isArray(o.passives)) {
       for (const p of o.passives) {
+        if (pick.passives.length >= 5) break;
         const q = p as { cat?: unknown; grade?: unknown; level?: unknown };
-        const cat = Number(q?.cat);
-        const grade = String(q?.grade ?? "");
-        if (!PASSIVE_BY_CAT.has(cat)) continue;
-        if (!["Green", "Blue", "Purple", "Orange"].includes(grade)) continue;
+        const catRaw = q?.cat;
+        const catNum = catRaw === null || catRaw === undefined || catRaw === "" ? NaN : Number(catRaw);
+        const cat = Number.isFinite(catNum) && PASSIVE_BY_CAT.has(catNum) ? catNum : null;
+        const gradeRaw = String(q?.grade ?? "");
+        const grade = ["Green", "Blue", "Purple", "Orange"].includes(gradeRaw) ? gradeRaw : null;
+        const lvRaw = q?.level;
+        const level = lvRaw === null || lvRaw === undefined || lvRaw === "" ? null : Math.round(clampNum(lvRaw, 1, 7, 1));
+        /* 계열·등급·레벨 모두 비어 있는 칸만 버리고, 하나라도 있으면 placeholder 로 유지한다 */
+        if (cat === null && grade === null && level === null) continue;
         pick.passives.push({
           cat,
           grade: grade as DronePick["passives"][number]["grade"],
-          level: Math.round(clampNum(q?.level, 1, 7, 1)),
+          level,
         });
       }
     }

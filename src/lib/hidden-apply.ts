@@ -230,6 +230,8 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
     const gradeMissing: string[] = [];
     const nameMissing: string[] = [];
     const levelMissing: string[] = [];
+    const partials: string[] = [];
+    let noLabel = 0;
     let slot = 0;
     for (const d of h.drones) {
       const id = matchDrone(d.label);
@@ -288,50 +290,64 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
           cur.starBand = undefined;
         } else if (d.star !== null) cur.star = d.star;
       }
-      /* 이 드론의 패시브를 이름 기준으로 합친다(빈 등급·레벨은 뒤 프레임 값으로 채움) */
+      /* 이 드론의 패시브를 **슬롯 순서 그대로** 담는다(2026-12-22 F3).
+         같은 이름이 두 번 와도 두 칸이고, 이름이 비어도(placeholder) 버리지 않는다.
+         한 드론이 h.drones 에 반복 구조로 두 번 들어오는 경우에만 같은 이름의 빈 등급·레벨을 채운다. */
       const rp = passivesBySlot[at];
+      const hadSlots = rp.length > 0;
       for (const p of d.passives) {
-        const cat = matchPassive(p.label);
-        if (!cat) {
-          nameMissing.push(p.label);
-          continue;
+        if (rp.length >= 5) break;
+        const label = p.label ?? "";
+        if (hadSlots && label) {
+          const prev = rp.find((q) => q.label === label);
+          if (prev) {
+            if (!prev.grade && p.grade) prev.grade = p.grade;
+            if (prev.level === null && p.level !== null) prev.level = p.level;
+            continue;
+          }
         }
-        const prev = rp.find((q) => q.label === p.label);
-        if (prev) {
-          if (!prev.grade && p.grade) prev.grade = p.grade;
-          if (prev.level === null && p.level !== null) prev.level = p.level;
-        } else if (rp.length < 5) {
-          rp.push({ label: p.label, grade: p.grade, level: p.level });
-        }
+        rp.push({ label, grade: p.grade ?? null, level: p.level ?? null });
       }
     }
     draft.dronePicks = picks;
     const pinned = new Set<number>();
-    /* 패시브 확정 + 등급·레벨 미확인 경고 집계 */
+    /* 패시브 확정 + 미확인 경고 집계 — 등급·레벨·계열이 비어도 칸을 버리지 않고 placeholder 로 남긴다 */
     for (const g of picks) {
       if (!g.id) continue;
       const at = slotOf.get(g.id);
       if (at === undefined) continue;
-      const finalPassives: { cat: number; grade: "Green" | "Blue" | "Purple" | "Orange"; level: number }[] = [];
-      for (const p of passivesBySlot[at]) {
-        const cat = matchPassive(p.label);
-        if (!cat) continue;
-        if (!p.grade) gradeMissing.push(p.label);
-        if (!p.level) {
-          levelMissing.push(p.label);
-          continue;
+      const finalPassives: { cat: number | null; grade: "Green" | "Blue" | "Purple" | "Orange" | null; level: number | null }[] = [];
+      let confirmed = 0;
+      for (const p of passivesBySlot[at].slice(0, 5)) {
+        const cat = p.label ? matchPassive(p.label) : null;
+        if (p.label && cat === null) nameMissing.push(p.label);
+        if (!p.label) noLabel++;
+        else {
+          if (!p.grade) gradeMissing.push(p.label);
+          if (p.level === null) levelMissing.push(p.label);
         }
-        if (!p.grade) continue;
-        if (finalPassives.some((q) => q.cat === cat)) continue;
         finalPassives.push({ cat, grade: p.grade, level: p.level });
+        if (cat !== null && p.grade && p.level !== null) confirmed++;
       }
-      g.passives = finalPassives.slice(0, 5);
+      g.passives = finalPassives;
+
+      /* 5칸 미달·미확인 칸은 조용히 넘기지 않고 드론별로 "k/5칸만 확정" 을 남긴다 */
+      if (confirmed < 5) {
+        const nm = DRONE_BY_ID.get(g.id)?.name ?? "드론";
+        partials.push(`${displayName(nm)} ${confirmed}/5칸만 확정`);
+      }
 
       /* ── 성급 = 패시브 5칸 레벨의 합 (2026-12-17 유저 확정) ──
          표시 공격/HP 가 없는 상대 드론 화면에서 성급을 정확히 되살리는 길이다.
-         검증: 화로자라 6+7+7+4+7=31 · 궁수자리 6+6+6+7+4=29 · 거문고자리 6+7+4+4+4=25 (전부 실측 일치). */
-      if (!g.shownAtk && !g.shownHp && g.passives.length === 5) {
-        const sum = g.passives.reduce((s, p) => s + Math.max(1, Math.min(7, p.level)), 0);
+         검증: 화로자라 6+7+7+4+7=31 · 궁수자리 6+6+6+7+4=29 · 거문고자리 6+7+4+4+4=25 (전부 실측 일치).
+         2026-12-22: 5칸 모두 계열·등급·레벨이 확인된 때만 합을 성급으로 쓴다(placeholder 칸이 섞인 추정 금지). */
+      if (
+        !g.shownAtk &&
+        !g.shownHp &&
+        g.passives.length === 5 &&
+        g.passives.every((p) => p.cat !== null && p.grade !== null && p.level !== null)
+      ) {
+        const sum = g.passives.reduce((s, p) => s + Math.max(1, Math.min(7, p.level as number)), 0);
         if (sum >= 1 && sum <= DRONE_STAR_MAX) {
           g.star = sum;
           g.starEstimated = false;
@@ -359,6 +375,12 @@ export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; note
     if (h.droneTotals?.hp) draft.fields.droneHpTotal = String(h.droneTotals.hp);
 
     /* 경고는 중복을 지우고 한 줄 요약으로 묶는다 */
+    if (partials.length) {
+      notes.push(`드론 패시브 ${partials.join(" · ")} — 계열·등급·레벨을 확인해 주세요`);
+    }
+    if (noLabel) {
+      notes.push(`드론 패시브 계열 미확인 ${noLabel}칸 — 계열을 골라 주세요`);
+    }
     if (gradeMissing.length) {
       notes.push(`드론 패시브 등급 미확인 ${new Set(gradeMissing).size}개(${summarizeNames(gradeMissing)}) — 등급을 골라 주세요`);
     }

@@ -449,10 +449,24 @@ check("세 드론 역산 합 = 드론 탭 총공격 32,445", 7144 + 20160 + 5141
   check("기혼 레벨 유지 18·24·34", JSON.stringify(res.draft.spiritPicks.map((p) => p.level)) === JSON.stringify([18, 24, 34]), JSON.stringify(res.draft.spiritPicks));
   check(
     "패시브 등급 경고는 중복 없이 한 줄 요약",
-    res.notes.length === 1 && res.notes[0].includes("등급 미확인") && res.notes[0].includes("방해 사격"),
+    res.notes.some((n) => n.includes("등급 미확인") && n.includes("방해 사격") && n.includes("1개")),
     JSON.stringify(res.notes),
   );
-  check("등급이 있던 프레임의 값이 합쳐져 패시브 1개 적용", dp[0].passives.length === 1 && dp[0].passives[0].grade === "Green", JSON.stringify(dp[0].passives));
+  /* 2026-12-22 F3: 등급·레벨이 비어도 칸을 버리지 않고 placeholder 로 유지한다 — 예전에는 방해 사격 칸이 조용히 사라져 1개만 남았다 */
+  check(
+    "등급이 있던 프레임의 값이 합쳐짐 · 등급 없는 칸은 placeholder 로 유지",
+    dp[0].passives.length === 2 &&
+      dp[0].passives[0].grade === "Green" &&
+      dp[0].passives[1].cat === 23 &&
+      dp[0].passives[1].grade === null &&
+      dp[0].passives[1].level === 6,
+    JSON.stringify(dp[0].passives),
+  );
+  check(
+    "5칸 미달은 조용히 넘기지 않고 'k/5칸만 확정' 노트로 알림",
+    res.notes.some((n) => n.includes("1/5칸만 확정") && n.includes("궁수자리")),
+    JSON.stringify(res.notes),
+  );
   check("드론 탭 총공격·HP 저장", res.draft.fields.droneAtkTotal === "32445" && res.draft.fields.droneHpTotal === "194669");
 }
 

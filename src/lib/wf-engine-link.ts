@@ -46,9 +46,10 @@ export interface SpiritPick {
 }
 
 export interface DronePassivePick {
-  cat: number;
-  grade: PassiveGrade;
-  level: number;
+  /** null = 계열 미확인 placeholder(자동 판독이 이름을 못 채운 칸 — 5칸 골격 유지용) */
+  cat: number | null;
+  grade: PassiveGrade | null;
+  level: number | null;
 }
 
 export interface DronePick {
@@ -463,7 +464,7 @@ export function cooldownCutSum(picks: DronePick[]): number {
   for (const pick of picks) {
     if (!pick.id) continue;
     for (const p of pick.passives) {
-      if (p.cat !== 4) continue;
+      if (p.cat !== 4 || !p.grade || p.level === null) continue;
       const fam = PASSIVE_BY_CAT.get(4);
       const row = fam ? passiveRow(fam, p.grade, p.level) : null;
       if (row) sum += round2(NUM(row.vals[0]));
@@ -483,6 +484,7 @@ export function officialDronePatch(picks: DronePick[]): OfficialResult {
     const d = DRONE_BY_ID.get(pick.id);
     if (!d) return;
     for (const p of pick.passives) {
+      if (p.cat === null || !p.grade || p.level === null) continue;
       const fam = PASSIVE_BY_CAT.get(p.cat);
       const row = fam ? passiveRow(fam, p.grade, p.level) : null;
       if (!fam || !row) continue;
@@ -706,6 +708,7 @@ export function dronePassivePatch(picks: DronePick[]): DronePassivePatch {
   for (const pick of occupied) {
     const byCat: Record<number, number> = {};
     for (const p of pick.passives) {
+      if (p.cat === null || !p.grade || p.level === null) continue;
       const fam = PASSIVE_BY_CAT.get(p.cat);
       const row = fam ? passiveRow(fam, p.grade, p.level) : null;
       if (!fam || !row) continue;

@@ -64,6 +64,7 @@ const LABEL_BY_ID = new Map<number, SentinelLabelDef>(SENTINEL_LABELS.map((l) =>
 let TPL_CACHE: { vec: Float32Array; family: number }[] | null = null;
 let MASK_CACHE: Int32Array | null = null;
 let SUBMASK_CACHE: Int32Array | null = null;
+let SUBSUBMASK_CACHE: Int32Array | null = null;
 
 /**
  * 템플릿 뱅크 — 계열(1~18)마다 예시 패치가 1~2장씩 있다.
@@ -71,14 +72,23 @@ let SUBMASK_CACHE: Int32Array | null = null;
  *   · `live`    : 센티넬 상세 화면 4칸(유저 확인값) — 가장 자주 보는 계열의 실화면 기준
  * 같은 계열의 예시 중 **가장 잘 맞는 하나**를 그 계열의 점수로 쓴다(등급·화면 배율 차이 흡수).
  */
-function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Array; subMask: Int32Array } {
+function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Array; subMask: Int32Array; subSubMask: Int32Array } {
   if (TPL_CACHE && MASK_CACHE) {
     if (!SUBMASK_CACHE) {
       const sub: number[] = [];
       for (let i = 0; i < MASK_CACHE.length; i += 4) sub.push(MASK_CACHE[i]);
       SUBMASK_CACHE = Int32Array.from(sub);
+      const sub2: number[] = [];
+      for (let i = 0; i < MASK_CACHE.length; i += 8) sub2.push(MASK_CACHE[i]);
+      SUBSUBMASK_CACHE = Int32Array.from(sub2);
     }
-    return { vec: TPL_CACHE.map((x) => x.vec), family: TPL_CACHE.map((x) => x.family), mask: MASK_CACHE, subMask: SUBMASK_CACHE };
+    return {
+      vec: TPL_CACHE.map((x) => x.vec),
+      family: TPL_CACHE.map((x) => x.family),
+      mask: MASK_CACHE,
+      subMask: SUBMASK_CACHE,
+      subSubMask: SUBSUBMASK_CACHE ?? SUBMASK_CACHE,
+    };
   }
   const bytes = Buffer.from(templateData.data, "base64");
   const q = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -113,7 +123,10 @@ function getTemplates(): { vec: Float32Array[]; family: number[]; mask: Int32Arr
   const sub: number[] = [];
   for (let i = 0; i < mask.length; i += 4) sub.push(mask[i]);
   SUBMASK_CACHE = Int32Array.from(sub);
-  return { vec: bank.map((x) => x.vec), family: bank.map((x) => x.family), mask, subMask: SUBMASK_CACHE };
+  const sub2: number[] = [];
+  for (let i = 0; i < mask.length; i += 8) sub2.push(mask[i]);
+  SUBSUBMASK_CACHE = Int32Array.from(sub2);
+  return { vec: bank.map((x) => x.vec), family: bank.map((x) => x.family), mask, subMask: SUBMASK_CACHE, subSubMask: SUBSUBMASK_CACHE };
 }
 
 export interface SentinelVisionSlot {
@@ -414,27 +427,32 @@ function matchTemplate(
   cx: number,
   cy: number,
   R: number,
-): { id: number | null; label: string | null; score: number; margin: number } {
-  const { vec, family, mask, subMask } = getTemplates();
-  if (!vec.length) return { id: null, label: null, score: 0, margin: 0 };
+): { id: number | null; label: string | null; score: number; margin: number; cx: number; cy: number } {
+  const { vec, family, mask, subMask, subSubMask } = getTemplates();
+  if (!vec.length) return { id: null, label: null, score: 0, margin: 0, cx, cy };
 
-  /* 0) 거친 탐색 — 위치 ±8px(2px 간격) × 배율 0.74~1.14(0.10 간격)를 한꺼번에 훑는다.
+  /* 0) 거친 탐색 — 위치 ±16px(4px 간격) × 배율 0.70~1.20(0.10 간격)을 한꺼번에 훑는다.
+        2026-12-22(F4): 19640 센티넬 아이콘(십자+원형 화살표)은 상·하 두 덩어리로 갈려
+        findRows 중심이 실제 육각 중심에서 x·y 로 ±11px 어긋난다(후보 y=1001/1024 vs 실제 1012,
+        x=126/233/340/447 vs 실제 137/244/351/459). 예전 ±8px 탐색으로는 최적해가 경계에 붙어
+        점수 0.46~0.55(<0.6) → 계열 0칸 → 줄 기각(0줄). ±16px 이면 어긋난 후보에서도 실제 중심에 닿는다.
         · 도감(54칸) 템플릿은 상세 화면 아이콘보다 약 1.25배 커서 배율 0.75~0.8에서 맞는다.
-        · 줄의 중심은 덩어리 무게중심이라 몇 px 어긋날 수 있어 위치를 넓게 본다.
         속도를 위해 거친 탐색은 마스크를 1/4 로 걸러(subMask) 계산한다. */
-  const coarseScales = [0.74, 0.84, 0.94, 1.04, 1.14];
-  const coarseStep = 2;
+  const coarseOffsets: number[] = [];
+  for (let o = -16; o <= 16; o += 4) coarseOffsets.push(o);
+  const coarseScales = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2];
   let best = { s: -2, dx: 0, dy: 0, k: 1 };
   const famCoarse = new Map<number, number>();
-  for (let dx = -8; dx <= 8; dx += coarseStep) {
-    for (let dy = -8; dy <= 8; dy += coarseStep) {
+  for (const dx of coarseOffsets) {
+    for (const dy of coarseOffsets) {
       for (const k of coarseScales) {
-        const z = extractPatch(gray, W, H, cx + dx, cy + dy, R * k, subMask);
+        /* 거친 탐색은 1/16 마스크(subSubMask, ~94점)로 빠르게 훑고 중간 정밀에서 1/4 마스크로 좁힌다 */
+        const z = extractPatch(gray, W, H, cx + dx, cy + dy, R * k, subSubMask);
         for (let t = 0; t < vec.length; t++) {
           const tp = vec[t];
           let s = 0;
-          for (let m = 0; m < subMask.length; m++) s += z[m] * tp[subMask[m]];
-          s /= subMask.length;
+          for (let m = 0; m < subSubMask.length; m++) s += z[m] * tp[subSubMask[m]];
+          s /= subSubMask.length;
           if (s > best.s) best = { s, dx, dy, k };
           const f = family[t];
           const cur = famCoarse.get(f);
@@ -444,7 +462,34 @@ function matchTemplate(
     }
   }
 
-  /* 1) 고운 탐색 — 거친 최적 주변을 위치 0.5px·배율 0.01 눈금으로 다듬는다.
+  /* 0.5) 중간 정밀 — 4px 눈금의 최적점을 1px·배율 0.03 눈금으로 좁힌다(고운 탐색의 기준점) */
+  const mid = { s: best.s, dx: best.dx, dy: best.dy, k: best.k };
+  for (let ddx = -3; ddx <= 3; ddx++) {
+    for (let ddy = -3; ddy <= 3; ddy++) {
+      for (const dk of [-0.06, -0.03, 0, 0.03, 0.06]) {
+        const k = best.k + dk;
+        if (k <= 0.3) continue;
+        const z = extractPatch(gray, W, H, cx + best.dx + ddx, cy + best.dy + ddy, R * k, subMask);
+        for (let t = 0; t < vec.length; t++) {
+          const tp = vec[t];
+          let s = 0;
+          for (let m = 0; m < subMask.length; m++) s += z[m] * tp[subMask[m]];
+          s /= subMask.length;
+          if (s > mid.s) {
+            mid.s = s;
+            mid.dx = best.dx + ddx;
+            mid.dy = best.dy + ddy;
+            mid.k = k;
+          }
+          const f = family[t];
+          const cur = famCoarse.get(f);
+          if (cur === undefined || s > cur) famCoarse.set(f, s);
+        }
+      }
+    }
+  }
+
+  /* 1) 고운 탐색 — 중간 최적 주변을 위치 0.5px·배율 0.01 눈금으로 다듬는다.
         강화↔약화 쌍은 화살표 방향만 달라 점수차가 0.01~0.04로 작다 — 이 정밀 정렬이 방향을 가른다.
         거친 상위 4계열의 예시만 대조한다. */
   const shortlist = [...famCoarse.entries()]
@@ -454,19 +499,21 @@ function matchTemplate(
   const shortT: number[] = [];
   for (let t = 0; t < vec.length; t++) if (shortlist.indexOf(family[t]) >= 0) shortT.push(t);
   const fineScales: number[] = [];
-  for (let i = -4; i <= 4; i++) fineScales.push(best.k + i * 0.01);
+  for (let i = -4; i <= 4; i++) fineScales.push(mid.k + i * 0.01);
   const fineShifts = [-1, -0.5, 0, 0.5, 1];
   const famScore = new Map<number, number>();
+  let bestFine = { s: -2, dx: 0, dy: 0, k: 1 };
   for (const dx of fineShifts) {
     for (const dy of fineShifts) {
       for (const k of fineScales) {
         if (k <= 0.3) continue;
-        const z = extractPatch(gray, W, H, cx + best.dx + dx, cy + best.dy + dy, R * k, mask);
+        const z = extractPatch(gray, W, H, cx + mid.dx + dx, cy + mid.dy + dy, R * k, mask);
         for (const t of shortT) {
           const tp = vec[t];
           let s = 0;
           for (let m = 0; m < mask.length; m++) s += z[m] * tp[mask[m]];
           s /= mask.length;
+          if (s > bestFine.s) bestFine = { s, dx, dy, k };
           const f = family[t];
           const cur = famScore.get(f);
           if (cur === undefined || s > cur) famScore.set(f, s);
@@ -492,6 +539,9 @@ function matchTemplate(
     label: def ? def.ko : null,
     score: Math.round(bs * 1000) / 1000,
     margin: Math.round((bs - second) * 1000) / 1000,
+    /* 매칭이 찾은 실제 중심 — 어긋난 후보에서도 이 위치로 등급·배지 레벨을 다시 본다 */
+    cx: Math.round((cx + mid.dx + bestFine.dx) * 10) / 10,
+    cy: Math.round((cy + mid.dy + bestFine.dy) * 10) / 10,
   };
 }
 
@@ -501,6 +551,8 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
   const gray = toGray(rgb, W, H);
   const mask = paleMask(rgb, W, H);
   const rows = findRows(blobs(mask, W, H), W);
+  /* 4칸 후보를 먼저 본다 — 좋은 줄(계열 3칸 이상·품질 0.75 이상)을 찾으면 남은 후보는 건너뛴다(넓힌 탐색의 비용 절감) */
+  rows.sort((a, b) => b.centers.length - a.centers.length);
   const out: Omit<SentinelVisionRow, "frame">[] = [];
   for (const r of rows) {
     if (r.centers.length < 3 || r.centers.length > 4) continue;
@@ -525,9 +577,12 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
     const gradesOf = r.centers.map((c) => detectGrade(rgb, W, H, c.x, c.y));
     for (const g of gradesOf) if (g.grade) grades++;
     if (grades < 3) continue;
-    r.centers.forEach((c, i) => {
-      const g = gradesOf[i];
-      const m = matchTemplate(gray, W, H, c.x, c.y, GLYPH_R_FRAC * W);
+    r.centers.forEach((c0, i) => {
+      const m = matchTemplate(gray, W, H, c0.x, c0.y, GLYPH_R_FRAC * W);
+      /* 2026-12-22(F4): 매칭이 찾은 실제 중심으로 등급·레벨 배지를 다시 본다.
+         후보 중심이 ±11px 어긋나 있어도 배지가 잘리지 않아 레벨을 정확히 읽는다. */
+      const c = { x: m.cx, y: m.cy };
+      const g = detectGrade(rgb, W, H, c.x, c.y);
       /* 18계열 템플릿에서는 계열 간 여유가 줄어든다 — 실화면 예시 점수(0.9 이상)에 맞춰 문턱을 올린다.
          강화↔약화 쌍은 화살표 방향만 달라 점수차(margin)가 0.01~0.03으로 작다
          (2026-12-18 실측: 1000019131 4칸 0.007·0.008·0.122·0.029 / 18960 4칸 0.020·0.030·0.013·0.022).
@@ -562,13 +617,17 @@ export function detectSentinelRowsFromRgb(rgb: Uint8Array | Buffer, W: number, H
     });
     /* 등급 3칸 이상 + 계열 2칸 이상이면 센티넬 패시브 줄로 본다 */
     if (grades < 3 || labels < 2) continue;
-    out.push({ y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 });
+    const rowOut: Omit<SentinelVisionRow, "frame"> = { y: r.centers[0].y, slots, quality: Math.round((q / Math.max(1, labels)) * 1000) / 1000 };
+    if (labels >= 3 && rowOut.quality >= 0.75) return [rowOut];
+    out.push(rowOut);
   }
-  /* 같은 화면에서 잡힌 여러 후보 줄 중 품질이 가장 좋은 한 줄만 남긴다(한 화면에 패시브 줄은 하나).
-     재압축 화면에서 파편 줄이 일부 칸만 맞힐 수 있으므로 섞지 않는다. */
+  /* 같은 화면에서 잡힌 여러 후보 줄 중 **계열을 많이 본 줄**, 같으면 품질이 좋은 줄 하나만 남긴다.
+     넓힌 탐색(±16px)은 일부 칸만 걸친 어긋난 후보 줄도 통과시키므로(예: 4칸 줄의 오른쪽 3칸만),
+     칸 수를 먼저 본다. */
   if (out.length > 1) {
+    const score = (r: Omit<SentinelVisionRow, "frame">) => r.slots.filter((s) => s.label).length * 10 + r.quality;
     let bi = 0;
-    for (let k = 1; k < out.length; k++) if (out[k].quality > out[bi].quality) bi = k;
+    for (let k = 1; k < out.length; k++) if (score(out[k]) > score(out[bi])) bi = k;
     return [out[bi]];
   }
   return out;

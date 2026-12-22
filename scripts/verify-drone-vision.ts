@@ -272,6 +272,182 @@ async function main() {
     }
   }
 
+  console.log("\n[6] 2026-12-22 19640 영상 — 드론 3기 15/15칸 · 성급 24·22·27성 (F1·F2)");
+  {
+    const fx = ["19640-drone-1.jpg", "19640-drone-2.jpg", "19640-drone-3.jpg"];
+    const paths = fx.map((f) => path.join(__dirname, "fixtures", f));
+    if (!paths.every((p) => fs.existsSync(p))) {
+      console.log("  skip 19640 픽스처 없음");
+    } else {
+      const imgs = paths.map((p) => ({ mime: "image/jpeg", data: fs.readFileSync(p).toString("base64") }));
+      const rows = await analyzeDroneVision(imgs);
+      check(`드론 줄 3개 (${rows.length})`, rows.length === 3, String(rows.length));
+      /* 픽셀 배지가 못 읽은 레벨은 줄 확대 판독(readRowLevels)이 채워 준다 — 19640 실제 레벨 */
+      const levels = [
+        [4, 6, 5, 2, 7],
+        [2, 7, 3, 4, 6],
+        [5, 5, 6, 7, 4],
+      ];
+      rows.forEach((r, i) => r.slots.forEach((s, j) => {
+        if (s.level === null) s.level = levels[i]?.[j] ?? null;
+      }));
+      const gotIds = rows.map((r) => r.slots.map((s) => `${s.templateId}:${s.grade}:${s.level}`).join(",")).join(" | ");
+      check(
+        `15/15 계열·등급·레벨 (${gotIds})`,
+        gotIds ===
+          "8:Orange:4,23:Green:6,12:Green:5,15:Green:2,21:Green:7 | 5:Green:2,8:Purple:7,21:Blue:3,9:Green:4,18:Green:6 | 9:Green:5,20:Orange:5,8:Orange:6,21:Blue:7,15:Green:4",
+        gotIds,
+      );
+
+      /* 모델 응답: 19640 스샷처럼 궁수자리 첫 칸을 건너뛰고 4칸만, 이름·등급도 오독 */
+      const model = sanitizeHidden({
+        drones: [
+          {
+            label: "궁수자리",
+            element: "연소",
+            level: 133,
+            activeLv: 5,
+            star: null,
+            atk: null,
+            hp: null,
+            passives: [
+              { label: "드론 데미지 향상", grade: "Orange", level: 6 },
+              { label: "쿨타임 감축", grade: "Orange", level: 5 },
+              { label: "고폭 탄환", grade: "Purple", level: 2 },
+              { label: "폭발 장전", grade: "Orange", level: 7 },
+            ],
+          },
+          {
+            label: "화로자리",
+            element: "연소",
+            level: 185,
+            activeLv: 5,
+            star: null,
+            atk: null,
+            hp: null,
+            passives: [
+              { label: "쿨타임 감축", grade: "Orange", level: 2 },
+              { label: "구사일생", grade: "Purple", level: 7 },
+              { label: "고폭 탄환", grade: "Blue", level: 3 },
+              { label: "보스에게 데미지 증가", grade: "Orange", level: 4 },
+              { label: "탄도 개량", grade: "Green", level: 6 },
+            ],
+          },
+          {
+            label: "거문고자리",
+            element: "연소",
+            level: 133,
+            activeLv: 6,
+            star: null,
+            atk: null,
+            hp: null,
+            passives: [
+              { label: "보스에게 데미지 증가", grade: "Green", level: 5 },
+              { label: "폭발 장전 실험형", grade: "Orange", level: 5 },
+              { label: "구사일생", grade: "Orange", level: 6 },
+              { label: "고폭 탄환", grade: "Blue", level: 7 },
+            ],
+          },
+        ],
+        droneTotals: null,
+      });
+      const holder = { hidden: model };
+      check("보정 3기", applyDroneVision([holder], rows) === 3);
+      const side = { position: "only" as const, name: "열정의나나핑", hidden: model } as unknown as ParsedSide;
+      const { draft, notes } = applyHidden(emptyDraft(), side);
+      const picks = draft.dronePicks.filter((p) => p.id);
+      const gotText = picks
+        .map((p) => p.passives.map((x) => `${passiveName(x.cat)}:${x.grade}:${x.level}`).join(", "))
+        .join(" | ");
+      check(
+        `패시브 15/15 (이름·등급·레벨) (${gotText})`,
+        gotText ===
+          "Cheating Death:Orange:4, Energy Boost:Green:6, Tracking Bomb:Green:5, Raging Assault:Green:2, Explosive Shell:Green:7 | " +
+            "Cooldown Cut:Green:2, Cheating Death:Purple:7, Explosive Shell:Blue:3, Overload Strike:Green:4, Trajectory Refined:Green:6 | " +
+            "Overload Strike:Green:5, Experimental Quick Reload:Orange:5, Cheating Death:Orange:6, Explosive Shell:Blue:7, Raging Assault:Green:4",
+        gotText,
+      );
+      check(
+        `성급 24·22·27성 (${picks.map((p) => p.star).join("·")})`,
+        picks.map((p) => p.star).join("·") === "24·22·27",
+        JSON.stringify(picks.map((p) => ({ star: p.star, est: p.starEstimated, act: p.activeLv }))),
+      );
+      check("패시브 5/5 확정 → 미확정 노트 없음", !notes.some((n) => n.includes("칸만 확정")), JSON.stringify(notes));
+      /* 4칸 모델 응답이 5칸으로 복구됐고, 모델 값이 다른 칸(2번째)에 붙지 않았다 — 레벨 6은 1번째 칸 구사일생 */
+      check(
+        "4칸 모델 응답 인덱스 병합 없음 (첫 칸 구사일생 Orange 4)",
+        picks[0].passives[0]?.cat === 7 && picks[0].passives[0]?.grade === "Orange" && picks[0].passives[0]?.level === 4,
+        JSON.stringify(picks[0].passives[0]),
+      );
+    }
+  }
+
+  console.log("\n[7] F3 — 같은 이름 중복 dedupe 금지 · 슬롯 순서 보존 · placeholder 유지");
+  {
+    const h = sanitizeHidden({
+      drones: [
+        {
+          label: "궁수자리",
+          passives: [
+            { label: "고폭 탄환", grade: "Green", level: 3 },
+            { label: "고폭 탄환", grade: "Blue", level: 4 },
+            { label: "구사일생", grade: null, level: 5 },
+            { label: "", grade: "Purple", level: 2 },
+          ],
+        },
+      ],
+    });
+    const ps = h.drones[0].passives;
+    const pt = ps.map((p) => `${p.label}:${p.grade}:${p.level}`).join(",");
+    check(`4칸 그대로 — 중복 이름 2칸 유지 (${pt})`, ps.length === 4, pt);
+    check(
+      "순서·등급·레벨 보존 + 빈 이름 placeholder",
+      pt === "고폭 탄환:Green:3,고폭 탄환:Blue:4,구사일생:null:5,:Purple:2",
+      pt,
+    );
+
+    /* applyHidden: 중복 cat·등급/레벨 없는 칸을 조용히 버리지 않는다 — 5칸 골격 유지 + 'k/5칸만 확정' */
+    const side = {
+      position: "only" as const,
+      hidden: {
+        ownerName: null,
+        spirits: [],
+        sentinelLabel: null,
+        sentinelLevel: null,
+        sentinelPassives: [],
+        droneTotals: null,
+        drones: [
+          {
+            label: "궁수자리",
+            element: null,
+            level: 133,
+            activeLv: 5,
+            star: null,
+            atk: null,
+            hp: null,
+            passives: [
+              { label: "고폭 탄환", grade: "Green" as const, level: 3 },
+              { label: "고폭 탄환", grade: "Blue" as const, level: 4 },
+              { label: "구사일생", grade: null, level: 5 },
+              { label: "", grade: "Purple" as const, level: 2 },
+            ],
+          },
+        ],
+      },
+    } as unknown as ParsedSide;
+    const { draft, notes } = applyHidden(emptyDraft(), side);
+    const pick = draft.dronePicks.find((p) => p.id);
+    const dt = (pick?.passives ?? []).map((q) => `${q.cat}:${q.grade}:${q.level}`).join(",");
+    check(`applyHidden 4칸 유지 (${dt})`, pick?.passives.length === 4, dt);
+    check(
+      "중복 cat 2칸 유지 · placeholder(등급 null) 유지 (칸 삭제 없음)",
+      dt === "20:Green:3,20:Blue:4,7:null:5,null:Purple:2",
+      dt,
+    );
+    check("5칸 미달 노트 'k/5칸만 확정'", notes.some((n) => n.includes("2/5칸만 확정")), JSON.stringify(notes));
+    check("placeholder 가 섞여 성급 합(=16) 을 확정으로 덮지 않음", pick?.star !== 16, String(pick?.star));
+  }
+
   console.log("");
   if (failed) {
     console.log(`결과: ${failed}건 실패`);

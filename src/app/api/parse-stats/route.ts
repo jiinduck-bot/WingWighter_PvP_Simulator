@@ -540,7 +540,7 @@ export async function POST(req: Request) {
      아이콘 5칸 줄을 찾고 고리 HSV 색과 23종 아이콘 템플릿으로 계열·등급을 덮어쓴다.
      레벨(1~7)도 원본 해상도에서 배지 숫자 픽셀 판독으로 먼저 채우고,
      그래도 빈 칸이 남을 때만 줄 확대 사진을 모델에 보낸다(응답 시간·쿼터 절약). */
-  let vision: { rows: number; corrected: number; levels?: string } | undefined;
+  let vision: { rows: number; corrected: number; levels?: string; nulls?: number } | undefined;
   try {
     const visionRows = await analyzeDroneVision(frames);
     if (visionRows.length) {
@@ -555,10 +555,14 @@ export async function POST(req: Request) {
         }
       }
       const corrected = applyDroneVision(players, visionRows);
+      /* 계열을 못 채운 placeholder 칸(label "") 수 — 5칸 만점 대비 미확인 칸 (UI "k/5칸만 확정") */
+      let nulls = 0;
+      for (const p of players) for (const d of p.hidden?.drones ?? []) for (const q of d.passives) if (!q.label) nulls++;
       vision = {
         rows: visionRows.length,
         corrected,
         ...(rowLevels ? { levels: rowLevels.filter(Boolean).length ? "ok" : "empty" } : { levels: needLevels ? "skipped" : "unneeded" }),
+        ...(nulls ? { nulls } : {}),
       };
       if (corrected) console.log(`[parse-stats] 드론 패시브 픽셀 보정: 줄 ${visionRows.length}개 중 ${corrected}기 덮어씀`);
     }
@@ -572,13 +576,14 @@ export async function POST(req: Request) {
      무료 flash 모델은 육각 테두리 색(등급)·배지 숫자(레벨)는 잘 읽지만, 그림이 같은
      강화/약화 쌍의 화살표 방향을 뒤집어 읽는다(2026-12-17 제보: 센티넬 약화↔강화, 치료 강화↔약화).
      서버에서 아이콘 그림을 확인된 계열 템플릿과 대조해 계열만 덮어쓴다(레벨·등급은 모델 값 유지). */
-  let sentinelVision: { rows: number; corrected: number } | undefined;
+  let sentinelVision: { rows: number; corrected: number; nulls?: number } | undefined;
   try {
     if (players.some((p) => (p.hidden?.sentinelPassives ?? []).length > 0)) {
       const senRows = await analyzeSentinelVision(frames);
       if (senRows.length) {
         const corrected = applySentinelVision(players, senRows);
-        sentinelVision = { rows: senRows.length, corrected };
+        const nulls = senRows.reduce((s, r) => s + r.slots.filter((x) => !x.label).length, 0);
+        sentinelVision = { rows: senRows.length, corrected, ...(nulls ? { nulls } : {}) };
         if (corrected) console.log(`[parse-stats] 센티넬 패시브 픽셀 보정: ${corrected}칸 덮어씀`);
       }
     }

@@ -187,6 +187,55 @@ async function main() {
     check(`최종 (${after})`, after === wantAfter, after);
   }
 
+  /* ── [5] 2026-12-22 19640 영상 센티넬 — 아이콘 덩어리가 상·하로 갈려 중심이 ±11px 어긋나던 사례(F4) ──
+     실제: 격노의 살육 Lv.147 — ①치료 강화 Orange 10 ②치료 약화 Orange 10
+           ③치료 강화 Blue 10 ④치료 강화 Purple 10
+     스샷 19641 모델 오독: ③센티넬 강화 주황 · ④센티넬 약화 보라 → 픽셀이 ③④를 교정 */
+  {
+    const f19640 = path.join("scripts", "fixtures", "19640-sentinel.jpg");
+    if (!fs.existsSync(f19640)) {
+      console.log("\n  skip 19640 센티넬 픽스처 없음");
+    } else {
+      console.log("\n[5] 2026-12-22 19640 영상 센티넬 (격노의 살육 Lv.147) — 4/4칸 정확");
+      const buf = fs.readFileSync(f19640);
+      const res = await sharp(buf)
+        .resize({ width: SENTINEL_VISION_WIDTH })
+        .toColourspace("srgb")
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const rows = detectSentinelRowsFromRgb(res.data, res.info.width, res.info.height);
+      check(`줄 검출 (${rows.length})`, rows.length === 1, String(rows.length));
+      const slots = rows[0]?.slots ?? [];
+      const text = slots.map((x) => `${x.label ?? "-"}/${x.grade ?? "-"}/${x.level ?? "-"}`).join(" · ");
+      check(
+        `4칸 정확: 치료 강화/O/10 · 치료 약화/O/10 · 치료 강화/B/10 · 치료 강화/P/10 (${text})`,
+        text === "치료 강화/Orange/10 · 치료 약화/Orange/10 · 치료 강화/Blue/10 · 치료 강화/Purple/10",
+        text,
+      );
+
+      const visionRows = await analyzeSentinelVision([{ mime: "image/jpeg", data: buf.toString("base64") }]);
+      const player = {
+        hidden: {
+          sentinelPassives: [
+            { label: "치료 강화", grade: "Orange" as const, level: 10 },
+            { label: "치료 약화", grade: "Orange" as const, level: 10 },
+            { label: "센티넬 강화", grade: "Orange" as const, level: 10 },
+            { label: "센티넬 약화", grade: "Purple" as const, level: 10 },
+          ],
+        },
+      };
+      const corrected = applySentinelVision([player], visionRows);
+      const after = player.hidden.sentinelPassives.map((p) => `${p.label}:${p.grade}:${p.level}`).join(" · ");
+      check(`스샷 19641 오독 2칸 교정 (${corrected})`, corrected === 2, String(corrected));
+      check(
+        `최종 (${after})`,
+        after === "치료 강화:Orange:10 · 치료 약화:Orange:10 · 치료 강화:Blue:10 · 치료 강화:Purple:10",
+        after,
+      );
+    }
+  }
+
   console.log(failed === 0 ? "\n결과: 센티넬 패시브 픽셀 판독 전부 통과" : `\n결과: ${failed}건 실패`);  process.exit(failed === 0 ? 0 : 1);
 }
 

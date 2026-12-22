@@ -18,7 +18,7 @@ import {
   saveMyDraft,
   type Draft,
 } from "@/lib/draft";
-import { missingWindowKeys, type ParsedSide, type ParseSuccess } from "@/lib/parse-types";
+import { missingWindowKeys, visionSummary, type ParsedSide, type ParseSuccess } from "@/lib/parse-types";
 import { applyHidden, applySlotAtkTypes } from "@/lib/hidden-apply";
 import { revertSentinelDelta } from "@/lib/sentinel-link";
 
@@ -69,6 +69,8 @@ export default function Simulator() {
   const [enemy, setEnemy] = useState<Draft>(() => emptyDraft("상대"));
   const [missing, setMissing] = useState<{ me: FieldKey[]; enemy: FieldKey[] }>({ me: [], enemy: [] });
   const [hiddenNotes, setHiddenNotes] = useState<{ me: string[]; enemy: string[] }>({ me: [], enemy: [] });
+  /* 2026-12-22 F5: 응답 meta.vision·sentinelVision 픽셀 보정 결과 — 03 숨은 변수 노트에 한 줄로 보여 준다 */
+  const [visionNotes, setVisionNotes] = useState<{ me: string; enemy: string }>({ me: "", enemy: "" });
   /* 판독 콜백이 최신 초안을 보도록 ref 로 따라잡는다 */
   const meRef = useRef(me);
   const enemyRef = useRef(enemy);
@@ -83,13 +85,11 @@ export default function Simulator() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
-  /* ── 첫 방문: 저장된 내 스탯이 있으면 ②부터 ── */
+  /* ── 첫 방문·새로고침: 저장된 내 스탯은 불러오되, 활성 탭은 항상 01 내 스탯으로 시작(2026-12-22 유저 지시) ── */
   useEffect(() => {
     const saved = loadMyDraft();
-    if (saved) {
-      setMe(saved);
-      setStep(2);
-    }
+    if (saved) setMe(saved);
+    setStep(1);
     setHydrated(true);
     fetch("/api/parse-stats")
       .then((r) => r.json())
@@ -138,6 +138,9 @@ export default function Simulator() {
     }
     /* 방금 판독한 쪽을 03 숨은 변수의 기본 탭으로 — 내 스탯을 올렸는데 빈 '상대' 탭이 먼저 보여 누락으로 오해하지 않게 */
     setHiddenTab(target);
+    /* 픽셀 보정 요약(드론 줄·기, 센티넬 줄·칸) — 모델 원값이 그대로 왔는지 사후 추적 가능 */
+    const vs = visionSummary(res.meta);
+    setVisionNotes((prev) => (target === "me" ? { ...prev, me: vs } : { ...prev, enemy: vs }));
   }, []);
 
   const snapshot: FeedbackSnapshot = m
@@ -201,7 +204,7 @@ export default function Simulator() {
               내 ‘속성 정보’ 스샷 2~3장 또는 비교 동영상 1개를 올리면 인게임 ‘속성 정보’ 창의 {WINDOW_KEYS.length}행을
               같은 순서 그대로 채웁니다(1:1). 기혼·센티넬·드론 화면이 함께 있으면 그 이름·레벨도 ③ 숨은 변수에
               채워집니다. 동영상은 원본을 보내지 않고 브라우저에서 화면을 고르게 훑어 장면만 뽑아 읽습니다. 한 번만
-              채우면 다음부터는 ②부터 시작해요.
+              채우면 그 값은 이 기기에 저장되어 다음에도 남습니다.
             </p>
             <ImageDrop
               target="me"
@@ -283,6 +286,12 @@ export default function Simulator() {
             <div className="alert warn" style={{ marginBottom: 8 }}>
               자동 판독에서 이름을 못 맞춘 항목: {[...hiddenNotes.me, ...hiddenNotes.enemy].join(" · ")} — 아래에서 직접
               골라 주세요.
+            </div>
+          )}
+          {(visionNotes.me || visionNotes.enemy) && (
+            <div className="mini" style={{ marginBottom: 8 }}>
+              {visionNotes.me && <div>내 쪽 {visionNotes.me}</div>}
+              {visionNotes.enemy && <div>상대 {visionNotes.enemy}</div>}
             </div>
           )}
           <div className="tabs">

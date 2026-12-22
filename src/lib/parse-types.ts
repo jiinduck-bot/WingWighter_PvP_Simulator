@@ -140,9 +140,16 @@ export interface ParseMeta {
   missing: { self: FieldKey[]; enemy: FieldKey[] };
   ms: number;
   /** 드론 패시브 픽셀 보정(고리 색·아이콘 템플릿) 결과 — 보정한 줄이 있을 때만 */
-  vision?: { rows: number; corrected: number };
+  vision?: {
+    rows: number;
+    corrected: number;
+    /** 줄 확대 레벨 판독 상태: ok(읽음) · empty(빈 응답) · skipped(예산 부족 등) · unneeded(픽셀로 충분) */
+    levels?: string;
+    /** 보정한 드론들에서 계열을 못 채운 칸(placeholder) 수 — 0이면 5/5 확정 */
+    nulls?: number;
+  };
   /** 센티넬 패시브 픽셀 보정(육각 테두리 색·계열 템플릿) 결과 — 보정한 줄이 있을 때만 */
-  sentinelVision?: { rows: number; corrected: number };
+  sentinelVision?: { rows: number; corrected: number; /** 계열을 못 채운 칸 수 */ nulls?: number };
 }
 
 export interface ParseSuccess {
@@ -155,6 +162,23 @@ export interface ParseSuccess {
   triedModels?: string[];
   stats: { self: ParsedSide | null; enemy: ParsedSide | null };
   meta: ParseMeta;
+}
+
+/**
+ * 판독 응답의 픽셀 보정 결과(meta.vision · meta.sentinelVision)를 UI 노트 한 줄로 요약한다(2026-12-22 F5).
+ * 보정이 어느 줄에 몇 칸 적용됐는지, 미확인 칸이 있는지 화면에서 바로 보이게 한다.
+ * (예: "픽셀 보정 — 드론 3줄·3기 보정 · 센티넬 1줄·4칸 보정")
+ */
+export function visionSummary(meta: Pick<ParseMeta, "vision" | "sentinelVision">): string {
+  const v = meta.vision;
+  const s = meta.sentinelVision;
+  const drone = v
+    ? `드론 ${v.rows}줄·${v.corrected}기 보정${v.nulls ? `(미확인 ${v.nulls}칸)` : ""}`
+    : "드론 보정 0줄";
+  const sen = s
+    ? `센티넬 ${s.rows}줄·${s.corrected}칸 보정${s.nulls ? `(미확인 ${s.nulls}칸)` : ""}`
+    : "센티넬 보정 0줄";
+  return `픽셀 보정 — ${drone} · ${sen}`;
 }
 
 export interface ApiError {

@@ -455,7 +455,7 @@ function matchTemplate(
   cx: number,
   cy: number,
   R: number,
-): { id: number | null; label: string | null; score: number; margin: number } {
+): { id: number | null; label: string | null; score: number; margin: number; scaleMargin: number } {
   const { tpl, mask } = getTemplates();
   const scales = [0.94, 0.97, 1.0, 1.03, 1.06];
   const best = new Float32Array(tpl.length);
@@ -477,12 +477,24 @@ function matchTemplate(
       }
     }
   }
+  /*
+   * 2026-12-22 수정(F2): margin 은 "우승 템플릿 − 2등 *다른* 템플릿" 의 계열 간 차이다.
+   * 예전에는 같은 템플릿의 2등 '스케일' 점수와의 차이(스케일 뾰족함)를 margin 으로 썼는데,
+   * 광폭 타격(#15)처럼 같은 템플릿이 스케일 2등이 가까우면(0.944 vs 0.917 → 0.027 < 0.03)
+   * 정답인데도 탈락했다(19640 궁수자리 ④ · 거문고자리 ⑤).
+   * 계열 간 차이(0.944 − 2등 계열 0.885 = 0.059)는 뚜렷하므로 그 값을 문턱으로 쓴다.
+   * 같은 템플릿 2등 스케일 차이는 scaleMargin 으로 따로 남긴다(진단용).
+   */
   let bi = 0;
   let bs = -2;
+  let secondTpl = -2;
   for (let t = 0; t < best.length; t++) {
     if (best[t] > bs) {
+      secondTpl = bs;
       bs = best[t];
       bi = t;
+    } else if (best[t] > secondTpl) {
+      secondTpl = best[t];
     }
   }
   const def = LABEL_BY_ID.get(bi + 1) ?? null;
@@ -490,7 +502,8 @@ function matchTemplate(
     id: bi + 1,
     label: def ? def.ko : null,
     score: Math.round(bs * 1000) / 1000,
-    margin: Math.round((bs - second[bi]) * 1000) / 1000,
+    margin: Math.round((bs - secondTpl) * 1000) / 1000,
+    scaleMargin: Math.round((bs - second[bi]) * 1000) / 1000,
   };
 }
 
@@ -527,7 +540,8 @@ export function detectDronePassiveRowsFromRgb(rgb: Uint8Array | Buffer, W: numbe
       const { x, y } = rc.centers[i];
       const g = detectGrade(rgb, W, H, x, y, rc.r);
       const m = matchTemplate(gray, W, H, x, y, rc.r);
-      const confident = m.score >= 0.62 && m.margin >= 0.03;
+      /* 계열 간 margin 이 뚜렷하면 통과하고, 고득점(0.90+)은 0.02 차이까지 허용한다 */
+      const confident = m.score >= 0.62 && (m.margin >= 0.03 || (m.margin >= 0.02 && m.score >= 0.9));
       if (g.grade) grades++;
       if (g.grade && m.label && confident) {
         labels++;
@@ -793,10 +807,14 @@ function bestAssignment(drones: ParsedHiddenDrone[], rows: DroneVisionRow[]): { 
 /**
  * 모델이 읽은 플레이어의 드론 패시브를 픽셀 판독 결과로 덮어쓴다.
  *
- * - 칸별로 합친다: 픽셀이 이름·등급을 확실히 본 칸은 픽셀 값, 못 본 칸은 모델이 같은 자리에 적은 값을 남긴다.
- *   (한 칸이 에매해도 줄 전체를 버리지 않는다 — 2026-12-17 제보: 4/5로 들어오던 원인)
- * - 레벨은 픽셀 판독이 확실히 읽은 값(슬롯 level)이 있으면 그것, 없으면 모델이 칸 순서대로 읽은 값.
- * - 픽셀이 이름을 준 칸이 3개 이상이면 그 줄을 신뢰하고, 5칸을 넘기지 않는다.
+ * 2026-12-22 수정(F1) — "5칸 고정 골격":
+ * - 픽셀 판독 줄은 항상 5칸이다. 픽셀이 이름을 못 본 칸(label null)은 `continue` 로 버리지 않고
+ *   `label: ""` placeholder 로 남겨 칸 수·순서를 지킨다(5→4 조용한 소실 방지).
+ * - 모델 값(이름·등급·레벨)은 **모델이 정확히 5칸을 준 경우에만** 같은 순번에 합친다.
+ *   모델이 4칸만 주면(1번째 칸을 건너뛰거나 중복 이름으로 4칸이 된 경우) 순번이 한 칸씩 밀려
+ *   엉뚱한 칸에 붙으므로 인덱스 병합을 하지 않는다.
+ * - 예전 `next.length >= 3` 의 조용한 통과는 없앴다 — 줄을 채택하면 항상 5칸 골격을 쓴다.
+ *   (이름을 못 채운 칸 수는 호출부가 meta.vision.nulls 로 남기고 UI 가 "k/5칸만 확정" 으로 보여 준다)
  * @returns 실제로 보정한 드론 수
  */
 export function applyDroneVision(players: { hidden?: { drones?: ParsedHiddenDrone[] } }[], rows: DroneVisionRow[]): number {
@@ -817,23 +835,20 @@ export function applyDroneVision(players: { hidden?: { drones?: ParsedHiddenDron
       const r = avail[row].r;
       const labelled = r.slots.filter((s) => s.label).length;
       if (labelled < 3) continue;
-      const prev = d.passives.slice(0, 5);
-      /* 레벨: 픽셀 판독이 확실히 읽은 칸은 그 값, 아니면 모델이 같은 자리에 적은 값. */
+      const model = d.passives.slice(0, 5);
+      const aligned = model.length === 5;
       const next: ParsedHiddenPassive[] = [];
       for (let i = 0; i < 5; i++) {
         const vs = r.slots[i];
-        const mp = prev[i];
-        const label = vs.label ?? mp?.label ?? null;
-        if (!label) continue;
-        const grade = vs.grade ?? mp?.grade ?? null;
-        const level = vs.level ?? mp?.level ?? null;
+        const mp = aligned ? model[i] : undefined;
+        const label = vs?.label ?? mp?.label ?? "";
+        const grade = vs?.grade ?? mp?.grade ?? null;
+        const level = vs?.level ?? mp?.level ?? null;
         next.push({ label, grade, level });
       }
-      if (next.length >= 3) {
-        d.passives = next;
-        corrected++;
-        usedRows.add(avail[row].i);
-      }
+      d.passives = next;
+      corrected++;
+      usedRows.add(avail[row].i);
     }
   }
   return corrected;

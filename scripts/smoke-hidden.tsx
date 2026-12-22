@@ -15,6 +15,8 @@ import DronePanel from "../src/components/hidden/DronePanel";
 import SentinelPanel from "../src/components/hidden/SentinelPanel";
 import { changeSentinel } from "../src/lib/sentinel-link";
 import { draftToRaw, emptyDraft, loadMyDraft } from "../src/lib/draft";
+import { visionSummary } from "../src/lib/parse-types";
+import Simulator from "../src/components/Simulator";
 
 let failed = 0;
 /** React 가 텍스트 노드 사이에 넣는 `<!-- -->` 를 지워 문장 검사가 되게 한다 */
@@ -159,6 +161,26 @@ check("드론 패널 (패시브 3)", () => {
   if (iSum < 0 || iCd < 0 || iSum < iCd) throw new Error("3기 합산 카드가 마지막 요소가 아님");
   const tail = html.slice(html.indexOf("총 HP"));
   if (tail.length > 400) throw new Error(`3기 합산 카드 뒤에 다른 내용이 남아 있음 (${tail.length}자)`);
+  return html;
+});
+check("드론 패시브 placeholder — 계열 미확인 · 'k/5칸만 확정' 표시 (F3)", () => {
+  const d = emptyDraft("나");
+  d.dronePicks[0] = {
+    id: 8,
+    activeLv: 5,
+    level: 133,
+    star: 24,
+    passives: [
+      { cat: 7, grade: "Orange", level: 4 },
+      { cat: null, grade: "Green", level: 2 },
+      { cat: null, grade: null, level: null },
+    ],
+  };
+  const html = plain(renderToString(React.createElement(DronePanel, { draft: d, onDraft: noop })));
+  if (!html.includes("패시브 1/5칸만 확정")) throw new Error("'k/5칸만 확정' 표시가 없음");
+  if (!html.includes("계열 미확인")) throw new Error("'계열 미확인' 선택지가 없음");
+  if (!html.includes("등급 미확인") || !html.includes("Lv.?")) throw new Error("등급/레벨 미확인 선택지가 없음");
+  if (!html.includes("미확인 — 계열·등급·레벨을 골라 주세요")) throw new Error("미확인 칸 안내가 없음");
   return html;
 });
 check("센티넬 패널 (아크 라이트 · 종류/레벨/패시브)", () => {
@@ -339,8 +361,7 @@ check("로컬 저장값의 패시브 칸 복원", () => {
 });
 
 check("업로드 화면 조건 안내 (해상도 무관·비율/가림 주의)", () => {
-  /* 2026-12-17 유저 요청: 일반 폰은 해상도가 달라도 되고, 넓은 비율·분할/팝업·가림만 경고 */
-  const html = plain(
+  /* 2026-12-17 유저 요청: 일반 폰은 해상도가 달라도 되고, 넓은 비율·분할/팝업·가림만 경고 */  const html = plain(
     renderToString(
       React.createElement(ImageDrop, {
         target: "me",
@@ -366,6 +387,27 @@ check("업로드 화면 조건 안내 (해상도 무관·비율/가림 주의)",
   /* 경고는 짧은 안내 줄이어야 한다 — 큰 alert 박스로 올리지 않는다 */
   if (html.includes("alert warn")) throw new Error("안내가 alert 박스로 렌더됨(과함)");
   return html;
+});
+
+check("첫 화면 기본 탭 = 01 내 스탯 (2026-12-22 유저 지시)", () => {
+  const html = plain(renderToString(React.createElement(Simulator)));
+  if (!/<button[^>]*aria-current="step"[^>]*><b>01<\/b><span>내 스탯<\/span><\/button>/.test(html)) {
+    throw new Error("첫 렌더에서 01 내 스탯 탭이 활성(aria-current=step)이 아님");
+  }
+  if (!html.includes("<i>01</i> 내 스탯") || !html.includes("내 스탯 스샷·영상 올리기")) {
+    throw new Error("01 내 스탯 패널이 기본으로 보이지 않음");
+  }
+  if (html.includes("<i>02</i> 상대 스탯")) throw new Error("첫 화면에 02 상대 스탯 패널이 보임");
+  return html;
+});
+check("픽셀 보정 요약 한 줄 (visionSummary — F5)", () => {
+  const full = visionSummary({ vision: { rows: 3, corrected: 3, levels: "ok" }, sentinelVision: { rows: 1, corrected: 2 } });
+  if (full !== "픽셀 보정 — 드론 3줄·3기 보정 · 센티넬 1줄·2칸 보정") throw new Error(`요약이 다름: ${full}`);
+  const none = visionSummary({});
+  if (none !== "픽셀 보정 — 드론 보정 0줄 · 센티넬 보정 0줄") throw new Error(`미보정 요약이 다름: ${none}`);
+  const partial = visionSummary({ vision: { rows: 3, corrected: 3, nulls: 2 } });
+  if (!partial.includes("미확인 2칸")) throw new Error(`미확인 칸 수가 요약에 없음: ${partial}`);
+  return (full + " | " + none + " | " + partial).repeat(2);
 });
 
 console.log("");

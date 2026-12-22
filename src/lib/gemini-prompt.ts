@@ -748,23 +748,18 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
         passives: [],
       };
       if (Array.isArray(it?.passives)) {
-        const seen = new Set<string>();
+        /* 2026-12-22 수정(F3) — 드론 패시브는 **슬롯 순서 그대로** 최대 5칸을 보존한다.
+           예전에는 같은 이름(pk)이 두 번 오면 두 번째를 조용히 버렸다(비슷한 아이콘 2칸을 같은 이름으로
+           오독하면 5→4칸이 됐다). 이름이 같아도 다른 칸이면 다른 칸으로 둔다.
+           이름이 없어도 등급·레벨이 있으면 빈 이름("") placeholder 로 남긴다. */
         for (const y of it.passives.slice(0, 12)) {
+          if (patch.passives.length >= 5) break;
           const p = y as { label?: unknown; name?: unknown; grade?: unknown; level?: unknown };
           const plabel = labelOf(p, 30);
-          if (!plabel) continue;
-          const pk = nameKey(plabel);
           const grade = pickGrade(p?.grade);
           const level = optInt(p?.level, 1, 7);
-          const prev = patch.passives.find((q) => nameKey(q.label) === pk);
-          if (prev) {
-            if (!prev.grade && grade) prev.grade = grade;
-            if (prev.level === null && level !== null) prev.level = level;
-            continue;
-          }
-          if (seen.has(pk) || patch.passives.length >= 5) continue;
-          seen.add(pk);
-          patch.passives.push({ label: plabel, grade, level });
+          if (!plabel && !grade && level === null) continue;
+          patch.passives.push({ label: plabel ?? "", grade, level });
         }
       }
       const hit = droneAt.get(key);
@@ -777,8 +772,10 @@ export function sanitizeHidden(raw: unknown): ParsedHidden {
         if (cur.atk === null && patch.atk !== null) cur.atk = patch.atk;
         if (cur.hp === null && patch.hp !== null) cur.hp = patch.hp;
         for (const np of patch.passives) {
-          const pk = nameKey(np.label);
-          const prev = cur.passives.find((q) => nameKey(q.label) === pk);
+          /* 프레임마다 반복된 같은 드론은 같은 이름 칸의 빈 등급·레벨만 채우고
+             새 이름만 뒤에 붙인다(빈 이름 placeholder 는 이름으로 못 찾으므로 그대로 채워 넣는다) */
+          const pk = np.label ? nameKey(np.label) : "";
+          const prev = pk ? cur.passives.find((q) => nameKey(q.label) === pk) : undefined;
           if (prev) {
             if (!prev.grade && np.grade) prev.grade = np.grade;
             if (prev.level === null && np.level !== null) prev.level = np.level;

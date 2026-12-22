@@ -85,6 +85,8 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
         const p = picks[slot] ?? emptyDronePick();
         const d = p.id ? DRONE_BY_ID.get(p.id) : null;
         const calc = dronePickStat(p);
+        /* 계열·등급·레벨이 모두 확인된 칸 — 5칸 미달이면 "k/5칸만 확정" 으로 드러낸다 */
+        const confirmed = p.passives.filter((q) => q.cat !== null && q.grade !== null && q.level !== null).length;
         return (
           <div key={slot} className={`slotbox${focusSlot === slot ? " on" : ""}`} onClick={() => setFocusSlot(slot)}>
             <div className="slothead">
@@ -186,17 +188,23 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                 </div>
 
                 <div className="passlist">
+                  {d && confirmed < 5 && (
+                    <div className="mini" style={{ marginBottom: 4 }}>
+                      패시브 {confirmed}/5칸만 확정
+                    </div>
+                  )}
                   {p.passives.map((pp, idx) => {
-                    const fam = PASSIVE_BY_CAT.get(pp.cat);
-                    const row = fam ? passiveRow(fam, pp.grade, pp.level) : null;
+                    const fam = pp.cat === null ? null : PASSIVE_BY_CAT.get(pp.cat);
+                    const row = fam && pp.grade !== null && pp.level !== null ? passiveRow(fam, pp.grade, pp.level) : null;
                     return (
                       <div key={idx} className="passrow">
                         <select
                           className="fld-input"
-                          value={String(pp.cat)}
-                          onChange={(e) => setPassive(slot, idx, { cat: Number(e.target.value) })}
+                          value={pp.cat === null ? "" : String(pp.cat)}
+                          onChange={(e) => setPassive(slot, idx, { cat: e.target.value === "" ? null : Number(e.target.value) })}
                           aria-label={`드론 ${slot + 1} 패시브 ${idx + 1} 계열`}
                         >
+                          <option value="">계열 미확인</option>
                           {WF.passives.map((x) => (
                             <option key={x.cat} value={x.cat}>
                               {passiveName(x.cat, x.name)}
@@ -206,10 +214,15 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                         </select>
                         <select
                           className="fld-input"
-                          value={pp.grade}
-                          onChange={(e) => setPassive(slot, idx, { grade: e.target.value as DronePick["passives"][number]["grade"] })}
+                          value={pp.grade ?? ""}
+                          onChange={(e) =>
+                            setPassive(slot, idx, {
+                              grade: e.target.value === "" ? null : (e.target.value as DronePick["passives"][number]["grade"]),
+                            })
+                          }
                           aria-label={`드론 ${slot + 1} 패시브 ${idx + 1} 등급`}
                         >
+                          <option value="">등급 미확인</option>
                           {PASSIVE_GRADES.map((g) => (
                             <option key={g} value={g}>
                               {PASSIVE_GRADE_KO[g]}
@@ -218,10 +231,11 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                         </select>
                         <select
                           className="fld-input"
-                          value={String(pp.level)}
-                          onChange={(e) => setPassive(slot, idx, { level: Number(e.target.value) })}
+                          value={pp.level === null ? "" : String(pp.level)}
+                          onChange={(e) => setPassive(slot, idx, { level: e.target.value === "" ? null : Number(e.target.value) })}
                           aria-label={`드론 ${slot + 1} 패시브 ${idx + 1} 레벨`}
                         >
+                          <option value="">Lv.?</option>
                           {[1, 2, 3, 4, 5, 6, 7].map((lv) => (
                             <option key={lv} value={lv}>
                               Lv.{lv}
@@ -237,6 +251,7 @@ export default function DronePanel({ draft, onDraft }: { draft: Draft; onDraft: 
                             {row.measured ? " (인게임 실측)" : row.interp ? " (선형 보간 추정)" : ""}
                           </span>
                         )}
+                        {!row && <span className="passval">미확인 — 계열·등급·레벨을 골라 주세요</span>}
                       </div>
                     );
                   })}
