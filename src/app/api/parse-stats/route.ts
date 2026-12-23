@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { SHEET_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
 import type { FieldKey } from "@/lib/fields";
-import { analyzeDroneVision, applyDroneVision, cropPassiveRows } from "@/lib/drone-vision";
-import { analyzeSentinelVision, applySentinelVision } from "@/lib/sentinel-vision";
+import { analyzeDroneVision, applyDroneVision, cropPassiveRows, type DroneVisionRow } from "@/lib/drone-vision";
+import { analyzeSentinelVision, applySentinelVision, type SentinelVisionRow } from "@/lib/sentinel-vision";
+import { decodeVisionFrame } from "@/lib/vision-decode";
 import { MAX_PARSE_IMAGES, missingWindowKeys, type ApiError, type Confidence, type ParseSuccess, type ParsedSide } from "@/lib/parse-types";
 
 export const runtime = "nodejs";
@@ -458,6 +459,44 @@ export async function POST(req: Request) {
   let lastError: { status: number; code: string; message: string } | null = null;
   let picked: { text: string; finishReason: string | null; model: string } | null = null;
 
+  /* ── 세 작업을 동시에 시작 ────────────────────────────────────────────────
+     ① 1차 판독(아래 폴백 루프) ② 드론 패시브 픽셀 보정(+줄 확대 레벨) ③ 센티넬 패시브 픽셀 보정.
+     셋은 서로 독립이라 병렬로 돌린다. 결과 적용·병합 순서는 기존과 100% 동일하게 유지한다.
+     - 프레임 JPEG(600px RGB) 디코드는 한 번만 해서 두 판독이 공유한다.
+     - readRowLevels 는 1차 모델이 확정되기 전이므로 기본 모델(models[0])로 부른다.
+     - 한쪽 예외가 전체를 깨지 않도록 각 작업은 스스로 잡아 결과로 돌려준다. */
+  const decodedFrames = frames.map((f) => decodeVisionFrame(f));
+  const visionImages = frames.map((f, i) => ({ ...f, decoded: decodedFrames[i] }));
+  type DroneWork =
+    | { ok: true; rows: DroneVisionRow[]; rowLevels: (number | null)[][] | null; needLevels: boolean }
+    | { ok: false; error: unknown };
+  const droneTask: Promise<DroneWork> = (async () => {
+    try {
+      const visionRows = await analyzeDroneVision(visionImages);
+      if (!visionRows.length) return { ok: true, rows: visionRows, rowLevels: null, needLevels: false };
+      /* 픽셀 판독이 5칸 레벨을 다 채웠으면 줄 확대 판독을 부를 필요가 없다 */
+      const needLevels = visionRows.some((r) => r.slots.some((s) => s.level === null));
+      const rowLevels = needLevels ? await readRowLevels(apiKey, models[0], frames, visionRows, started) : null;
+      if (rowLevels) {
+        for (let i = 0; i < visionRows.length; i++) {
+          const lv = rowLevels[i];
+          if (!lv) continue;
+          for (let j = 0; j < 5; j++) if (lv[j] != null) visionRows[i].slots[j].level = lv[j];
+        }
+      }
+      return { ok: true, rows: visionRows, rowLevels, needLevels };
+    } catch (e) {
+      return { ok: false, error: e };
+    }
+  })();
+  const sentinelTask: Promise<{ ok: true; rows: SentinelVisionRow[] } | { ok: false; error: unknown }> = (async () => {
+    try {
+      return { ok: true, rows: await analyzeSentinelVision(visionImages) };
+    } catch (e) {
+      return { ok: false, error: e };
+    }
+  })();
+
   /* 앞 모델이 혼잡/미제공이면 다음 후보로 자동 폴백 (전체 55초 예산 안에서) */
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
@@ -542,18 +581,12 @@ export async function POST(req: Request) {
      그래도 빈 칸이 남을 때만 줄 확대 사진을 모델에 보낸다(응답 시간·쿼터 절약). */
   let vision: { rows: number; corrected: number; levels?: string; nulls?: number } | undefined;
   try {
-    const visionRows = await analyzeDroneVision(frames);
+    const drone = await droneTask;
+    if (!drone.ok) throw drone.error;
+    const visionRows = drone.rows;
     if (visionRows.length) {
-      /* 픽셀 판독이 5칸 레벨을 다 채웠으면 줄 확대 판독을 부를 필요가 없다 */
-      const needLevels = visionRows.some((r) => r.slots.some((s) => s.level === null));
-      const rowLevels = needLevels ? await readRowLevels(apiKey, model, frames, visionRows, started) : null;
-      if (rowLevels) {
-        for (let i = 0; i < visionRows.length; i++) {
-          const lv = rowLevels[i];
-          if (!lv) continue;
-          for (let j = 0; j < 5; j++) if (lv[j] != null) visionRows[i].slots[j].level = lv[j];
-        }
-      }
+      const rowLevels = drone.rowLevels;
+      const needLevels = drone.needLevels;
       const corrected = applyDroneVision(players, visionRows);
       /* 계열을 못 채운 placeholder 칸(label "") 수 — 5칸 만점 대비 미확인 칸 (UI "k/5칸만 확정") */
       let nulls = 0;
@@ -579,7 +612,9 @@ export async function POST(req: Request) {
   let sentinelVision: { rows: number; corrected: number; nulls?: number } | undefined;
   try {
     if (players.some((p) => (p.hidden?.sentinelPassives ?? []).length > 0)) {
-      const senRows = await analyzeSentinelVision(frames);
+      const sentinel = await sentinelTask;
+      if (!sentinel.ok) throw sentinel.error;
+      const senRows = sentinel.rows;
       if (senRows.length) {
         const corrected = applySentinelVision(players, senRows);
         const nulls = senRows.reduce((s, r) => s + r.slots.filter((x) => !x.label).length, 0);

@@ -115,6 +115,8 @@ export interface DroneVisionRow {
 export interface VisionImage {
   mime: string;
   data: string;
+  /** 폭 600px sRGB raw RGB 로 미리 디코드한 결과(센티넬 판독과 공유) — 있으면 sharp 디코드를 건너뛴다 */
+  decoded?: { rgb: Buffer; W: number; H: number } | null | Promise<{ rgb: Buffer; W: number; H: number } | null>;
 }
 
 function bilinearGray(gray: Float32Array, W: number, H: number, x: number, y: number): number {
@@ -651,21 +653,30 @@ export async function analyzeDroneVision(images: VisionImage[]): Promise<DroneVi
     let rgb: Buffer;
     let W = 0;
     let H = 0;
-    try {
-      const buf = Buffer.from(images[i].data, "base64");
-      if (!buf.length) continue;
-      const res = await sharp(buf)
-        .resize({ width: VISION_WIDTH })
-        .toColourspace("srgb")
-        .removeAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-      rgb = res.data;
-      W = res.info.width;
-      H = res.info.height;
-      if (res.info.channels < 3) continue;
-    } catch {
-      continue;
+    if (images[i].decoded !== undefined) {
+      /* 호출부가 공유한 600px RGB 버퍼 — 센티넬 판독과 같은 디코드를 한 번만 쓴다 */
+      const d = await images[i].decoded;
+      if (!d) continue;
+      rgb = d.rgb;
+      W = d.W;
+      H = d.H;
+    } else {
+      try {
+        const buf = Buffer.from(images[i].data, "base64");
+        if (!buf.length) continue;
+        const res = await sharp(buf)
+          .resize({ width: VISION_WIDTH })
+          .toColourspace("srgb")
+          .removeAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        rgb = res.data;
+        W = res.info.width;
+        H = res.info.height;
+        if (res.info.channels < 3) continue;
+      } catch {
+        continue;
+      }
     }
     try {
       const rows = detectDronePassiveRowsFromRgb(rgb, W, H);
