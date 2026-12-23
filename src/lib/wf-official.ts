@@ -50,7 +50,7 @@ export interface DroneRider {
   dispel?: number;
   /** 화로자리: 아군 드론 스킬 쿨 −% — 10 (전투 지속) */
   cdCut?: number;
-  /** 사냥꾼·닌자: 자기 드론 스킬 크리율 +%p — 10 */
+  /** 사냥꾼·닌자: 「이 드론의 크리티컬 +%p」 — 10 (그 드론 한정 · 일반공격 · v7.11) */
   critUp?: number;
   /** 사절: 자기 드론 물리 방격 + — 100 */
   physBreak?: number;

@@ -1,5 +1,13 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.10 (v7.9 + 힐 하한 1포인트 통일 · 규격의 별 피해증가 창 · 연소 스택 기준 정정)
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.11 (v7.10 + 닌자·사냥꾼 droneCritUp 오염 제거)
+ *
+ * v7.11(2026-12-23): 19702(에어조던, 닌자 2기) 실측 대조 — 드론 액티브 「이 드론의 크리티컬 +10%」(droneCritUp) 오염 제거 1건.
+ *   ① 구식은 닌자 2기 합산 +20%p 를 critFNorm=1+clamp(spotP+upP)×1.2333(일반) · critFSkill=1+upP×1.2333(스킬) 양쪽에 넣고, 그 critFSkill 이
+ *      dronePassF → droneWFull → burnUnit(연소 도트)까지 번져 B 드론 +27.0% · B 연소 +28.8% · B 총딜 +11.8% 를 만들었다.
+ *      19702 실측: B 드론 일반공격 크리 22/80(27.5% — 약점 정위 평균 22.2% 수준) · 스킬타 크리 0/33 · 연소 도트 크리 0.
+ *   ② `critFSkill = 1`(스킬타·연소는 크리 없음). upP 는 일반공격에만 — wf-engine-link 가 「이 드론 한정」을 보유 기수 평균으로
+ *      넣는다(닌자 2기 → +6.67%p: 기대 28.8% vs 실측 27.5%). 19702 `both` 분기 B 드론·연소·총딜·A 잔존이 실측 쪽으로 수렴.
+ *      드론 패시브(닌자 없음)인 클린 10판은 전 판 불변(회귀 0).
  *
  * v7.10(2026-12-22): 19628(十빨뚜十 vs 林逍遥) 대조에서 확인한 3건 + 드론/연소 계수 분리 1건.
  *   ① 힐 배율 하한 통일 — clamp(…, −0.8, 3.0) 잔재(healBaseMult · sentNet · passiveMult)를 Math.max(0, …) 로(상한 4.0 무변).
@@ -1785,9 +1793,12 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
   const droneTypePct = me.fighterAtkType === "energy" ? me.droneEngPct : me.dronePhysPct;
   const droneCritM = CONST.DRONE_CRIT_BASE + num(me.aquilaCritDmg, 0) / 100 + me.droneCritDmgPct / 100;
   const spotP = clamp(me.droneCritP, 0, 1);
+  /* v7.11: 닌자·사냥꾼 액티브 「이 드론의 크리티컬 +10%」 — 19702 실측: 드론 일반공격 크리 22/80(27.5%) · 스킬타 크리 0/33 · 연소 도트 크리 0.
+     스킬타·연소는 크리티컬이 없으므로 critFSkill(critFNorm 아님)에서 upP 를 제거한다(구식은 스킬 크리 기대계수 1.2467 이 dronePassF→droneWFull→burnUnit 까지 번졌다).
+     upP 는 일반공격에만: 이 드론의 +10%p 이므로 wf-engine-link 가 드론 3기 평균(2기 닌자 = +6.67%p)으로 넣는다. 19702 기대 크리 28.8% vs 실측 27.5%(22/80). */
   const upP = clamp(me.droneCritUp / 100, 0, 1);
   const critFNorm = 1 + clamp(spotP + upP, 0, 1) * Math.max(0, droneCritM - 1);
-  const critFSkill = 1 + upP * Math.max(0, droneCritM - 1);
+  const critFSkill = 1;
   const droneBaseBoost = 1 + me.droneDmgBoost / 100;
   const droneNormalCore = droneBaseBoost * (1 + (me.droneNormalPct + droneTypePct + me.droneTrajPct) / 100) * critFNorm;
   const normalMulEarly = droneNormalCore * (1 + me.droneReloadPct / 100) * (1 + me.droneExpTrajPct / 100);

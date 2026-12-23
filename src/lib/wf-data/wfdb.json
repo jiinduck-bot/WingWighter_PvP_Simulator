@@ -29165,7 +29165,8 @@
        "vals": [
         "17.5%"
        ],
-       "interp": true
+       "interp": false,
+       "measured": true
       },
       {
        "lv": 6,
@@ -30223,7 +30224,8 @@
        "vals": [
         "7.5%"
        ],
-       "interp": true
+       "interp": false,
+       "measured": true
       },
       {
        "lv": 6,

@@ -597,7 +597,7 @@ export interface DroneActivePatch {
   physShield?: number;
   /** 메두사 20 · 기사 10 — 받는 에너지 피해 감소% */
   engShield?: number;
-  /** 사냥꾼·닌자 — 드론 스킬 크리율 +10%p */
+  /** 사냥꾼·닌자 — 「이 드론의 크리티컬 +10%p」(그 드론 한정 · 일반공격 · 3기 평균으로 들어간다: v7.11) */
   droneCritUp?: number;
   /** 사절 — 드론 물리 방격 +100 */
   physBreakFlat?: number;
@@ -611,10 +611,12 @@ export function droneActivePatch(picks: DronePick[]): DroneActivePatch {
   const out: DroneActivePatch = { burnDrones: 0, electricDrones: 0, reflectDrones: 0 };
   let multSum = 0;
   let multN = 0;
+  let droneN = 0;
   for (const pick of picks) {
     if (!pick.id) continue;
     const d = DRONE_BY_ID.get(pick.id);
     if (!d) continue;
+    droneN++;
     const r = droneRider(pick.id);
     if (d.element === "Burning") out.burnDrones++;
     if (d.element === "Electric") out.electricDrones++;
@@ -648,6 +650,10 @@ export function droneActivePatch(picks: DronePick[]): DroneActivePatch {
     if (r.physBreak) out.physBreakFlat = (out.physBreakFlat ?? 0) + r.physBreak;
     if (r.engBreak) out.engBreakFlat = (out.engBreakFlat ?? 0) + r.engBreak;
   }
+  /* v7.11: 「이 드론의 크리티컬 +10%」(사냥꾼 19 · 닌자 27)는 그 드론 자기 한정 — 드론별 패시브(cat13·14 등)처럼
+     보유 기수 평균으로 넣는다(19702 B 닌자 2기 → +6.67%p · 실측 일반타 크리 22/80 = 27.5% vs 약점정위 22.2% + 6.7%p = 28.8%).
+     구식은 합산(+20%p, 3기 전체)·스킬타·연소까지 적용해 드론·연소를 +27~29% 부풀렸다(19702). */
+  if (out.droneCritUp) out.droneCritUp = round2(out.droneCritUp / Math.max(1, droneN));
   if (multN > 0) out.activeMultAvg = round2(multSum / multN);
   return out;
 }
