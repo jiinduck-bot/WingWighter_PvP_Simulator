@@ -1,5 +1,17 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.11 (v7.10 + 닌자·사냥꾼 droneCritUp 오염 제거)
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.12 (v7.11 + 격노의 살육 구사일생 회복의 발동 시점 스택)
+ *
+ * v7.12(2026-12-24): 19850·19863 실전 대조 — 격노의 살육(rage) 「치료 강화 +10%×최대 5중첩」 을 쓰는 구사일생(불사) 회복을
+ *   발동 시점의 실제 중첩으로 계산한다.
+ *   ① 구식: `cdHeal` 를 프로파일에서 정적 `healUpEff(=me.healUp + sent.healUp 50)` 로 미리 계산 → 격노 구사일생이 항상 5중첩(+50%p) 전제.
+ *      19850 B 불사 1,065,425(18.84초) = 0.30×1,233,967×2.8735, 2.8735 = 1+(296.55−149.20+10×4)/100 —
+ *      그 시각까지의 격노 발동은 4.00·8.00·12.00·16.00 4회 = 4중첩. 구식 1,100,760(+3.3%).
+ *   ② `cdHealDyn` — rage(doomStack)만 `(1+(healUp−foe.healDown+10×doomSt)/100) ÷ (1+(healUpEff−foe.healDown)/100)` 비율을 곱한다.
+ *      아크 등 sent.healUp=0 센티넬은 비율 1 이라 불변(19863·19702 불사 −0.13/−0.14% 그대로).
+ *   ③ 19850 `both` 분기 healB 4,031,286 → 3,994,267 (실측 3,594,675 대비 +12.1% → +11.1%) · 다른 13판 무변.
+ *   * 검토 후 변경 없음: `seongsaProb = clamp((burnUp−burnDown)/100, 0, 1)` 은 19702·19705·19850·19863 실측 발동 유무와 일치(연소 틱 법칙
+ *     `0.7×ΣX×(1+0.25F+boost×st)` 는 19850 53/53 · 19863 56/57 틱 0.1% 일치). 오프닝 2타(0.00 전투기·0.16 갑옷) 미채택 · 불사 발동 틱 연소 급감은
+ *     19850 미재현이라 미반영(작업 폴더 `work/v712-verify/report.md`).
  *
  * v7.11(2026-12-23): 19702(에어조던, 닌자 2기) 실측 대조 — 드론 액티브 「이 드론의 크리티컬 +10%」(droneCritUp) 오염 제거 1건.
  *   ① 구식은 닌자 2기 합산 +20%p 를 critFNorm=1+clamp(spotP+upP)×1.2333(일반) · critFSkill=1+upP×1.2333(스킬) 양쪽에 넣고, 그 critFSkill 이
@@ -2713,16 +2725,26 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         dealB += bnB;
         hpA -= bnB;
       };
-      /* 즉시 사망 판정 — HP ≤ 0 이면 같은 틱에 구사일생(cd) 확인, 없으면 그 시각 사망으로 전투 종료 */
+      /* 즉시 사망 판정 — HP ≤ 0 이면 같은 틱에 구사일생(cd) 확인, 없으면 그 시각 사망으로 전투 종료
+         v7.12: 격노의 살육(rage) 구사일생 회복은 **발동 시점의 「치료 강화 +10%」 중첩**을 쓴다.
+         19850 B 불사 1,065,425(18.84초) = 0.30×1,233,967×2.8735, 2.8735 = 1+(296.55−149.20+10×4)/100 —
+         그 시각까지의 격노 발동은 4.00·8.00·12.00·16.00 4회(4중첩). 구식은 프로파일의 정적 최대 5중첩(+50)이라
+         cdHeal 1,100,760(+3.3%) 로 과대했다. 아크 등 sent.healUp=0 센티넬은 비율 1 이라 불변. */
+      const cdHealDyn = (base: number, pf: Profile, side: Side, foe: Side, doom: number) => {
+        if (!pf.doomStack || base <= 0) return base;
+        const stat = Math.max(1e-9, 1 + (pf.healUpEff - foe.healDown) / 100);
+        const now = Math.max(0, 1 + (side.healUp - foe.healDown + 10 * doom) / 100);
+        return base * (now / stat);
+      };
       const checkDeadA = () => {
         if (hpA <= 0) {
-          if (cdA > 0) { hpA = Math.min(A.hp, cdA); healA += hpA; cdA = 0; }
+          if (cdA > 0) { hpA = Math.min(A.hp, cdHealDyn(cdA, pa, A, B, doomStA)); healA += hpA; cdA = 0; }
           else { hpA = 0; deadA = t; }
         }
       };
       const checkDeadB = () => {
         if (hpB <= 0) {
-          if (cdB > 0) { hpB = Math.min(bHpMax, cdB); healB += hpB; cdB = 0; }
+          if (cdB > 0) { hpB = Math.min(bHpMax, cdHealDyn(cdB, pb, B, A, doomStB)); healB += hpB; cdB = 0; }
           else { hpB = 0; deadB = t; }
         }
       };
