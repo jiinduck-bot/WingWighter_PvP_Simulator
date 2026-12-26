@@ -706,7 +706,8 @@ export function dronePassivePatch(picks: DronePick[]): DronePassivePatch {
   const occupied = (picks || []).filter((p) => p.id && DRONE_BY_ID.get(p.id));
   const n = occupied.length;
   if (n === 0) return out;
-  const GLOBAL = new Set([5, 6, 18, 19, 1, 2, 3]);
+  /* v7.13: cat5 「드론 데미지 향상」은 드론 간 합산(같은 드론 안 중복만 max) — 18845→18847 통제 실험(1.12/1.19=0.9412). GLOBAL(max)에서 제외 */
+  const GLOBAL = new Set([6, 18, 19, 1, 2, 3]);
   const PER_DRONE = [9, 10, 11, 12, 13, 14, 15, 17];
   const gmax: Record<number, number> = {};
   const per: Record<number, number[]> = {};
@@ -721,7 +722,10 @@ export function dronePassivePatch(picks: DronePick[]): DronePassivePatch {
       /* cat17 「탄도 개량」은 vals[0]=탄도 수(1), vals[1]=피해 % */
       const v = p.cat === 17 ? NUM(row.vals[1]) : NUM(row.vals[0]);
       if (!(v > 0)) continue;
-      if (GLOBAL.has(p.cat)) {
+      if (p.cat === 5) {
+        byCat[5] = Math.max(byCat[5] ?? 0, v);
+        labels[5] = { name: fam.name, max: Math.max(labels[5]?.max ?? 0, v) };
+      } else if (GLOBAL.has(p.cat)) {
         gmax[p.cat] = Math.max(gmax[p.cat] ?? 0, v);
         labels[p.cat] = { name: fam.name, max: gmax[p.cat] };
       } else if (PER_DRONE.includes(p.cat)) {
@@ -730,12 +734,14 @@ export function dronePassivePatch(picks: DronePick[]): DronePassivePatch {
       }
     }
     for (const cat of PER_DRONE) (per[cat] ??= []).push(byCat[cat] ?? 0);
+    (per[5] ??= []).push(byCat[5] ?? 0);
   }
   const avg = (cat: number) => {
     const a = per[cat] ?? [];
     return a.length ? round2(a.reduce((x, y) => x + y, 0) / a.length) : 0;
   };
-  out.droneDmgBoost = round2(gmax[5] ?? 0);
+  /* v7.13: 같은 드론 내 중복은 max(위 byCat[5]), 드론 간은 합산 */
+  out.droneDmgBoost = round2((per[5] ?? []).reduce((x, y) => x + y, 0));
   out.droneExpTrajPct = round2(gmax[18] ?? 0);
   out.droneExpReloadPct = round2(gmax[19] ?? 0);
   out.droneResistPct = round2(gmax[6] ?? 0);
@@ -752,7 +758,7 @@ export function dronePassivePatch(picks: DronePick[]): DronePassivePatch {
   out.droneTrajPct = avg(17);
   /* 표시용 행 */
   const fmt: [number, string, string][] = [
-    [5, "드론 전체 피해", `+${out.droneDmgBoost}%`],
+    [5, "드론 전체 피해(드론 간 합산)", `+${out.droneDmgBoost}%`],
     [9, "일반 공격 피해(3기 평균)", `+${out.droneNormalPct}%`],
     [10, "일반 공격 물리 피해(3기 평균)", `+${out.dronePhysPct}%`],
     [11, "일반 공격 에너지 피해(3기 평균)", `+${out.droneEngPct}%`],

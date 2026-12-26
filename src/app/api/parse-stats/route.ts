@@ -130,6 +130,8 @@ function toSide(p: SanitizedPlayer): ParsedSide {
     sentinelLabel: p.sentinelLabel,
     /* 5세트 자동 판독 — 진형/장비 세트 화면이 없으면 null */
     set5: p.set5,
+    /* v7.15 5세트 이름 자동 판독 — 정복자면 메인건 ×10 기댓값 자동 ON, 다른 세트면 자동 OFF (미판독 null → 수동 유지) */
+    setName: p.setName ?? null,
     /* 인게임 '속성 정보' 창의 참고 행(PvP 미반영) — 표시·저장용으로 같이 넘긴다 */
     view: p.view ?? null,
     hidden: p.hidden,
@@ -569,7 +571,7 @@ export async function POST(req: Request) {
     .slice(0, 4)
     .map((p) => sanitizePlayer(p as Record<string, unknown>))
     /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
-    .filter((p) => p.cp !== null || p.hp !== null || p.set5 !== null || hasSlotAtkType(p) || hasHidden(p));
+    .filter((p) => p.cp !== null || p.hp !== null || p.set5 !== null || p.setName !== null || hasSlotAtkType(p) || hasHidden(p));
 
   /* 숨은 변수 화면의 닉네임으로 본인/상대 귀속을 바로잡는다 */
   reattributeHidden(players);

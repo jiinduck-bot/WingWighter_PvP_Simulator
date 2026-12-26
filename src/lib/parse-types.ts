@@ -34,6 +34,24 @@ export interface ParsedHiddenDrone {
 
 export type PassiveGradeName = "Green" | "Blue" | "Purple" | "Orange";
 
+/**
+ * 5세트 이름(정복자/파멸자/토르/옵티머스 프라임/메가트론) — v7.15 자동 감지.
+ * 판독 프롬프트·정규화·초안·UI 가 같은 키를 쓴다. 정복자면 메인건 ×10 기댓값을 자동으로 켜고,
+ * 다른 세트면 자동으로 끈다(세트 미판독이면 수동 설정 유지).
+ */
+export const SET_KINDS = ["conqueror", "destroyer", "thor", "optimus", "megatron"] as const;
+export type SetKind = (typeof SET_KINDS)[number];
+export const SET_LABELS: Record<SetKind, string> = {
+  conqueror: "정복자",
+  destroyer: "파멸자",
+  thor: "토르",
+  optimus: "옵티머스 프라임",
+  megatron: "메가트론",
+};
+export function isSetKind(v: unknown): v is SetKind {
+  return typeof v === "string" && (SET_KINDS as readonly string[]).includes(v);
+}
+
 export interface ParsedHidden {
   spirits: ParsedHiddenSpirit[];
   /**
@@ -112,6 +130,11 @@ export interface ParsedSide {
    * null = 진형·세트 화면이 없어 판단 불가 → 수동 설정을 덮어쓰지 않는다.
    */
   set5: boolean | null;
+  /**
+   * 5세트 이름 — set5 와 같은 진형·장비 상세의 'OO 세트(N/5)' 글자에서 판독(v7.15).
+   * null/undefined = 세트 화면이 없거나 이름을 못 읽음 → 수동 설정을 유지한다.
+   */
+  setName?: SetKind | null;
   /**
    * 인게임 '속성 정보' 창의 참고 행(PvP 미반영) 값 — 표시·저장만 한다.
    * 판독하지 못한 행은 null.

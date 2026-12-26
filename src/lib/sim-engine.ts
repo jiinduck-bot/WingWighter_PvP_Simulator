@@ -1,5 +1,18 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.12 (v7.11 + 격노의 살육 구사일생 회복의 발동 시점 스택)
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.15 (v7.13 로컬 + 드론·연소 단일 기준단위 · 정복자 메인건 ×10 기댓값)
+ *
+ * v7.15(2026-12-26, 로컬 전용·미배포): GOLD 8판 이벤트 1:1 역산(work/v715-drone-solve/REPORT.md)의 드론·연소 공식을 이식.
+ *   ① v7.13 의 `dronePassF`(드론 패시브를 일반·스킬에 섞은 스칼라) 폐기 → base = droneWFull ÷ dronePassF.
+ *   ② 스킬 = U_S·activeMult_i·G(n)·defWin — U_S = C_U·base·(1+Σcat5/100)·ΣactiveMult/Σ(activeMult/cd), C_U=0.06220(전역 1개),
+ *      G(n)=1+0.05·min(6,n) (대상 연소 스택 수) — **거문고자리(Lyra) 편성만**, 없으면 G≡1 (19702 B 성장 0 실측).
+ *   ③ 일반타 = U_S·(1+P_own,i)·[t<5초 1+expTraj]·defWin — P_own = 기체별 cat9+cat10/11+cat17 (슬롯 번호 계수 없음),
+ *      크리 배율 2.0 + 그 드론의 cat14 (기체별), 크리 확률은 기체 cat13 + 기수 평균 droneCritUp (v7.11).
+ *   ④ 연소 = U_S·0.7·Σ스택[(1+0.05·스택수)·(1+cat3_slot)·defWin@캐스트]·(1+0.25·flame + seongsaBoost/100·min(5,성사 스택)).
+ *   ⑤ 성사 「열에너지 난류」는 연소 틱에만 작용(스킬 0) — 엔진의 DRONE_STACK 2.7%/스택 항은 v7.15 경로에서 쓰지 않는다.
+ *   ⑥ 정복자(Conqueror) 5/5 메인건 ×10: 실측 k/N = 3/420(GOLD 8) → 메인건 평균 배율 1+(10−1)p (CONQ_MAIN_X10_P).
+ *   * 슬롯별 입력 `droneSlots` 가 없는 입력(구 프리셋·미니앱 미러)은 v7.13 스칼라 경로로 그대로 폴백한다(하위호환).
+ *
+ * v7.13(2026-12-25, 로컬): cat5 드론 간 합산(18845→18847) + DRONE_PUB_K 0.145→0.1365 정규화 · v7.12(2026-12-24): 격노의 살육 구사일생 회복을 발동 시점 「치료 강화」 중첩으로 계산(`cdHealDyn`)
  *
  * v7.12(2026-12-24): 19850·19863 실전 대조 — 격노의 살육(rage) 「치료 강화 +10%×최대 5중첩」 을 쓰는 구사일생(불사) 회복을
  *   발동 시점의 실제 중첩으로 계산한다.
@@ -596,14 +609,35 @@ export const CONST = {
    *        종료 MAE 1.25→1.26s · 총딜A 5.5→6.1% · 총딜B 12.1→13.0% · 총치료A 15.6→4.4%. 0.12는 클린 4사이드
    *        MAE 3.6%까지 닫히지만 종료 MAE 1.53s·총딜A 7.2%로 악화(19050A +24% · 19057B +110%).
    *  droneAtkSum 척도 결합은 기각(10판 잔차와 무상관). */
-  DRONE_PUB_K: 0.145,
-  /** v7.10 연소 채널의 별도 계수 — 드론 계수(DRONE_PUB_K 0.145)와 분리해 연소 채널은 v7.8 보정 기준(0.127)을 유지한다.
+  /* v7.13: cat5 드론 간 합산 확정(18845→18847) 후 A 기준선 12→19(×1.0625) 정규화 — 0.145/1.0625 = 0.1365.
+   *  S0(cat5=sum, 0.145) 잔차 fit 기하 0.1352·중앙 0.1329, 28사이드 0.1396·중앙 0.1362, MAE 격자 최소 0.134(0.134~0.137 평평). */
+  DRONE_PUB_K: 0.1365,
+  /** v7.10 연소 채널의 별도 계수 — 드론 계수(DRONE_PUB_K 0.1365)와 분리해 연소 채널은 v7.8 보정 기준(0.127)을 유지한다.
    *  근거: 13판 관측 종료 시각 절단 채널 잔차에서 드론은 obs/eng 기하평균 A 1.159 · B(양호 9판) 1.167 로 +16% 체계 편향
    *  (7판 첫 스킬 실측 역산 DRONE_PUB_K 0.143), 연소는 구조 수정 후 A 0.95 · B(양호) 1.21 로 방향이 갈려 +16% 를 상속하면
    *  19628 A 연소 +13→+30% · 19514 A +15→+33% 로 과대해진다. */
   BURN_PUB_K: 0.127,
   /** 드론 채널의 공격 척도 — 공개(pvp.html·ox) "총 무기 공격(메인+윙+미사일) 스케일"을 채택 */
   DRONE_USE_ATKAVG: 1,
+  /* ── v7.15 (2026-12-26) 드론·연소 단일 기준단위 — GOLD 8판 이벤트 1:1 역산(work/v715-drone-solve/REPORT.md) ──
+     base = v7.13 droneWFull ÷ dronePassF (드론 패시브를 섞은 dronePassF 폐기)
+     U_S  = C_U · base · (1+Σcat5/100) · ΣactiveMult / Σ(activeMult/cd)   ← 자유상수는 전역 C_U 하나
+     스킬  = U_S·activeMult_i·G(n)·defWin,  G(n)=1+0.05·min(6,n) — 거문고자리(Lyra) 편성이 아니면 G≡1 (19702 B 확인)
+     일반타= U_S·(1+P_own,i)·[t<5초 1+expTraj]·defWin,  P_own = cat9 + cat10/11 + cat17 (기체별) · 크리 ×(2.0+own cat14)
+     연소  = U_S·0.7·Σ스택[(1+0.05·스택수)·(1+cat3_slot)·defWin@캐스트]·(1+0.25·flame + seongsaBoost/100·min(5,스택))
+     성사 「열에너지 난류」는 연소 틱에만 작용(스킬 0). 슬롯별 입력(`droneSlots`)이 없으면 v7.13 스칼라 경로로 폴백한다. */
+  DRONE_V15_ON: 1 as number,
+  /** C_U — 전역 자유상수 1개(16방향 적합, LOOCV 0.06201~0.06233, ±0.25%) */
+  DRONE_V15_U: 0.0622,
+  /** G(n) 성장 +5%/층, 상한 6층 (거문고자리 편성만 — 19702 B 는 성장 0 확인) */
+  DRONE_V15_GROW: 0.05,
+  DRONE_V15_GROW_MAX: 6,
+  /** 정복자(Conqueror) 5/5 메인건 ×10 기대확률 — GOLD 8판 실측 k/N = 3/420 = 0.007143
+   *  (19310 B 8.92s 87,590 · 19514 A 7.56s 65,970 · 19863 B 12.32s 93,390 — 모두 비크리 메인건 정확히 ×10)
+   *  Wilson 95% CI 0.24%~2.08%. 공개 툴팁(data.js Conqueror fighter star skill): Star 14~15 1% · 16 2% · 17 3% · 18 4% · 19~20 5%
+   *  — 전투기 별 단계는 시나리오 입력에 없어 실측 k/N 을 채택. 기댓값 반영 = 메인건 평균 배율 1 + (10−1)·p */
+  CONQ_MAIN_X10_P: 3 / 420,
+  CONQ_MAIN_X10_MULT: 10,
   /** 센티넬 액티브 피해 계수(실측 잔차 보정) — v7.8: 3축·가중 F envW 하강(평균 ×0.73)에 맞춰 재피팅(1.0→1.3) */
   SENT_DMG_K: 1.3,
 } as const;
@@ -754,6 +788,34 @@ export const CD_SLOTS: CdSlot[] = [
 ];
 
 export type NumInput = number | string | null | undefined;
+
+/** v7.15 드론 슬롯 1기 원시 입력(0=레프트·1=디펜더·2=라이트) — 엔진이 v7.15 기준단위 공식을 쓸 때만 채워진다 */
+export interface DroneSlotRaw {
+  /** activeMult — 그 드론 스킬 1발의 액티브 계수 */
+  mult?: NumInput;
+  /** 그 드론 스킬 쿨(초) */
+  cd?: NumInput;
+  /** P_own = cat9 일반 + cat10/11(전투기 속성) + cat17 탄도 (%) */
+  poolPct?: NumInput;
+  /** own cat14 「맹렬한 돌격」 일반 공격 크리티컬 피해 +% */
+  critDmgPct?: NumInput;
+  /** own cat13 「약점 정위」 일반 공격 크리티컬 확률 +% */
+  critPct?: NumInput;
+  /** own cat12 「정밀 타격」 일반 공격 명중 +% */
+  precisionPct?: NumInput;
+  /** own cat15 「빠른 재장전」 일반 공격 속도 +% */
+  reloadPct?: NumInput;
+}
+/** v7.15 정규화된 슬롯 정보 */
+export interface DroneSlotInfo {
+  mult: number;
+  cd: number;
+  poolPct: number;
+  critDmgPct: number;
+  critPct: number;
+  precisionPct: number;
+  reloadPct: number;
+}
 
 export interface RawSide {
   name?: string;
@@ -914,6 +976,14 @@ export interface RawSide {
   cerbStack?: NumInput;
   /** 연소 드론의 적 반사층 해제 확률(0~1) */
   dispel?: NumInput;
+  /* ── v7.15 드론·연소 기준단위 ──
+     `droneSlots` 가 있으면 v7.15 공식(U_S·activeMult·G(n) / 슬롯별 일반타 / U_S·0.7 연소)을 쓰고, 없으면 v7.13 스칼라 경로로 폴백한다. */
+  /** 슬롯별(0=레프트·1=디펜더·2=라이트) — activeMult·쿨·P_own(cat9+cat10/11+cat17)·자기 cat14/13/12/15 */
+  droneSlots?: DroneSlotRaw[];
+  /** 편성에 거문고자리(Lyra) 포함 여부 — G(n) 성장 게이트(없으면 G≡1) */
+  droneHasLyra?: NumInput | boolean;
+  /** 정복자 5/5 메인건 ×10 발동 확률(0~1) — 0/미지정이면 미적용. 기대 배율 1+(10−1)·p */
+  conqMainX10P?: NumInput;
   /** 공작자리 — 드론 반사 피해 +%/층 (30) */
   reflectUpDrone?: NumInput;
   /** 극락조자리 — 전투기 최대 HP +%/층 (5) */
@@ -940,8 +1010,8 @@ export interface RawSide {
   droneAtkTotal?: NumInput;
   droneHpTotal?: NumInput;
   /* ── v6.4 드론 패시브 전종(공개 데이터) — `dronePassivePatch`가 채운다 ──
-   * 전역 최고 1개: cat5·18·19·6 / 드론별 평균: cat9~17 / 원소 전용: cat1~3 */
-  /** cat5 「드론 데미지 향상」 — 장착 드론 전체 피해 +%(전역 최고값) */
+   * 전역 최고 1개: cat18·19·6 / 드론별 평균: cat9~17 / 원소 전용: cat1~3 / cat5: 드론 간 합산(같은 드론 max) */
+  /** cat5 「드론 데미지 향상」 — 장착 드론 전체 피해 +%(드론별 max 후 드론 간 합산, v7.13) */
   droneDmgBoost?: NumInput;
   /** cat9 「일반 공격 데미지 증가」 — 드론 일반 공격 피해 +%(3기 평균) */
   droneNormalPct?: NumInput;
@@ -1135,6 +1205,10 @@ export interface Side {
   toadPct: number;
   toadPeriod: number;
   toadMax: number;
+  /* v7.15 드론·연소 기준단위 */
+  droneSlots: DroneSlotInfo[];
+  droneHasLyra: boolean;
+  conqMainX10P: number;
 }
 
 export interface Profile {
@@ -1292,6 +1366,20 @@ export interface Profile {
   shotFight: number;
   fighterRate: number;
   elemDamp: number;
+  /* v7.15 드론·연소 기준단위 — droneV15On=false 면 v7.13 스칼라(dronePassF) 경로 */
+  droneV15On: boolean;
+  /** U_S = C_U·base·(1+Σcat5/100)·ΣactiveMult/Σ(activeMult/cd) */
+  droneV15U: number;
+  /** Σ(activeMult/cd) — 스킬 초당 배율 */
+  droneV15RateAll: number;
+  /** 편성에 거문고자리(Lyra) — G(n) 성장 게이트 */
+  droneV15Lyra: boolean;
+  /** 첫 5초 일반타 배율 = 1 + cat18(전역 최고)/100 */
+  droneV15EarlyTraj: number;
+  /** 슬롯별 일반타 인자 — (1+P_own)·크리 기대·명중·공속(첫 5초/이후) */
+  droneV15Slots: { poolMul: number; critF: number; hit: number; earlyRate: number; lateRate: number }[];
+  /** 정복자 5/5 메인건 ×10 기대 배율 1+(10−1)p (미적용 1) */
+  mainX10F: number;
 }
 
 /** 채널별 누적 피해 */
@@ -1568,11 +1656,30 @@ export function norm(raw: RawSide | null | undefined): Side {
     sagSlot: Math.round(num(r.sagSlot, -1)),
     droneBurnBoosts: (r.droneBurnBoosts || []).slice(0, 3).map((x) => Math.max(0, num(x, 0))),
     droneRateAll: Math.max(0, num(r.droneRateAll, 0)),
+    /* v7.15 드론·연소 기준단위 입력 */
+    droneSlots: (Array.isArray(r.droneSlots) ? r.droneSlots : []).slice(0, 3).map((s) => ({
+      mult: Math.max(0, num(s?.mult, 0)),
+      cd: Math.max(1.0, num(s?.cd, 3.0)),
+      poolPct: Math.max(0, num(s?.poolPct, 0)),
+      critDmgPct: Math.max(0, num(s?.critDmgPct, 0)),
+      critPct: clamp(num(s?.critPct, 0), 0, 100),
+      precisionPct: Math.max(0, num(s?.precisionPct, 0)),
+      reloadPct: Math.max(0, num(s?.reloadPct, 0)),
+    })),
+    droneHasLyra: r.droneHasLyra === true || num(r.droneHasLyra, 0) > 0,
+    conqMainX10P: clamp(num(r.conqMainX10P, 0), 0, 1),
   };
 }
 
 export function cloneSide(s: Side): Side {
-  return { ...s, cdSlots: (s.cdSlots || []).slice(), droneCds: (s.droneCds || []).slice(), droneMults: (s.droneMults || []).slice(), droneBurnBoosts: (s.droneBurnBoosts || []).slice() };
+  return {
+    ...s,
+    cdSlots: (s.cdSlots || []).slice(),
+    droneCds: (s.droneCds || []).slice(),
+    droneMults: (s.droneMults || []).slice(),
+    droneBurnBoosts: (s.droneBurnBoosts || []).slice(),
+    droneSlots: (s.droneSlots || []).slice(),
+  };
 }
 
 /** v7.6 방어 격파 배율(무기 모드) — Δ = 방격 − 방어.
@@ -1773,6 +1880,8 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
   ];
   let wRate3 = 0;
   const wShot: Record<"main" | "wing" | "missile", number> = { main: 0, wing: 0, missile: 0 };
+  /* v7.15 정복자 5/5 메인건 ×10 기대 배율 — 0 이면 1(구 프리셋 불변) */
+  const mainX10F = 1 + (CONST.CONQ_MAIN_X10_MULT - 1) * clamp(num(me.conqMainX10P, 0), 0, 1);
   if (!me.fighterOnly) {
     for (const [k, atk, wUp, as, cw, pw, wDown, defK, breakK] of wDefs) {
       if (!(atk > 0)) continue;
@@ -1783,9 +1892,11 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
       /* v7.8: 파멸자(에너지) 오프셋은 **메인건에서만** 관측 — 윙·미사일 1타는 에너지 3면(19156B·19314B·19511B)도
          물리와 같은 잔차(오프셋을 넣으면 에너지가 −4% 과소) → 메인건 채널에만 곱한다. */
       const pariahF = k === "main" && wType === "energy" ? CONST.PARIAH_F : 1;
+      /* v7.15: 정복자 5/5 메인건 ×10 기댓값 — 메인건 평균 배율 1 + (10−1)·p (p=0 이면 정확히 1) */
+      const x10F = k === "main" ? mainX10F : 1;
       const shot =
         atk * cw * pariahF * envW * breakK *
-        shieldOf(wType) *
+        shieldOf(wType) * x10F *
         (1 + clamp(num(wUp, 0), 0, 500) / 100) / (1 + clamp(num(wDown, 0), 0, 90) / 100);
       wShot[k] = shot;
       const cf = k === "main" ? critFMain : k === "wing" ? critFWing : critFMissile;
@@ -1954,8 +2065,33 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
      v7.7~v7.9 는 연소 드론만 나눠 연소 드론이 2기면 ×1.5 · 1기면 ×3 과대했다(19628 B 2기, 19502 B 1기). */
   const burnRateDen = me.droneRateAll > 0 ? Math.max(me.droneRateAll, burnRateSum) : burnRateSum;
   /* v7.8: 연소 스택 X 는 드론 스킬 피해 기준(스킬은 회피 판정 밖) — 명중 인자 제외한 droneWFull 사용 */
-  /* v7.10: 연소 채널 계수 분리 — droneWFull 은 DRONE_PUB_K(0.145) 기준이므로 연소는 BURN_PUB_K(0.127) 비율로 되돌려 쓴다. */
+  /* v7.10: 연소 채널 계수 분리 — droneWFull 은 DRONE_PUB_K(0.1365) 기준이므로 연소는 BURN_PUB_K(0.127) 비율로 되돌려 쓴다. */
   const burnUnit = CONST.BURN_MODEL_ON !== 0 && burnRateDen > 0 && !droneOff ? (SH * droneWFull * (CONST.BURN_PUB_K / CONST.DRONE_PUB_K)) / burnRateDen : 0;
+  /* ── v7.15 드론·연소 단일 기준단위 ──
+     `me.droneSlots`(슬롯별 activeMult·쿨·P_own·cat14/13/12/15)가 있으면 v7.13 의 dronePassF 경로 대신
+     U_S = C_U·base·(1+Σcat5/100)·ΣactiveMult/Σ(activeMult/cd) 를 쓴다(REPORT.md §1). base = droneWFull ÷ dronePassF. */
+  const v15Slots = (me.droneSlots || []).filter((s) => s.mult > 0);
+  const droneV15On = CONST.DRONE_V15_ON !== 0 && !droneOff && atkAvg > 0 && v15Slots.length > 0 && dronePassF > 0;
+  const droneV15RateAll = v15Slots.reduce((s, x) => s + x.mult / x.cd, 0);
+  const droneV15SumMult = v15Slots.reduce((s, x) => s + x.mult, 0);
+  const droneV15U =
+    droneV15On && droneV15RateAll > 0
+      ? CONST.DRONE_V15_U * (droneWFull / dronePassF) * (1 + me.droneDmgBoost / 100) * (droneV15SumMult / droneV15RateAll)
+      : 0;
+  /* 슬롯별 일반타 인자 — P_own 풀 가산 · 크리 기대(2.0+cat14) · 명중(자기 cat12) · 공속(자기 cat15 + 5초 후 cat19 전역최고) */
+  const droneV15Slots = droneV15On
+    ? v15Slots.map((s) => {
+        const critP = clamp(s.critPct / 100 + upP, 0, 1);
+        const critMultV = CONST.DRONE_CRIT_BASE + (s.critDmgPct + num(me.aquilaCritDmg, 0)) / 100;
+        return {
+          poolMul: 1 + s.poolPct / 100,
+          critF: 1 + critP * Math.max(0, critMultV - 1),
+          hit: clamp(hit + s.precisionPct / 100, 0.2, 1),
+          earlyRate: 1 + s.reloadPct / 100,
+          lateRate: 1 + (s.reloadPct + num(me.droneExpReloadPct, 0)) / 100,
+        };
+      })
+    : [];
   return {
     dps: dpsOut,
     dpsW,
@@ -2082,6 +2218,13 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
     healEventW,
     healBaseMultW,
     shieldMult: (1 - me.shield / 100) * (1 - me.gwangryong / 100),
+    droneV15On,
+    droneV15U,
+    droneV15RateAll,
+    droneV15Lyra: me.droneHasLyra,
+    droneV15EarlyTraj: 1 + num(me.droneExpTrajPct, 0) / 100,
+    droneV15Slots,
+    mainX10F,
   };
 }
 
@@ -2374,12 +2517,15 @@ export function burnDistMerge(states: BurnBranch[]): BurnBranch[] {
 }
 /** 캐스트 1회 — 모든 분기에 스택 1개 추가(가중치 (1+0.05×캐스트 시 층)/1.3 × (1+그 드론 Burning Boost),
  *  상한 6, 오래된 것부터 교체). v7.10: growLen = 같은 틱(0.5초) 안 캐스트가 함께 쓰는 틱 시작 스택 수. */
-export function burnDistPush(dist: BurnBranch[], boost = 1, growLen?: number): BurnBranch[] {
+export function burnDistPush(dist: BurnBranch[], boost = 1, growLen?: number, opts?: { normBase?: number; grow?: boolean }): BurnBranch[] {
+  const normBase = opts?.normBase ?? CONST.BURN_STACK_BASE;
+  const grow = opts?.grow ?? true;
   const next: BurnBranch[] = [];
   for (const s of dist) {
     const q = s.q.slice();
     const base = growLen === undefined ? q.length : growLen;
-    const w = ((1 + CONST.BURN_STACK_BONUS * Math.min(CONST.BURN_STACK_MAX, base)) / CONST.BURN_STACK_BASE) * boost;
+    const g = grow ? 1 + CONST.BURN_STACK_BONUS * Math.min(CONST.BURN_STACK_MAX, base) : 1;
+    const w = (g / normBase) * boost;
     q.push(Math.round(w * 10000) / 10000);
     if (q.length > CONST.BURN_STACK_MAX) q.shift();
     next.push({ q, p: s.p });
@@ -2564,7 +2710,8 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           /* v7.10: 같은 틱 안 캐스트는 틱 시작 시점의 스택 수로 성장 가중을 공유한다(19628 A 0.20/0.28/0.36 = ×1.00 셋). */
           const growA = evA.length > 1 && distB.every((s) => s.q.length === distB[0].q.length) ? distB[0].q.length : undefined;
           for (const e of evA) {
-            distB = burnDistPush(distB, 1 + e.boost, growA);
+            /* v7.15: 스택 가중치 (1+0.05·n)·(1+cat3_slot) 정규화 없이 — 성장은 거문고자리 편성만 */
+            distB = burnDistPush(distB, 1 + e.boost, growA, { normBase: pa.droneV15On ? 1 : CONST.BURN_STACK_BASE, grow: pa.droneV15On ? pa.droneV15Lyra : true });
             winB.push(defB * ymA);
             if (winB.length > CONST.BURN_STACK_MAX) winB.shift();
             if (e.sag) flB = Math.min(CONST.BURN_FLAME_MAX, flB + 1);
@@ -2578,7 +2725,7 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           evB.sort((x, y) => x.tau - y.tau);
           const growB = evB.length > 1 && distA.every((s) => s.q.length === distA[0].q.length) ? distA[0].q.length : undefined;
           for (const e of evB) {
-            distA = burnDistPush(distA, 1 + e.boost, growB);
+            distA = burnDistPush(distA, 1 + e.boost, growB, { normBase: pb.droneV15On ? 1 : CONST.BURN_STACK_BASE, grow: pb.droneV15On ? pb.droneV15Lyra : true });
             winA.push(defA * ymB);
             if (winA.length > CONST.BURN_STACK_MAX) winA.shift();
             if (e.sag) flA = Math.min(CONST.BURN_FLAME_MAX, flA + 1);
@@ -2598,6 +2745,9 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         }
         const dyA = 1 + (pa.lyraStack + pa.cerbStack) * bStA / 260 * CONST.SKILL_SHARE;
         const dyB = 1 + (pb.lyraStack + pb.cerbStack) * bStB / 260 * CONST.SKILL_SHARE;
+        /* v7.15 G(n) — 대상에 쌓인 연소 스택 수(그 사이드가 부여)로 성장, 거문고자리(Lyra) 편성만 (19702 B 성장 0 확인) */
+        const g15A = pa.droneV15Lyra ? 1 + CONST.DRONE_V15_GROW * Math.min(CONST.DRONE_V15_GROW_MAX, burnMeanB.len) : 1;
+        const g15B = pb.droneV15Lyra ? 1 + CONST.DRONE_V15_GROW * Math.min(CONST.DRONE_V15_GROW_MAX, burnMeanA.len) : 1;
         /* 반사 층: 반사 드론 보유 수 × 액티브 발동 횟수(최대 3) — v6.4: 19153에서 적 연소 드론의 해제 로그에도
            반사층이 51%(3층)로 유지됨(5.68초 이후 전 구간). 구 dispel 차감은 3층을 1층으로 깎아 반사를 −70%로 만들었다. */
         const rsA = pb.refPct > 0 ? clamp(reflStacks(B.reflectDrones, pb.droneCd, t), 1, CONST.REFLECT_CAP) : 1;
@@ -2625,9 +2775,20 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           const toadA = toadWeaponMul(A, pa, t);
           const drExpA = t < CONST.DRONE_EXP_SEC ? pa.droneEarlyF : 1;
           aw = pa.wRate * toadA * defB * ymA * TICK * grusFA;
-          ad = pa.droneW * drExpA * defB * ymA * orA * drA * dyA * TICK * (1 + CONST.DRONE_STACK * senSt3(A, t)) * grusFA;
+          if (pa.droneV15On) {
+            /* v7.15: 스킬 U_S·Σ(activeMult/cd)·G(n) + 슬롯별 일반타 U_S·(1+P_own)·[첫 5초 1+expTraj]·명중·크리 기대·공속 */
+            const earlyA15 = t < CONST.DRONE_EXP_SEC;
+            const earlyMulA = earlyA15 ? pa.droneV15EarlyTraj : 1;
+            let nrmA = 0;
+            for (const sl of pa.droneV15Slots) {
+              nrmA += sl.poolMul * sl.hit * sl.critF * (earlyA15 ? sl.earlyRate : sl.lateRate);
+            }
+            ad = pa.droneV15U * (pa.droneV15RateAll * g15A + earlyMulA * nrmA) * defB * ymA * orA * drA * grusFA * TICK;
+          } else {
+            ad = pa.droneW * drExpA * defB * ymA * orA * drA * dyA * TICK * (1 + CONST.DRONE_STACK * senSt3(A, t)) * grusFA;
+          }
           ab = CONST.BURN_MODEL_ON !== 0
-            ? pa.burnUnit * CONST.BURN_TICK_K * burnStackB * burnDefB * (1 + CONST.BURN_FLAME_BONUS * flB + (pa.seongsaBoost / 100) * senBurnSt(pa, t)) * TICK
+            ? (pa.droneV15On ? pa.droneV15U : pa.burnUnit) * CONST.BURN_TICK_K * burnStackB * burnDefB * (1 + CONST.BURN_FLAME_BONUS * flB + (pa.seongsaBoost / 100) * senBurnSt(pa, t)) * TICK
             : pa.burnW * bfA * ymA * TICK * senBurnMul(pa, t); /* v7.7 6층 FIFO 스택 · 성사 「열에너지 난류」는 가연성과 같은 가산 층(19156·19314 ×1.0→1.2→1.43→1.60→1.74) */
           asv = 0;
         } else {
@@ -2640,9 +2801,19 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           const toadB = toadWeaponMul(B, pb, t);
           const drExpB = t < CONST.DRONE_EXP_SEC ? pb.droneEarlyF : 1;
           bw = pb.wRate * toadB * defA * ymB * TICK * grusFB * bOverload;
-          bd = pb.droneW * drExpB * defA * ymB * orB * drB * dyB * TICK * (1 + CONST.DRONE_STACK * senSt3(B, t)) * grusFB * bOverload;
+          if (pb.droneV15On) {
+            const earlyB15 = t < CONST.DRONE_EXP_SEC;
+            const earlyMulB = earlyB15 ? pb.droneV15EarlyTraj : 1;
+            let nrmB = 0;
+            for (const sl of pb.droneV15Slots) {
+              nrmB += sl.poolMul * sl.hit * sl.critF * (earlyB15 ? sl.earlyRate : sl.lateRate);
+            }
+            bd = pb.droneV15U * (pb.droneV15RateAll * g15B + earlyMulB * nrmB) * defA * ymB * orB * drB * grusFB * TICK * bOverload;
+          } else {
+            bd = pb.droneW * drExpB * defA * ymB * orB * drB * dyB * TICK * (1 + CONST.DRONE_STACK * senSt3(B, t)) * grusFB * bOverload;
+          }
           bb = CONST.BURN_MODEL_ON !== 0
-            ? pb.burnUnit * CONST.BURN_TICK_K * burnStackA * burnDefA * (1 + CONST.BURN_FLAME_BONUS * flA + (pb.seongsaBoost / 100) * senBurnSt(pb, t)) * TICK
+            ? (pb.droneV15On ? pb.droneV15U : pb.burnUnit) * CONST.BURN_TICK_K * burnStackA * burnDefA * (1 + CONST.BURN_FLAME_BONUS * flA + (pb.seongsaBoost / 100) * senBurnSt(pb, t)) * TICK
             : pb.burnW * bfB * ymB * TICK * senBurnMul(pb, t);
           bsv = 0;
         } else {

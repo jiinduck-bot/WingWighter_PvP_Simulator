@@ -93,6 +93,37 @@ check("5세트 효과 체크박스 — 기본 해제 / true 면 체크", () => {
   if (!/<input[^>]*aria-label="5세트 효과"[^>]*checked=""/.test(onHtml)) throw new Error("set5=true 인데 체크가 안 됨");
   return onHtml;
 });
+check("정복자 자동 감지 한 줄 + ×10 체크박스 (v7.15)", () => {
+  const none = plain(renderToString(React.createElement(HiddenVars, { draft: emptyDraft("나"), onDraft: noop })));
+  if (!none.includes("정복자 자동 감지 없음")) throw new Error("미판독 상태 문구가 없음");
+  if (!/aria-label="정복자 메인건 ×10 기대값"/.test(none)) throw new Error("정복자 ×10 체크박스가 없음");
+  if (/<input[^>]*aria-label="정복자 메인건 ×10 기대값"[^>]*checked=""/.test(none)) throw new Error("기본값인데 체크되어 있음");
+
+  const conq = plain(
+    renderToString(React.createElement(HiddenVars, { draft: { ...emptyDraft("나"), setName: "conqueror", conqX10: true }, onDraft: noop })),
+  );
+  if (!conq.includes("정복자 자동 감지 — 정복자 세트 판독 → 메인건 ×10 자동 적용")) throw new Error("정복자 자동 적용 문구가 없음");
+  if (!/<input[^>]*aria-label="정복자 메인건 ×10 기대값"[^>]*checked=""/.test(conq)) throw new Error("정복자 자동 감지인데 체크가 안 됨");
+
+  const conqOff = plain(
+    renderToString(React.createElement(HiddenVars, { draft: { ...emptyDraft("나"), setName: "conqueror" }, onDraft: noop })),
+  );
+  if (!conqOff.includes("×10 수동 해제됨")) throw new Error("정복자 수동 해제 문구가 없음");
+  if (/<input[^>]*aria-label="정복자 메인건 ×10 기대값"[^>]*checked=""/.test(conqOff)) throw new Error("수동 해제인데 체크되어 있음");
+
+  const other = plain(
+    renderToString(React.createElement(HiddenVars, { draft: { ...emptyDraft("나"), setName: "destroyer" }, onDraft: noop })),
+  );
+  if (!other.includes("파멸자 자동 감지 — 정복자 세트가 아니라 ×10 자동 해제")) throw new Error("다른 세트 자동 해제 문구가 없음");
+  if (/<input[^>]*aria-label="정복자 메인건 ×10 기대값"[^>]*checked=""/.test(other)) throw new Error("파멸자인데 체크되어 있음");
+
+  const thorManual = plain(
+    renderToString(React.createElement(HiddenVars, { draft: { ...emptyDraft("나"), setName: "thor", conqX10: true }, onDraft: noop })),
+  );
+  if (!thorManual.includes("토르 자동 감지") || !thorManual.includes("수동 켬")) throw new Error("토르 + 수동 켬 문구가 없음");
+  if (!/<input[^>]*aria-label="정복자 메인건 ×10 기대값"[^>]*checked=""/.test(thorManual)) throw new Error("수동 켬인데 체크가 안 됨");
+  return conq + other + thorManual;
+});
 check("슬롯별 공격 속성 UI — 전체 기본 + 4슬롯 × 기본(전체)/물리/에너지 · 드론 안내", () => {
   /* 2026-12-19: 진형·장비 상세 자동 판독 값을 수기 확인·수정하는 박스
      2026-12-20: 01·02에 있던 공격 속성 선택을 이 박스의 '전체 기본'으로 이동 */
@@ -333,6 +364,8 @@ check("로컬 저장값의 패시브 칸 복원", () => {
       baselineSentinelPassives: [{ grp: 2, grade: "Orange", level: 10 }],
       sentinelFieldBase: { healUp: "50" },
       set5: true,
+      setName: "conqueror",
+      conqX10: true,
       mainAtkType: "energy",
       wingAtkType: "weird",
     }),
@@ -351,6 +384,8 @@ check("로컬 저장값의 패시브 칸 복원", () => {
     if (d?.sentinelFieldBase?.healUp !== "50") throw new Error("Δ 원본값(fieldBase)이 복원되지 않음");
     /* 2026-12-18: 자동 판독으로 켜진 5세트 토글도 저장·복원된다 */
     if (d?.set5 !== true) throw new Error("5세트 토글 상태가 복원되지 않음");
+    /* 2026-12-26 v7.15: 판독된 세트 이름·정복자 ×10 자동 스위치도 저장·복원된다 */
+    if (d?.setName !== "conqueror" || d?.conqX10 !== true) throw new Error("정복자 자동 감지(setName·conqX10)가 복원되지 않음");
     /* 2026-12-19: 슬롯별 공격 속성도 저장·복원 — 이상한 값은 버리고 필드를 두지 않는다 */
     if (d?.mainAtkType !== "energy") throw new Error("슬롯별 공격 속성(mainAtkType)이 복원되지 않음");
     if (d?.wingAtkType !== undefined || "wingAtkType" in (d ?? {})) throw new Error("이상한 슬롯 값이 남음");

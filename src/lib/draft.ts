@@ -15,6 +15,7 @@ import {
 import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVE_BY_GRP, SENTINEL_PASSIVE_GRADES, SPIRIT_BY_ID, displayName, passiveRow, round2 } from "./wf-db";
 import type { SentinelPassiveGrade } from "./wf-db";
 import { DRONE_STAR_MAX, droneStat, droneTotals, starActiveLv } from "./drone-stats";
+import { isSetKind, type SetKind } from "./parse-types";
 
 export interface Draft {
   name: string;
@@ -41,6 +42,10 @@ export interface Draft {
   cdSlots: [number, number, number];
   /** v6: 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) 효과 — 최종 피해 ×1.30 */
   set5: boolean;
+  /** v7.15: 정복자(Conqueror) 세트 메인건 ×10 기댓값 반영 여부 — 켜면 메인건 평균 배율 1+(10−1)·p (실측 3/420) */
+  conqX10?: boolean;
+  /** v7.15: 판독된 5세트 이름 — 정복자면 conqX10 자동 ON, 다른 세트면 자동 OFF (미판독이면 수동 유지) */
+  setName?: SetKind;
   /** 스타 쟁탈전 방어 아이템 — 임시 스위치(상대 B 숨은 변수창 전용·미검증). 없으면 'none' */
   scrambleItem?: string;
   /**
@@ -93,6 +98,7 @@ export function draftFromRaw(raw: RawSide, fallbackName = ""): Draft {
     Number(raw.cdSlots?.[2] ?? 0),
   ];
   d.set5 = raw.set5 === true || Number(raw.set5) > 0;
+  if (Number(raw.conqMainX10P ?? 0) > 0) d.conqX10 = true;
   const scramble = normalizeScrambleItem(raw.scrambleItem);
   if (scramble !== "none") d.scrambleItem = scramble;
   /* v6.4 슬롯별 속성(선택) — phys/energy 만 옴김 */
@@ -298,6 +304,9 @@ export function draftToRaw(d: Draft): RawSide {
     const slotMult: number[] = [0, 0, 0];
     /* v7.10 연소 채널 — 슬롯별 cat3 「연소 드론 연소 피해 +%」 · 드론 3기 전체 스킬 발동률 Σ(activeMult/cd) */
     const slotBurn: number[] = [0, 0, 0];
+    /* v7.15 드론·연소 기준단위 — 슬롯별 activeMult·쿨·P_own(cat9+cat10/11+cat17)·자기 cat14/13/12/15 */
+    const slotV15: { mult: number; cd: number; poolPct: number; critDmgPct: number; critPct: number; precisionPct: number; reloadPct: number }[] = [];
+    const ft15: AtkType = (d.fighterAtkType ?? d.atkType) === "energy" ? "energy" : "phys";
     let rateAll = 0;
     let sagSlot = -1;
     (d.dronePicks ?? []).slice(0, 3).forEach((pick, slot) => {
@@ -315,9 +324,10 @@ export function draftToRaw(d: Draft): RawSide {
       nDrone++;
       slotCd[slot] = round2(cd);
       const dInfo = DRONE_BY_ID.get(pick.id);
+      let am = 0;
       if (dInfo) {
         const lv = Math.max(1, Math.min(8, pick.activeLv ?? 1));
-        const am = dInfo.activeMults[lv - 1] ?? 0;
+        am = dInfo.activeMults[lv - 1] ?? 0;
         rateAll += am / cd;
         if (dInfo.element === "Burning") {
           slotMult[slot] = am;
@@ -330,6 +340,27 @@ export function draftToRaw(d: Draft): RawSide {
         const row = fam ? passiveRow(fam, p.grade, p.level) : null;
         if (row) slotBurn[slot] = Math.max(slotBurn[slot], Number(String(row.vals[0]).replace(/[^0-9.\-]/g, "")) || 0);
       }
+      /* v7.15: 같은 드론 안 중복은 max — 기체별 패시브(cat 9·10·11·12·13·14·15·17)를 슬롯에 묶어 넘긴다 */
+      const ownCat: Record<number, number> = {};
+      for (const p of pick.passives ?? []) {
+        if (p.cat === null || !p.grade || p.level === null) continue;
+        if (![9, 10, 11, 12, 13, 14, 15, 17].includes(p.cat)) continue;
+        const fam = PASSIVE_BY_CAT.get(p.cat);
+        const row = fam ? passiveRow(fam, p.grade, p.level) : null;
+        if (!row) continue;
+        /* cat17 「탄도 개량」은 vals[1]=피해 % */
+        const v = Number(String(row.vals[p.cat === 17 ? 1 : 0] ?? "").replace(/[^0-9.\-]/g, "")) || 0;
+        if (v > 0) ownCat[p.cat] = Math.max(ownCat[p.cat] ?? 0, v);
+      }
+      slotV15[slot] = {
+        mult: am,
+        cd: round2(cd),
+        poolPct: round2((ownCat[9] ?? 0) + (ft15 === "energy" ? ownCat[11] ?? 0 : ownCat[10] ?? 0) + (ownCat[17] ?? 0)),
+        critDmgPct: round2(ownCat[14] ?? 0),
+        critPct: round2(ownCat[13] ?? 0),
+        precisionPct: round2(ownCat[12] ?? 0),
+        reloadPct: round2(ownCat[15] ?? 0),
+      };
     });
     out.droneCd = nDrone > 0 ? Math.max(1.0, round2(base / (rateSum / nDrone))) : Math.max(1.0, round2(base * (1 - Math.min(90, Math.max(0, fornax)) / 100)));
     if (nDrone > 0) {
@@ -338,6 +369,12 @@ export function draftToRaw(d: Draft): RawSide {
       out.sagSlot = sagSlot;
       out.droneBurnBoosts = slotBurn;
       out.droneRateAll = Math.round(rateAll * 10000) / 10000;
+      /* v7.15 슬롯별 입력 — 있으면 엔진이 U_S 기준단위 공식을 쓴다(없으면 v7.13 폴백) */
+      out.droneSlots = [0, 1, 2].map(
+        (i) => slotV15[i] ?? { mult: 0, cd: 3, poolPct: 0, critDmgPct: 0, critPct: 0, precisionPct: 0, reloadPct: 0 },
+      );
+      /* 거문고자리(Lyra, id 8) — G(n) 성장 게이트 */
+      out.droneHasLyra = (d.dronePicks ?? []).slice(0, 3).some((p) => p?.id === 8) ? 1 : 0;
     }
   }
 
@@ -395,8 +432,10 @@ export function draftToRaw(d: Draft): RawSide {
   if (wcRes > 0) out.wingCritRes = wcRes;
   if (sicRes > 0) out.missileCritRes = sicRes;
 
-  /* v6 ① 5세트 — 최종 피해 ×1.30 */
+  /* 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) — 최종 피해 ×1.30 */
   if (d.set5) out.set5 = true;
+  /* v7.15 정복자 5/5 메인건 ×10 기댓값 — 스위치를 켰을 때만 확률을 넘긴다(기본 0 = 미적용) */
+  if (d.conqX10) out.conqMainX10P = CONST.CONQ_MAIN_X10_P;
 
   /* 반사 — v5.3 B5: 반사 딜은 **반사 스킬·드론 보유** 시에만 생긴다.
      v6.4: 드론 rider %(반사 드론 17%/층)가 있으면 그것을 그대로 쓴다 — 19153 반사 = 스킬타×17%×층(소수점 일치).
@@ -660,6 +699,9 @@ function normalize(input: unknown): Draft {
   }
   /* 5세트 토글도 저장·복원한다 — 내 스탯 자동 판독으로 켜진 값이 새로고침 뒤 풀리지 않게 */
   if (o.set5 === true) d.set5 = true;
+  if (o.conqX10 === true) d.conqX10 = true;
+  /* v7.15: 판독된 세트 이름 — 자동 감지 표시를 새로고침 뒤에도 유지한다(conqX10 은 위에서 복원) */
+  if (isSetKind(o.setName)) d.setName = o.setName;
   /* 스타 쟁탈전 방어 아이템(임시 스위치) — B 전용이지만 저장값에 있으면 복원해 둔다 */
   const scramble = normalizeScrambleItem(o.scrambleItem);
   if (scramble !== "none") d.scrambleItem = scramble;

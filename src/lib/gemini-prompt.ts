@@ -1,4 +1,4 @@
-import type { ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName } from "./parse-types";
+import type { ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName, SetKind } from "./parse-types";
 import { VIEW_KEYS, type ViewKey } from "./fields";
 import type { SentinelKey } from "./sim-engine";
 
@@ -329,9 +329,9 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   그래도 그림이 조금이라도 헷갈리면 **label 을 null** 로 두세요(추측 금지).
   (등급·레벨이 맞는 것이 계열 이름을 틀리는 것보다 중요합니다.)
 
-## 5세트 효과 (진형 · 장비 상세의 세트 표시) — set5
-플레이어 객체마다 'set5' 를 적으세요. **진형 화면 또는 장비 상세의 '세트 효과' 칸이 실제로 보일 때만** true/false 로 적고,
-그런 화면이 한 장도 없는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만)은 반드시 'set5: null' 입니다.
+## 5세트 효과 (진형 · 장비 상세의 세트 표시) — set5 · setName
+플레이어 객체마다 'set5' 와 'setName' 을 적으세요. **진형 화면 또는 장비 상세의 '세트 효과' 칸이 실제로 보일 때만** true/false·세트 이름을 적고,
+그런 화면이 한 장도 없는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만)은 반드시 'set5: null' · 'setName: null' 입니다.
 스탯·전투력·드론·센티넬만 보고 세트를 짐작하지 마세요.
 
 ■ 판단 근거 (이 두 화면만 봅니다)
@@ -357,6 +357,16 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   ★ '속성 비교' 두 사람 중 누구의 화면인지는 진형·장비 상세 위의 닉네임·전투력으로 맞춰 그 플레이어 객체에 set5 를 적으세요.
     한 사람만 보이면 position "only" 이고, 그 화면은 그 한 사람의 것입니다.
   ★ 여러 장에서 같은 플레이어의 세트 수가 서로 다르면(진형1/2/3 등) 확정하지 말고 null 로 두고 notes 에 한 줄로 밝히세요.
+
+■ 세트 이름 — setName (set5 와 같은 화면에서 함께 읽습니다)
+  값은 "conqueror" | "destroyer" | "thor" | "optimus" | "megatron" | null 중 하나입니다.
+  · 진형 화면의 'OO 세트(N/5)' 글자, 또는 장비 상세의 'OO 세트(N/5)'·'OO 기술 3건 오픈'·'OO 변형 5건 오픈' 글자에 적힌 **세트 이름**을 읽어 옮깁니다.
+    정복자 → "conqueror" · 파멸자 → "destroyer" · 토르 → "thor" · 옵티머스 프라임 → "optimus" · 메가트론 → "megatron"
+    (예: '정복자 세트(5/5)' → setName "conqueror" · set5 true / '파멸자 세트(3/5)' → setName "destroyer" · set5 false)
+  · setName 은 N/5 와 무관하게 세트 이름만 적습니다 — '3/5' 처럼 일부만 장착이어도 이름 글자가 보이면 setName 을 적습니다.
+  · 세트 이름 글자가 없고 아이콘 색·문양만으로 확실하지 않으면 setName 은 null (추측 금지).
+    세트 화면이 한 장도 없는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만)도 setName: null 입니다.
+  · 여러 장에서 같은 플레이어의 세트 이름이 서로 다르면 확정하지 말고 null 로 두고 notes 에 한 줄로 밝히세요.
 
 ## 슬롯별 공격 속성 (mainAtkType · wingAtkType · missileAtkType · fighterAtkType)
 플레이어 객체마다 네 슬롯의 공격 속성을 적으세요.
@@ -504,6 +514,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
 {
   "players": [
     {"position": "left"|"right"|"only", "name": string|null, "set5": true|false|null,
+     "setName": "conqueror"|"destroyer"|"thor"|"optimus"|"megatron"|null,
      "cp": number|null, "hp": number|null, "physBreak": number|null, "physDef": number|null,
      "engBreak": number|null, "engDef": number|null, "acc": number|null, "dodge": number|null,
      "mainAtk": number|null, "wingAtk": number|null, "missileAtk": number|null,
@@ -579,6 +590,27 @@ function pickSet5(v: unknown): boolean | null {
   return null;
 }
 
+/** 세트 이름 별칭 — 영문 키·한글 이름·그 이름이 들어간 'OO 세트(5/5)' 문자열을 모두 받는다 */
+const SET_NAME_WORDS: { kind: SetKind; words: string[] }[] = [
+  { kind: "conqueror", words: ["conqueror", "정복자"] },
+  { kind: "destroyer", words: ["destroyer", "파멸자"] },
+  { kind: "thor", words: ["thor", "토르"] },
+  { kind: "optimus", words: ["optimus", "옵티머스"] },
+  { kind: "megatron", words: ["megatron", "메가트론"] },
+];
+
+/**
+ * 5세트 이름 정규화(v7.15) — "conqueror"·"Conqueror"·"정복자"·"정복자 세트(5/5)" 를 모두 'conqueror' 로.
+ * 세트 이름이 하나도 없거나 두 종류 이상 섞여 있으면 null(추측 금지).
+ */
+export function pickSetName(v: unknown): SetKind | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  if (!s) return null;
+  const hits = Array.from(new Set(SET_NAME_WORDS.filter((x) => x.words.some((w) => s.includes(w))).map((x) => x.kind)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
 function pickAtkType(raw: unknown, label: unknown): "phys" | "energy" | null {
   const s = String(label ?? raw ?? "");
   if (s === "phys" || s === "energy") return s;
@@ -615,6 +647,8 @@ export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
   name?: unknown;
   /** 5세트 자동 판독 — true/false 만 확정, 나머지는 null(수동 설정 유지) */
   set5?: unknown;
+  /** 5세트 이름 자동 판독 — conqueror/destroyer/thor/optimus/megatron 만 확정, 나머지는 null(수동 설정 유지) */
+  setName?: unknown;
   atkType?: unknown;
   atkTypeLabel?: unknown;
   mainAtkType?: unknown;
@@ -850,6 +884,7 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   out.missileAtkType = pickSlotAtkType(src.missileAtkType);
   out.fighterAtkType = pickSlotAtkType(src.fighterAtkType);
   out.set5 = pickSet5(src.set5);
+  out.setName = pickSetName(src.setName);
   out.view = sanitizeView(src.view);
   /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */
   out.hidden = sanitizeHidden(src.hidden);

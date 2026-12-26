@@ -1,6 +1,7 @@
 import type { Draft } from "./draft";
 import { emptyDronePick } from "./draft";
 import type { ParsedSide } from "./parse-types";
+import { isSetKind } from "./parse-types";
 import { matchDrone, matchPassive, matchSentinel, matchSentinelPassive, matchSpirit } from "./wf-match";
 import { engineKeyOfSentinel, type SpiritPick } from "./wf-engine-link";
 import { DRONE_BY_ID, displayName } from "./wf-db";
@@ -141,6 +142,19 @@ export function applySet5(base: Draft, side: Pick<ParsedSide, "set5">): Draft {
 }
 
 /**
+ * 5세트 이름 자동 판독 반영 (v7.15) — 정복자(Conqueror)면 메인건 ×10 기댓값(`conqX10`)을 켜고,
+ * 파멸자·토르 등 명확한 다른 세트면 끈다.
+ * setName 이 null/undefined(진형·장비 세트 화면이 없는 입력)면 수동 토글과 이전 판독값을 그대로 유지한다.
+ */
+export function applySetName(base: Draft, side: Pick<ParsedSide, "setName">): Draft {
+  const name = side.setName;
+  if (!isSetKind(name)) return base;
+  const conq = name === "conqueror";
+  if (base.setName === name && !!base.conqX10 === conq) return base;
+  return { ...base, setName: name, conqX10: conq };
+}
+
+/**
  * 스샷·영상에서 함께 읽힌 기혼·센티넬·드론을 숨은 변수에 채운다.
  *
  * - 드론 성급: 등급·레벨과 표시 공격(또는 표시 HP)이 함께 있으면 `inferDroneStar` 로 역산한다.
@@ -151,11 +165,13 @@ export function applySet5(base: Draft, side: Pick<ParsedSide, "set5">): Draft {
 export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
   /* 5세트 자동 판독 — true/false 로 확인됐을 때만 반영하고 null/undefined 면 수동 설정을 유지한다 */
   const withSet5 = applySet5(base, side);
+  /* v7.15 5세트 이름 — 정복자면 ×10 자동 ON, 다른 세트면 자동 OFF, 미판독이면 수동 유지 */
+  const withSet = applySetName(withSet5, side);
   const h = side.hidden;
   const notes: string[] = [];
-  if (!h) return { draft: withSet5, notes };
+  if (!h) return { draft: withSet, notes };
 
-  const draft: Draft = { ...withSet5, fields: { ...withSet5.fields } };
+  const draft: Draft = { ...withSet, fields: { ...withSet.fields } };
 
   if (h.spirits.length > 0) {
     const picks: SpiritPick[] = [];

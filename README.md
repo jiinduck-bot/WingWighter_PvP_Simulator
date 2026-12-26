@@ -245,6 +245,14 @@ npm run verify:sheet
 적용 플로우(`hidden-apply.ts` `applySet5`): `set5` 가 **true/false 로 확인된 경우에만** 해당 사이드(`me`/`enemy`)의 `Draft.set5` 를
 덮어쓰고, null/undefined 면 사용자가 ③ 숨은 변수에서 수동으로 켜 둔 값을 그대로 둡니다. 저장 초안(`draft.ts normalize`)도 `set5` 를 복원합니다.
 
+**세트 이름(`setName`) 자동 판독 → 정복자 ×10 자동 적용 (v7.15, 2026-12-26)**: 같은 진형·장비 상세 화면의 `OO 세트(N/5)` 글자에서 세트 이름을
+`setName`(`conqueror`/`destroyer`/`thor`/`optimus`/`megatron`)으로 읽어, **정복자면 ③ 숨은 변수의 `정복자 세트 메인건 ×10 기대값`
+(`Draft.conqX10`)을 자동으로 켜고 다른 세트면 자동으로 끕니다**. 세트 화면이 없어 `setName` 이 null 이면 수동 체크박스 값을 그대로 둡니다
+(체크박스로 언제든 수동 해제/선택 가능). `HiddenVars` 상단에 `정복자 자동 감지 — …` 한 줄로 현재 상태를 표시합니다.
+- 정규화 `gemini-prompt.ts` `pickSetName`: 영문 키·한글 이름·`정복자 세트(5/5)` 같은 문자열을 모두 받고, 두 세트가 섞이면 null(추측 금지).
+- 적용 `hidden-apply.ts` `applySetName`. `draftToRaw` 는 `conqX10` 이 켜졌을 때만 `conqMainX10P`(= `CONST.CONQ_MAIN_X10_P` 3/420)를 넘깁니다.
+- 검증: `npm run verify:parse` [17] (실제 영상 19848·19849 A 정복자·B 파멸자 · 19703~19705 B 토르 픽스처) · `npm run verify:ui`.
+
 ### 슬롯별 공격 속성 자동 판독 + 수기 확인 (2026-12-19)
 
 엔진 v6.4 의 슬롯별 속성(`mainAtkType` 메인건 · `wingAtkType` 윙건 · `missileAtkType` 미사일 · `fighterAtkType` 전투기=드론 상속)을
