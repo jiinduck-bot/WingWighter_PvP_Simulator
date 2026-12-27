@@ -1,7 +1,7 @@
 import type { Draft } from "./draft";
 import { emptyDronePick } from "./draft";
 import type { ParsedSide } from "./parse-types";
-import { isSetKind } from "./parse-types";
+import { isMainGrade, isMainGradeYellowOrAbove, isSetKind } from "./parse-types";
 import { matchDrone, matchPassive, matchSentinel, matchSentinelPassive, matchSpirit } from "./wf-match";
 import { engineKeyOfSentinel, type SpiritPick } from "./wf-engine-link";
 import { DRONE_BY_ID, displayName } from "./wf-db";
@@ -142,16 +142,24 @@ export function applySet5(base: Draft, side: Pick<ParsedSide, "set5">): Draft {
 }
 
 /**
- * 5세트 이름 자동 판독 반영 (v7.15) — 정복자(Conqueror)면 메인건 ×10 기댓값(`conqX10`)을 켜고,
- * 파멸자·토르 등 명확한 다른 세트면 끈다.
- * setName 이 null/undefined(진형·장비 세트 화면이 없는 입력)면 수동 토글과 이전 판독값을 그대로 유지한다.
+ * 5세트 이름·주무기 등급 자동 판독 반영 (v7.17, 2026-12-27 유저 지시 — ×10 수동 체크박스 제거)
+ * 정복자(Conqueror) 세트이면서 **주무기(메인건) 테두리 등급이 노랑 이상**(yellow | red | rainbow)일 때만
+ * 메인건 ×10 기댓값(`conqX10`)을 자동으로 켜고, 파랑·보라·다른 세트·미판독은 모두 자동으로 끈다.
+ * 이번 응답에 setName·mainGrade 가 둘 다 없으면(세트·장비 화면이 없는 입력) 이전 판독값을 그대로 유지한다.
+ * setName 이 정복자로 잡혔는데 mainGrade 가 미판독(null)이면 “노란색 이상 인식될 때만” 규칙에 따라 꺼진다.
  */
-export function applySetName(base: Draft, side: Pick<ParsedSide, "setName">): Draft {
-  const name = side.setName;
-  if (!isSetKind(name)) return base;
-  const conq = name === "conqueror";
-  if (base.setName === name && !!base.conqX10 === conq) return base;
-  return { ...base, setName: name, conqX10: conq };
+export function applySetGrade(base: Draft, side: Pick<ParsedSide, "setName" | "mainGrade">): Draft {
+  const nameIn = isSetKind(side.setName) ? side.setName : undefined;
+  const gradeIn = isMainGrade(side.mainGrade) ? side.mainGrade : undefined;
+  if (nameIn === undefined && gradeIn === undefined) return base;
+  const name = nameIn ?? base.setName;
+  const grade = gradeIn ?? base.mainGrade;
+  const conq = name === "conqueror" && isMainGradeYellowOrAbove(grade);
+  if (base.setName === name && base.mainGrade === grade && !!base.conqX10 === conq) return base;
+  const next: Draft = { ...base, conqX10: conq };
+  if (name !== undefined) next.setName = name;
+  if (grade !== undefined) next.mainGrade = grade;
+  return next;
 }
 
 /**
@@ -165,8 +173,8 @@ export function applySetName(base: Draft, side: Pick<ParsedSide, "setName">): Dr
 export function applyHidden(base: Draft, side: ParsedSide): { draft: Draft; notes: string[] } {
   /* 5세트 자동 판독 — true/false 로 확인됐을 때만 반영하고 null/undefined 면 수동 설정을 유지한다 */
   const withSet5 = applySet5(base, side);
-  /* v7.15 5세트 이름 — 정복자면 ×10 자동 ON, 다른 세트면 자동 OFF, 미판독이면 수동 유지 */
-  const withSet = applySetName(withSet5, side);
+  /* v7.17 5세트 이름·주무기 등급 — 정복자 + 주무기 노랑 이상일 때만 ×10 자동 ON, 나머지는 자동 OFF */
+  const withSet = applySetGrade(withSet5, side);
   const h = side.hidden;
   const notes: string[] = [];
   if (!h) return { draft: withSet, notes };

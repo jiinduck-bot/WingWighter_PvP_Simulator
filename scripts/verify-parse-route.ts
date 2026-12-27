@@ -12,7 +12,7 @@
  *  - 400/403/404(계정 미제공) 모델은 지연 없이 건너뛰는지, 폴백 모델의 thinking 분기가 맞는지
  *  - 모든 후보가 혼잡하면 503 busy + 한글 안내를 주는지
  *  - 5세트(set5) 자동 판독 전달·정규화와 수동 설정 보존(2026-12-18)
- *  - 5세트 이름(setName) 자동 판독 → 정복자 ×10 자동 ON · 다른 세트 자동 OFF · 미판독 수동 유지(v7.15, 2026-12-26)
+ *  - 5세트 이름(setName)·주무기 등급(mainGrade) 자동 판독 → 정복자 + 노랑 이상 주무기만 ×10 자동 적용(v7.17, 2026-12-27)
  *  - 판독 누락(창 67행) 계산 — PvP 영향 여부와 무관한 노란 박스 대상
  */
 
@@ -923,15 +923,15 @@ async function main() {
     );
   }
 
-  /* ── 2026-12-26 v7.15 정복자(Conqueror) 세트 자동 감지 → 메인건 ×10 자동 적용 ── */
-  console.log("\n[17] 5세트 이름(setName) 판독 → 정복자 ×10 자동 ON · 다른 세트 자동 OFF · 미판독 수동 유지");
+  /* ── 2026-12-27 v7.17 정복자(Conqueror) 세트 + 주무기 노랑 이상 → 메인건 ×10 자동 적용 (수동 체크박스 제거) ── */
+  console.log("\n[17] 5세트 이름(setName)·주무기 등급(mainGrade) 판독 → 정복자 + 노랑 이상 주무기만 ×10 자동 적용");
   {
-    const { sanitizePlayer, pickSetName } = await import("../src/lib/gemini-prompt");
-    const { applyHidden, applySetName } = await import("../src/lib/hidden-apply");
+    const { sanitizePlayer, pickSetName, pickMainGrade } = await import("../src/lib/gemini-prompt");
+    const { applyHidden, applySetGrade } = await import("../src/lib/hidden-apply");
     const { emptyDraft, draftToRaw, loadMyDraft } = await import("../src/lib/draft");
     const { CONST, norm, profile } = await import("../src/lib/sim-engine");
 
-    /* 프롬프트 — 세트 이름 절차·5종 매핑·출력 키 */
+    /* 프롬프트 — 세트 이름·주무기 등급 절차·매핑·출력 키 */
     useScript({});
     const first = await call([FRAME]);
     check(`HTTP 200 (${first.status})`, first.status === 200, String(first.status));
@@ -947,12 +947,24 @@ async function main() {
         receivedPrompt.includes('"setName": "conqueror"|"destroyer"|"thor"|"optimus"|"megatron"|null'),
       "setName 지시 누락",
     );
+    check(
+      "프롬프트에 mainGrade 절차·5등급 서열·메인건 카드 한정·추측 금지·출력 키",
+      receivedPrompt.includes("■ 주무기 등급 — mainGrade") &&
+        receivedPrompt.includes('"blue" | "purple" | "yellow" | "red" | "rainbow" | null') &&
+        receivedPrompt.includes("파랑(blue) < 보라(purple) < 노랑(yellow) < 빨강(red) < 무지개(rainbow)") &&
+        receivedPrompt.includes("왼쪽 위 메인건 카드") &&
+        receivedPrompt.includes("윙건·미사일·갑옷(방패)·전투기 카드의 테두리는 보지 마세요") &&
+        receivedPrompt.includes("mainGrade 는 null (추측 금지)") &&
+        receivedPrompt.includes('"mainGrade": "blue"|"purple"|"yellow"|"red"|"rainbow"|null'),
+      "mainGrade 지시 누락",
+    );
 
-    /* 실제 영상 19848·19849 — 19849 A(十빨뚜十) 진형 '정복자 세트(5/5)' · 19848 B(山姆大叔Sam) 프로필 '파멸자 세트(5/5)' */
+    /* 실제 영상 19848·19849 — 19849 A(十빨뚜十) 진형 '정복자 세트(5/5)' · 19848 B(山姆大叔Sam) 프로필 '파멸자 세트(5/5)'
+       참고 프레임 profile_A_equip.png 의 A 주무기 카드 테두리는 연보라(보라) → mainGrade "purple" */
     const ans19848 = {
       players: [
-        { position: "left", name: "十빨뚜十", cp: 62_887_404, hp: 1_226_558, set5: true, setName: "정복자 세트(5/5)", atkType: "phys" },
-        { position: "right", name: "山姆大叔Sam", cp: 75_509_832, hp: 1_233_967, set5: true, setName: "파멸자 세트(5/5)", atkType: "energy" },
+        { position: "left", name: "十빨뚜十", cp: 62_887_404, hp: 1_226_558, set5: true, setName: "정복자 세트(5/5)", mainGrade: "보라", atkType: "phys" },
+        { position: "right", name: "山姆大叔Sam", cp: 75_509_832, hp: 1_233_967, set5: true, setName: "파멸자 세트(5/5)", mainGrade: "yellow", atkType: "energy" },
       ],
       confidence: "high",
       screens: ["진형", "속성 비교", "프로필"],
@@ -968,35 +980,33 @@ async function main() {
     const stA = r19848.json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
     check(`19848·19849: A=정복자 → setName conqueror (${String(stA.self?.setName)})`, stA.self?.setName === "conqueror", String(stA.self?.setName));
     check(`19848·19849: B=파멸자 → setName destroyer (${String(stA.enemy?.setName)})`, stA.enemy?.setName === "destroyer", String(stA.enemy?.setName));
+    check(`19848·19849: A 주무기 '보라' → mainGrade purple (${String(stA.self?.mainGrade)})`, stA.self?.mainGrade === "purple", String(stA.self?.mainGrade));
+    check(`19848·19849: B 주무기 'yellow' → mainGrade yellow (${String(stA.enemy?.mainGrade)})`, stA.enemy?.mainGrade === "yellow", String(stA.enemy?.mainGrade));
 
     const applyA = applyHidden(emptyDraft("A"), stA.self as never).draft;
     const applyB = applyHidden(emptyDraft("B"), stA.enemy as never).draft;
     check(
-      `클라이언트: 정복자 A → conqX10 자동 ON (${String(applyA.conqX10)})`,
-      applyA.conqX10 === true && applyA.setName === "conqueror",
-      JSON.stringify({ conqX10: applyA.conqX10, setName: applyA.setName }),
+      `클라이언트: 정복자 A + 주무기 보라 → conqX10 미적용 (${String(applyA.conqX10)})`,
+      applyA.conqX10 === false && applyA.setName === "conqueror" && applyA.mainGrade === "purple",
+      JSON.stringify({ conqX10: applyA.conqX10, setName: applyA.setName, mainGrade: applyA.mainGrade }),
     );
     check(
-      `클라이언트: 파멸자 B → conqX10 자동 OFF (${String(applyB.conqX10)})`,
-      applyB.conqX10 !== true && applyB.setName === "destroyer",
-      JSON.stringify({ conqX10: applyB.conqX10, setName: applyB.setName }),
+      `클라이언트: 파멸자 B + 주무기 노랑 → conqX10 미적용 (${String(applyB.conqX10)})`,
+      applyB.conqX10 === false && applyB.setName === "destroyer" && applyB.mainGrade === "yellow",
+      JSON.stringify({ conqX10: applyB.conqX10, setName: applyB.setName, mainGrade: applyB.mainGrade }),
     );
     const rawApplyA = draftToRaw(applyA) as Record<string, unknown>;
     const rawApplyB = draftToRaw(applyB) as Record<string, unknown>;
-    check(
-      `draftToRaw: 정복자 A → conqMainX10P = 3/420 (${String(rawApplyA.conqMainX10P)})`,
-      rawApplyA.conqMainX10P === CONST.CONQ_MAIN_X10_P,
-      String(rawApplyA.conqMainX10P),
-    );
-    check("draftToRaw: 파멸자 B → conqMainX10P 키 없음", !("conqMainX10P" in rawApplyB), JSON.stringify(rawApplyB.conqMainX10P));
+    check("draftToRaw: 정복자 A + 보라 → conqMainX10P 키 없음", !("conqMainX10P" in rawApplyA), String(rawApplyA.conqMainX10P));
+    check("draftToRaw: 파멸자 B + 노랑 → conqMainX10P 키 없음", !("conqMainX10P" in rawApplyB), String(rawApplyB.conqMainX10P));
     const emptyRaw = draftToRaw(emptyDraft("빈")) as Record<string, unknown>;
     check("draftToRaw: 미판독 기본 초안 → conqMainX10P 키 없음(구 프리셋 불변)", !("conqMainX10P" in emptyRaw), String(emptyRaw.conqMainX10P));
 
-    /* 실제 영상 19703~19705 — 19705 A 정복자 · 19704/19705 B(player1061081) '토르 세트(5/5)' */
+    /* 실제 영상 19703~19705 — 19705 A 정복자(주무기 노랑) · 19704/19705 B(player1061081) '토르 세트(5/5)'(주무기 무지개) */
     const ans19705 = {
       players: [
-        { position: "left", name: "༒빨뚜༒", cp: 62_602_668, hp: 1_246_000, set5: true, setName: "정복자 세트(5/5)", atkType: "phys" },
-        { position: "right", name: "player1061081", cp: 72_023_320, hp: 1_356_000, set5: true, setName: "토르 세트(5/5)", atkType: "energy" },
+        { position: "left", name: "༒빨뚜༒", cp: 62_602_668, hp: 1_246_000, set5: true, setName: "정복자 세트(5/5)", mainGrade: "노란색", atkType: "phys" },
+        { position: "right", name: "player1061081", cp: 72_023_320, hp: 1_356_000, set5: true, setName: "토르 세트(5/5)", mainGrade: "무지개", atkType: "energy" },
       ],
       confidence: "high",
       screens: ["진형", "프로필"],
@@ -1012,13 +1022,66 @@ async function main() {
     const stT = r19705.json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
     check(`19705: A=정복자 → conqueror (${String(stT.self?.setName)})`, stT.self?.setName === "conqueror", String(stT.self?.setName));
     check(`19705: B=토르 → thor (${String(stT.enemy?.setName)})`, stT.enemy?.setName === "thor", String(stT.enemy?.setName));
-    const manualOnDraft = { ...emptyDraft("B"), conqX10: true };
-    const thorApply = applyHidden(manualOnDraft, stT.enemy as never).draft;
+    check(`19705: A 주무기 '노란색' → mainGrade yellow (${String(stT.self?.mainGrade)})`, stT.self?.mainGrade === "yellow", String(stT.self?.mainGrade));
+    check(`19705: B 주무기 '무지개' → mainGrade rainbow (${String(stT.enemy?.mainGrade)})`, stT.enemy?.mainGrade === "rainbow", String(stT.enemy?.mainGrade));
+
+    const applyT = applyHidden(emptyDraft("A"), stT.self as never).draft;
+    const thorApply = applyHidden(emptyDraft("B"), stT.enemy as never).draft;
     check(
-      `클라이언트: 토르 B → 수동 ON 이라도 conqX10 자동 OFF (${String(thorApply.conqX10)})`,
-      thorApply.conqX10 === false && thorApply.setName === "thor",
-      JSON.stringify({ conqX10: thorApply.conqX10, setName: thorApply.setName }),
+      `클라이언트: 정복자 A + 주무기 노랑 → conqX10 자동 ON (${String(applyT.conqX10)})`,
+      applyT.conqX10 === true && applyT.setName === "conqueror" && applyT.mainGrade === "yellow",
+      JSON.stringify({ conqX10: applyT.conqX10, setName: applyT.setName, mainGrade: applyT.mainGrade }),
     );
+    check(
+      `클라이언트: 토르 B + 주무기 무지개 → conqX10 자동 OFF (${String(thorApply.conqX10)})`,
+      thorApply.conqX10 === false && thorApply.setName === "thor" && thorApply.mainGrade === "rainbow",
+      JSON.stringify({ conqX10: thorApply.conqX10, setName: thorApply.setName, mainGrade: thorApply.mainGrade }),
+    );
+    const rawApplyT = draftToRaw(applyT) as Record<string, unknown>;
+    const rawThor = draftToRaw(thorApply) as Record<string, unknown>;
+    check(
+      `draftToRaw: 정복자 + 주무기 노랑 → conqMainX10P = 3/420 (${String(rawApplyT.conqMainX10P)})`,
+      rawApplyT.conqMainX10P === CONST.CONQ_MAIN_X10_P,
+      String(rawApplyT.conqMainX10P),
+    );
+    check("draftToRaw: 토르 + 무지개 → conqMainX10P 키 없음", !("conqMainX10P" in rawThor), JSON.stringify(rawThor.conqMainX10P));
+
+    /* 자동 판정 규칙 — 정복자 + 노랑/빨강/무지개 → true, 정복자 + 파랑/보라/미판독 → false, 비정복자 → false */
+    const parsed = (setName: unknown, mainGrade: unknown) => sanitizePlayer({ position: "only", setName, mainGrade } as never) as never;
+    for (const g of ["yellow", "red", "rainbow"]) {
+      const r = applyHidden(emptyDraft("나"), parsed("conqueror", g)).draft;
+      check(`규칙: 정복자 + ${g} → conqX10 true (${String(r.conqX10)})`, r.conqX10 === true, JSON.stringify({ conqX10: r.conqX10, mainGrade: r.mainGrade }));
+    }
+    const offCases: [unknown, unknown, string][] = [
+      ["conqueror", "blue", "정복자 + 파랑"],
+      ["conqueror", "purple", "정복자 + 보라"],
+      ["conqueror", null, "정복자 + 주무기 미판독(null)"],
+      ["destroyer", "rainbow", "파멸자 + 무지개"],
+      ["thor", "rainbow", "토르 + 무지개"],
+      ["optimus", "yellow", "옵티머스 + 노랑"],
+      ["megatron", "red", "메가트론 + 빨강"],
+      [null, "yellow", "세트 미판독 + 노랑"],
+      [undefined, undefined, "세트·등급 모두 미판독"],
+    ];
+    for (const [s, g, label] of offCases) {
+      const r = applyHidden(emptyDraft("나"), parsed(s, g)).draft;
+      check(`규칙: ${label} → conqX10 미적용 (${String(r.conqX10)})`, r.conqX10 !== true, JSON.stringify({ conqX10: r.conqX10, setName: r.setName, mainGrade: r.mainGrade }));
+    }
+    /* 정복자 + 미판독(null) 케이스는 상태값도 확인 — setName 은 저장, mainGrade 는 없음, conqX10 은 false */
+    {
+      const r = applyHidden(emptyDraft("나"), parsed("conqueror", null)).draft;
+      check(
+        "규칙: 정복자 + 주무기 미판독은 false 로 확정 (수동 토글 없음)",
+        r.conqX10 === false && r.setName === "conqueror" && r.mainGrade === undefined,
+        JSON.stringify({ conqX10: r.conqX10, setName: r.setName, mainGrade: r.mainGrade }),
+      );
+    }
+    /* 이전에 노랑으로 켜졌어도 이번 판독이 정복자+보라면 끈다 */
+    {
+      const on = applyHidden(emptyDraft("나"), parsed("conqueror", "yellow")).draft;
+      const off = applyHidden(on, parsed("conqueror", "purple")).draft;
+      check("규칙: 켜짐 → 다음 판독 정복자+보라 → 꺼짐", on.conqX10 === true && off.conqX10 === false && off.mainGrade === "purple");
+    }
 
     /* 세트 이름만 있는 진형 스샷 플레이어도 버리지 않는다 */
     useScript({
@@ -1040,11 +1103,34 @@ async function main() {
     const onlyEnemy = (onlyRes.json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy;
     check(
       `setName 만 있는 플레이어도 남김 (${String(onlyEnemy?.setName)} · set5 ${String(onlyEnemy?.set5)})`,
-      onlyEnemy?.setName === "conqueror" && onlyEnemy?.set5 === null,
+      onlyEnemy?.setName === "conqueror" && onlyEnemy?.set5 === null && onlyEnemy?.mainGrade === null,
       JSON.stringify(onlyEnemy),
     );
+    /* 주무기 등급만 있는 플레이어도 버리지 않는다 */
+    useScript({
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: {
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ players: [{ position: "only", name: "크리", mainGrade: "red" }], confidence: "medium", screens: ["장비 상세"], notes: "" }) }],
+              },
+              finishReason: "STOP",
+            },
+          ],
+        },
+      }),
+    });
+    const gradeOnlyRes = await call([FRAME]);
+    const gradeOnlyEnemy = (gradeOnlyRes.json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy;
+    check(
+      `mainGrade 만 있는 플레이어도 남김 (${String(gradeOnlyEnemy?.mainGrade)} · setName ${String(gradeOnlyEnemy?.setName)})`,
+      gradeOnlyEnemy?.mainGrade === "red" && gradeOnlyEnemy?.setName === null,
+      JSON.stringify(gradeOnlyEnemy),
+    );
 
-    /* 정규화 — 영문 키·한글 이름·'OO 세트(5/5)' 문자열 허용, 모호한 값은 null */
+    /* 정규화 — setName: 영문 키·한글 이름·'OO 세트(5/5)' 문자열 허용, 모호한 값은 null */
     const cases: [unknown, string | null][] = [
       ["conqueror", "conqueror"],
       ["Conqueror", "conqueror"],
@@ -1072,33 +1158,61 @@ async function main() {
     check("setName 없으면 null", sanitizePlayer({ position: "only" }).setName === null);
     check("setName 정규화는 sanitizePlayer 에서도 적용", sanitizePlayer({ position: "only", setName: "THOR" } as never).setName === "thor");
 
-    /* 클라이언트 적용 — 정복자는 켜고, 다른 세트는 끄고, 미판독(null/undefined)은 수동 토글 유지 */
-    const parsedConq = sanitizePlayer({ position: "only", setName: "conqueror" }) as never;
-    const parsedDes = sanitizePlayer({ position: "only", setName: "destroyer" }) as never;
-    const parsedNull = sanitizePlayer({ position: "only", setName: null }) as never;
-    const parsedMissing = sanitizePlayer({ position: "only" }) as never;
-    const manualOn = { ...emptyDraft("나"), conqX10: true };
-    const manualOff = emptyDraft("나");
-    check("클라이언트: corrupt setName 은 무시", applySetName(emptyDraft("나"), { setName: "weird" as never }).setName === undefined);
-    check("클라이언트: 정복자 → 켜짐", applyHidden(manualOff, parsedConq).draft.conqX10 === true);
-    check("클라이언트: 파멸자 → 수동 ON 이라도 끔", applyHidden(manualOn, parsedDes).draft.conqX10 === false);
-    check("클라이언트: setName=null → 수동 ON 유지", applyHidden(manualOn, parsedNull).draft.conqX10 === true);
-    check("클라이언트: setName=undefined → 수동 ON 유지", applyHidden(manualOn, parsedMissing).draft.conqX10 === true);
-    check("클라이언트: setName=null → 수동 OFF 유지", applyHidden(manualOff, parsedNull).draft.conqX10 !== true);
-    const noHiddenSet = applyHidden(manualOff, { ...(parsedConq as Record<string, unknown>), hidden: undefined } as never);
-    check("hidden 이 없는 진형 스샷도 setName 반영", noHiddenSet.draft.conqX10 === true && noHiddenSet.draft.setName === "conqueror");
+    /* 정규화 — mainGrade: 한/영 등급 이름·별칭·'노란 테두리' 같은 문자열 허용, 모호한 값은 null */
+    const gcases: [unknown, string | null][] = [
+      ["yellow", "yellow"],
+      ["Yellow", "yellow"],
+      ["노랑", "yellow"],
+      ["노란색", "yellow"],
+      ["노란 테두리", "yellow"],
+      ["금색", "yellow"],
+      ["황금", "yellow"],
+      ["gold", "yellow"],
+      ["legendary", "yellow"],
+      ["red", "red"],
+      ["빨강", "red"],
+      ["붉은색", "red"],
+      ["mythic", "red"],
+      ["rainbow", "rainbow"],
+      ["무지개", "rainbow"],
+      ["chromatic", "rainbow"],
+      ["purple", "purple"],
+      ["보라", "purple"],
+      ["epic", "purple"],
+      ["blue", "blue"],
+      ["파랑", "blue"],
+      ["rare", "blue"],
+      ["yellow/red", null],
+      ["maybe", null],
+      ["", null],
+      [null, null],
+      [undefined, null],
+      [3, null],
+    ];
+    for (const [input, want] of gcases) {
+      const got = pickMainGrade(input);
+      check(`pickMainGrade(${JSON.stringify(input)}) = ${String(want)} (${String(got)})`, got === want, String(got));
+    }
+    check("mainGrade 없으면 null", sanitizePlayer({ position: "only" }).mainGrade === null);
+    check("mainGrade 정규화는 sanitizePlayer 에서도 적용", sanitizePlayer({ position: "only", mainGrade: "GOLD" } as never).mainGrade === "yellow");
 
-    /* 수동 오버라이드 — 자동 ON 뒤 체크박스로 끄면 raw 에 conqMainX10P 가 없다 */
-    const overriddenOff = { ...applyA, conqX10: false };
-    check("수동 해제: 정복자여도 conqX10=false 면 raw 키 없음", !("conqMainX10P" in (draftToRaw(overriddenOff) as Record<string, unknown>)));
-    const overriddenOn = { ...applyB, conqX10: true };
-    check(
-      "수동 켬: 다른 세트여도 체크하면 conqMainX10P 넘김",
-      (draftToRaw(overriddenOn) as Record<string, unknown>).conqMainX10P === CONST.CONQ_MAIN_X10_P,
-    );
+    /* 클라이언트 적용 — 이번 판독에 세트·등급 정보가 하나도 없으면(null) 이전 판독 상태를 유지한다 */
+    const parsedNull = sanitizePlayer({ position: "only", setName: null, mainGrade: null }) as never;
+    const parsedMissing = sanitizePlayer({ position: "only" }) as never;
+    const prevOn = { ...applyT };
+    check("클라이언트: corrupt setName 은 무시", applySetGrade(emptyDraft("나"), { setName: "weird" as never }).setName === undefined);
+    check("클라이언트: corrupt mainGrade 는 무시", applySetGrade(emptyDraft("나"), { mainGrade: "weird" as never }).conqX10 === undefined);
+    check("클라이언트: setName=null·mainGrade=null → 이전 ON 유지", applyHidden(prevOn, parsedNull).draft.conqX10 === true);
+    check("클라이언트: setName=undefined·mainGrade=undefined → 이전 ON 유지", applyHidden(prevOn, parsedMissing).draft.conqX10 === true);
+    check("클라이언트: 미판독 → 이전 OFF 유지", applyHidden(emptyDraft("나"), parsedNull).draft.conqX10 !== true);
+    const noHiddenSet = applyHidden(emptyDraft("나"), { ...(parsed("conqueror", "yellow") as Record<string, unknown>), hidden: undefined } as never);
+    check("hidden 이 없는 진형 스샷도 setName·mainGrade 반영", noHiddenSet.draft.conqX10 === true && noHiddenSet.draft.setName === "conqueror" && noHiddenSet.draft.mainGrade === "yellow");
+
+    /* 수동 체크박스 제거 확인 — applyHidden 결과에 수동 토글로 켜는 경로가 없다(파멸자+빨강 → false) */
+    check("클라이언트: 파멸자+빨강은 켜지지 않음", applyHidden(emptyDraft("나"), parsed("destroyer", "red")).draft.conqX10 === false);
 
     /* 엔진 연결 — conqMainX10P 가 profile.mainX10F = 1 + (10−1)·p 로 들어간다 */
-    const meSide = norm({ ...(draftToRaw(applyA) as object), cp: 62_887_404, hp: 1_226_558 } as never);
+    const meSide = norm({ ...(draftToRaw(applyT) as object), cp: 62_602_668, hp: 1_246_000 } as never);
     const foeSide = norm({ ...(draftToRaw(applyB) as object), cp: 75_509_832, hp: 1_233_967 } as never);
     const profX10 = profile(meSide, foeSide);
     check(
@@ -1106,22 +1220,45 @@ async function main() {
       Math.abs(profX10.mainX10F - (1 + 9 * (3 / 420))) < 1e-12,
       String(profX10.mainX10F),
     );
-    const profNo = profile(norm({ ...(draftToRaw(manualOff) as object), cp: 62_887_404, hp: 1_226_558 } as never), foeSide);
+    const profNo = profile(norm({ ...(draftToRaw(emptyDraft("나")) as object), cp: 62_887_404, hp: 1_226_558 } as never), foeSide);
     check(`엔진 mainX10F 미적용 = 1 (${profNo.mainX10F})`, profNo.mainX10F === 1, String(profNo.mainX10F));
 
-    /* 저장·복원 — setName·conqX10 이 새로고침 뒤에도 유지된다 */
+    /* 저장·복원 — setName·mainGrade 로 conqX10 을 다시 계산한다(저장된 conqX10 은 믿지 않음) */
     const store: Record<string, string> = {
-      "wfpvp.me.v1": JSON.stringify({ name: "나", fields: { cp: "62887404", hp: "1226558" }, setName: "conqueror", conqX10: true }),
+      "wfpvp.me.v1": JSON.stringify({ name: "나", fields: { cp: "62887404", hp: "1226558" }, setName: "conqueror", mainGrade: "yellow", conqX10: true }),
     };
     const w = { localStorage: { getItem: (k: string) => store[k] ?? null, setItem: () => {}, removeItem: () => {} } };
     const g = globalThis as unknown as { window?: unknown };
     g.window = w;
     try {
       const saved = loadMyDraft();
-      check("저장값 복원: setName=conqueror · conqX10=true", saved?.setName === "conqueror" && saved?.conqX10 === true, JSON.stringify({ setName: saved?.setName, conqX10: saved?.conqX10 }));
+      check(
+        "저장값 복원: setName=conqueror · mainGrade=yellow → conqX10=true",
+        saved?.setName === "conqueror" && saved?.mainGrade === "yellow" && saved?.conqX10 === true,
+        JSON.stringify({ setName: saved?.setName, mainGrade: saved?.mainGrade, conqX10: saved?.conqX10 }),
+      );
+      /* 구버전(v7.15) 저장값처럼 mainGrade 없이 conqX10=true 만 있으면 → 미판독이므로 false */
+      store["wfpvp.me.v1"] = JSON.stringify({ name: "나", fields: { cp: "62887404", hp: "1226558" }, setName: "conqueror", conqX10: true });
+      const legacy = loadMyDraft();
+      check(
+        "저장값 복원: 구버전 conqX10=true 만 있고 mainGrade 없음 → false",
+        legacy?.setName === "conqueror" && legacy?.conqX10 === false && legacy?.mainGrade === undefined,
+        JSON.stringify({ setName: legacy?.setName, mainGrade: legacy?.mainGrade, conqX10: legacy?.conqX10 }),
+      );
+      store["wfpvp.me.v1"] = JSON.stringify({ name: "나", fields: { cp: "62887404", hp: "1226558" }, setName: "conqueror", mainGrade: "purple", conqX10: true });
+      const purpleSaved = loadMyDraft();
+      check(
+        "저장값 복원: 정복자+보라 → conqX10=false",
+        purpleSaved?.setName === "conqueror" && purpleSaved?.mainGrade === "purple" && purpleSaved?.conqX10 === false,
+        JSON.stringify({ setName: purpleSaved?.setName, mainGrade: purpleSaved?.mainGrade, conqX10: purpleSaved?.conqX10 }),
+      );
       store["wfpvp.me.v1"] = JSON.stringify({ name: "나", fields: { cp: "62887404", hp: "1226558" }, setName: "weird", conqX10: true });
       const bad = loadMyDraft();
-      check("저장값 복원: 이상한 setName 은 버림", bad?.setName === undefined && !("setName" in (bad ?? {})) && bad?.conqX10 === true, JSON.stringify({ setName: bad?.setName, conqX10: bad?.conqX10 }));
+      check(
+        "저장값 복원: 이상한 setName 은 버림 · conqX10=false",
+        bad?.setName === undefined && !("setName" in (bad ?? {})) && bad?.conqX10 === false,
+        JSON.stringify({ setName: bad?.setName, conqX10: bad?.conqX10 }),
+      );
     } finally {
       delete g.window;
     }

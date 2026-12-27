@@ -52,6 +52,28 @@ export function isSetKind(v: unknown): v is SetKind {
   return typeof v === "string" && (SET_KINDS as readonly string[]).includes(v);
 }
 
+/**
+ * 주무기(메인건) 카드 테두리 등급 — v7.17 자동 판독(2026-12-27).
+ * 게임 장비 카드 아래쪽 테두리(하단 띠·밝은 밑줄) 색: 파랑 < 보라 < 노랑 < 빨강 < 무지개.
+ * 정복자 세트 메인건 ×10 은 주무기 등급이 **노랑 이상**(yellow | red | rainbow)일 때만 자동 적용한다.
+ */
+export const MAIN_GRADES = ["blue", "purple", "yellow", "red", "rainbow"] as const;
+export type MainGrade = (typeof MAIN_GRADES)[number];
+export const MAIN_GRADE_LABELS: Record<MainGrade, string> = {
+  blue: "파랑",
+  purple: "보라",
+  yellow: "노랑",
+  red: "빨강",
+  rainbow: "무지개",
+};
+export function isMainGrade(v: unknown): v is MainGrade {
+  return typeof v === "string" && (MAIN_GRADES as readonly string[]).includes(v);
+}
+/** 노랑 이상(노랑·빨강·무지개) — 정복자 주무기 ×10 자동 적용 조건. 미판독(null/undefined)은 false */
+export function isMainGradeYellowOrAbove(g: unknown): boolean {
+  return g === "yellow" || g === "red" || g === "rainbow";
+}
+
 export interface ParsedHidden {
   spirits: ParsedHiddenSpirit[];
   /**
@@ -132,9 +154,15 @@ export interface ParsedSide {
   set5: boolean | null;
   /**
    * 5세트 이름 — set5 와 같은 진형·장비 상세의 'OO 세트(N/5)' 글자에서 판독(v7.15).
-   * null/undefined = 세트 화면이 없거나 이름을 못 읽음 → 수동 설정을 유지한다.
+   * null/undefined = 세트 화면이 없거나 이름을 못 읽음 → ×10 자동 판정에는 세트 미판독으로 취급(v7.17).
    */
   setName?: SetKind | null;
+  /**
+   * 주무기(메인건) 카드 테두리 등급 — 진형 화면 왼쪽 위 메인건 카드(또는 장비 상세의 메인건 카드)의
+   * 아래쪽 테두리 색에서 판독(v7.17, 2026-12-27). blue < purple < yellow < red < rainbow.
+   * null/undefined = 미판독 → 노란색 이상으로 인식되지 않았으므로 ×10 미적용.
+   */
+  mainGrade?: MainGrade | null;
   /**
    * 인게임 '속성 정보' 창의 참고 행(PvP 미반영) 값 — 표시·저장만 한다.
    * 판독하지 못한 행은 null.

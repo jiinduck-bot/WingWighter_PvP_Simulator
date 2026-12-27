@@ -15,7 +15,7 @@ import {
 import { DRONE_BY_ID, PASSIVE_BY_CAT, SENTINEL_BY_ID, SENTINEL_PASSIVE_BY_GRP, SENTINEL_PASSIVE_GRADES, SPIRIT_BY_ID, displayName, passiveRow, round2 } from "./wf-db";
 import type { SentinelPassiveGrade } from "./wf-db";
 import { DRONE_STAR_MAX, droneStat, droneTotals, starActiveLv } from "./drone-stats";
-import { isSetKind, type SetKind } from "./parse-types";
+import { isMainGrade, isMainGradeYellowOrAbove, isSetKind, type MainGrade, type SetKind } from "./parse-types";
 
 export interface Draft {
   name: string;
@@ -42,10 +42,13 @@ export interface Draft {
   cdSlots: [number, number, number];
   /** v6: 5세트(Conqueror/Thor/Destroyer/Optimus/Megatron) 효과 — 최종 피해 ×1.30 */
   set5: boolean;
-  /** v7.15: 정복자(Conqueror) 세트 메인건 ×10 기댓값 반영 여부 — 켜면 메인건 평균 배율 1+(10−1)·p (실측 3/420) */
+  /** v7.15: 정복자(Conqueror) 세트 메인건 ×10 기댓값 반영 여부 — v7.17 자동 판정 전용(수동 체크 없음).
+   * `setName === "conqueror"` 이고 `mainGrade` 가 노랑 이상(yellow | red | rainbow)일 때만 true */
   conqX10?: boolean;
-  /** v7.15: 판독된 5세트 이름 — 정복자면 conqX10 자동 ON, 다른 세트면 자동 OFF (미판독이면 수동 유지) */
+  /** v7.15: 판독된 5세트 이름 — 정복자면 ×10 자동 적용 후보(v7.17) */
   setName?: SetKind;
+  /** v7.17: 판독된 주무기(메인건) 카드 테두리 등급 — 노랑 이상일 때만 ×10 자동 적용 */
+  mainGrade?: MainGrade;
   /** 스타 쟁탈전 방어 아이템 — 임시 스위치(상대 B 숨은 변수창 전용·미검증). 없으면 'none' */
   scrambleItem?: string;
   /**
@@ -699,9 +702,11 @@ function normalize(input: unknown): Draft {
   }
   /* 5세트 토글도 저장·복원한다 — 내 스탯 자동 판독으로 켜진 값이 새로고침 뒤 풀리지 않게 */
   if (o.set5 === true) d.set5 = true;
-  if (o.conqX10 === true) d.conqX10 = true;
-  /* v7.15: 판독된 세트 이름 — 자동 감지 표시를 새로고침 뒤에도 유지한다(conqX10 은 위에서 복원) */
+  /* v7.17: 판독된 세트 이름·주무기 등급을 복원하고, conqX10 은 저장값이 아니라 두 값에서 다시 계산한다
+     (×10 수동 체크박스 없음 — 정복자 세트 + 주무기 노랑 이상일 때만 자동 적용, 미판독은 미적용) */
   if (isSetKind(o.setName)) d.setName = o.setName;
+  if (isMainGrade(o.mainGrade)) d.mainGrade = o.mainGrade;
+  d.conqX10 = d.setName === "conqueror" && isMainGradeYellowOrAbove(d.mainGrade);
   /* 스타 쟁탈전 방어 아이템(임시 스위치) — B 전용이지만 저장값에 있으면 복원해 둔다 */
   const scramble = normalizeScrambleItem(o.scrambleItem);
   if (scramble !== "none") d.scrambleItem = scramble;

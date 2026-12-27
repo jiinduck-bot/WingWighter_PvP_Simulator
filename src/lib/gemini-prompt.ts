@@ -1,4 +1,5 @@
-import type { ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName, SetKind } from "./parse-types";
+import type { MainGrade, ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName, SetKind } from "./parse-types";
+import { MAIN_GRADES } from "./parse-types";
 import { VIEW_KEYS, type ViewKey } from "./fields";
 import type { SentinelKey } from "./sim-engine";
 
@@ -368,6 +369,23 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
     세트 화면이 한 장도 없는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만)도 setName: null 입니다.
   · 여러 장에서 같은 플레이어의 세트 이름이 서로 다르면 확정하지 말고 null 로 두고 notes 에 한 줄로 밝히세요.
 
+■ 주무기 등급 — mainGrade (진형 · 장비 상세의 메인건 카드 테두리)
+  값은 "blue" | "purple" | "yellow" | "red" | "rainbow" | null 중 하나입니다.
+  · 진형 화면의 4부위 장비 카드 중 **왼쪽 위 메인건 카드** 아래쪽의 가로 테두리(카드 하단 띠와 밝은 밑줄) 색을 읽습니다.
+    장비 상세 화면이면 제목이 '메인건'인 카드의 같은 아래쪽 테두리 색입니다.
+    **윙건·미사일·갑옷(방패)·전투기 카드의 테두리는 보지 마세요** — 오직 메인건(주무기) 카드만입니다.
+  · 등급 순서: 파랑(blue) < 보라(purple) < 노랑(yellow) < 빨강(red) < 무지개(rainbow).
+    - blue   : 하늘·파랑빛 테두리 (예: 청록·하늘색 밑줄)
+    - purple : 보라·자주·연보라빛 테두리 (예: 연보라·흰보라 밑줄)
+    - yellow : 노랑·금색·호박빛 테두리 (예: 금색·노란 밑줄)
+    - red    : 빨강·진홍빛 테두리
+    - rainbow: 한 테두리 안에 여러 색이 번지는 무지개빛 테두리
+  · 카드의 밝은 밑줄과 그 위 하단 띠의 색이 서로 비슷합니다. 둘 중 확실한 색으로 판단하세요.
+  · 테두리가 흐리거나 잘려 보이거나, 무기 그림 자체의 색과 헷갈리면 mainGrade 는 null (추측 금지).
+    메인건 카드가 보이지 않는 입력(속성 정보·속성 비교·전투 기록·드론·기혼·센티넬 스샷만)도 mainGrade: null 입니다.
+  · 세트 이름(setName)이 보이지 않아도 메인건 카드 테두리 색이 보이면 mainGrade 는 읽습니다.
+  · 이 값은 '정복자 세트 + 노랑 이상 주무기'에서 메인건 ×10 자동 적용 여부에만 쓰입니다. 확실할 때만 적으세요.
+
 ## 슬롯별 공격 속성 (mainAtkType · wingAtkType · missileAtkType · fighterAtkType)
 플레이어 객체마다 네 슬롯의 공격 속성을 적으세요.
   · mainAtkType = 주무기(메인건) · wingAtkType = 윙건 · missileAtkType = 미사일 · fighterAtkType = 전투기(드론이 이 속성을 상속)
@@ -515,6 +533,7 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   "players": [
     {"position": "left"|"right"|"only", "name": string|null, "set5": true|false|null,
      "setName": "conqueror"|"destroyer"|"thor"|"optimus"|"megatron"|null,
+     "mainGrade": "blue"|"purple"|"yellow"|"red"|"rainbow"|null,
      "cp": number|null, "hp": number|null, "physBreak": number|null, "physDef": number|null,
      "engBreak": number|null, "engDef": number|null, "acc": number|null, "dodge": number|null,
      "mainAtk": number|null, "wingAtk": number|null, "missileAtk": number|null,
@@ -611,6 +630,30 @@ export function pickSetName(v: unknown): SetKind | null {
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** 주무기 테두리 등급 별칭 — 영문 키·한글 색 이름·'노란 테두리' 같은 문자열을 모두 받는다 */
+const MAIN_GRADE_WORDS: { grade: MainGrade; words: string[] }[] = [
+  { grade: "blue", words: ["blue", "rare", "파랑", "파란", "블루"] },
+  { grade: "purple", words: ["purple", "epic", "보라", "퍼플", "자주색"] },
+  { grade: "yellow", words: ["yellow", "gold", "golden", "legendary", "노랑", "노란", "금색", "황금", "금빛"] },
+  { grade: "red", words: ["red", "mythic", "빨강", "빨간", "붉은", "레드"] },
+  { grade: "rainbow", words: ["rainbow", "chromatic", "iridescent", "무지개", "무지개빛"] },
+];
+
+/**
+ * 주무기(메인건) 테두리 등급 정규화 (v7.17, 2026-12-27) —
+ * "yellow"·"노랑"·"노란색"·"금색"·"gold"·"legendary"·"yellow border" 등을 모두 'yellow' 로.
+ * 등급이 없거나 두 등급 이상이 섞여 있으면 null(추측 금지).
+ */
+export function pickMainGrade(v: unknown): MainGrade | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  if (!s) return null;
+  const exact = MAIN_GRADES.find((g) => g === s);
+  if (exact) return exact;
+  const hits = Array.from(new Set(MAIN_GRADE_WORDS.filter((x) => x.words.some((w) => s.includes(w))).map((x) => x.grade)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
 function pickAtkType(raw: unknown, label: unknown): "phys" | "energy" | null {
   const s = String(label ?? raw ?? "");
   if (s === "phys" || s === "energy") return s;
@@ -649,6 +692,8 @@ export interface RawParsedPlayer extends Partial<Record<NumKey, unknown>> {
   set5?: unknown;
   /** 5세트 이름 자동 판독 — conqueror/destroyer/thor/optimus/megatron 만 확정, 나머지는 null(수동 설정 유지) */
   setName?: unknown;
+  /** 주무기(메인건) 테두리 등급 자동 판독 — blue/purple/yellow/red/rainbow 만 확정, 나머지는 null */
+  mainGrade?: unknown;
   atkType?: unknown;
   atkTypeLabel?: unknown;
   mainAtkType?: unknown;
@@ -885,6 +930,7 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   out.fighterAtkType = pickSlotAtkType(src.fighterAtkType);
   out.set5 = pickSet5(src.set5);
   out.setName = pickSetName(src.setName);
+  out.mainGrade = pickMainGrade(src.mainGrade);
   out.view = sanitizeView(src.view);
   /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */
   out.hidden = sanitizeHidden(src.hidden);

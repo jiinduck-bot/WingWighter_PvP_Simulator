@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Draft } from "@/lib/draft";
 import { SCRAMBLE_ITEMS, normalizeScrambleItem, type AtkType } from "@/lib/sim-engine";
-import { SET_LABELS } from "@/lib/parse-types";
+import { MAIN_GRADE_LABELS, SET_LABELS } from "@/lib/parse-types";
 import { setSlotAtkType } from "@/lib/hidden-apply";
 import SentinelPanel from "./hidden/SentinelPanel";
 import SpiritPanel from "./hidden/SpiritPanel";
@@ -42,17 +42,19 @@ interface Props {
   side?: "me" | "enemy";
 }
 
-/** v7.15: 세트 이름 자동 감지 한 줄 — 정복자면 ×10 자동 ON, 다른 세트면 자동 OFF, 미판독이면 수동 유지 */
+/** v7.17: 정복자 주무기 ×10 자동 판정 한 줄 — 수동 체크박스 없음.
+ * 정복자 세트 + 주무기 테두리 노랑 이상(yellow | red | rainbow)일 때만 자동 적용, 나머지는 자동 미적용 */
 function conqAutoLine(d: Draft): string {
+  const gradeTxt = d.mainGrade ? `${MAIN_GRADE_LABELS[d.mainGrade]} 등급` : "등급 미판독";
   if (d.setName === "conqueror") {
     return d.conqX10
-      ? "정복자 자동 감지 — 정복자 세트 판독 → 메인건 ×10 자동 적용"
-      : "정복자 자동 감지 — 정복자 세트 판독 · ×10 수동 해제됨";
+      ? `정복자 주무기 자동 적용 — 정복자 세트 · 주무기 ${gradeTxt} → 메인건 ×10 자동 적용`
+      : `정복자 세트 감지 · 주무기 ${gradeTxt} → ×10 미적용 (노랑 이상에서 자동 적용)`;
   }
   if (d.setName) {
-    return `${SET_LABELS[d.setName]} 자동 감지 — 정복자 세트가 아니라 ×10 자동 해제${d.conqX10 ? " · 수동 켬" : ""}`;
+    return `${SET_LABELS[d.setName]} 세트 감지 → ×10 미적용 (정복자 세트 · 주무기 노랑 이상에서만 자동 적용)`;
   }
-  return "정복자 자동 감지 없음 — 세트 미판독 · 체크박스 수동 설정 유지";
+  return "정복자 주무기 자동 감지 없음 — 세트·주무기 등급 미판독 → ×10 미적용";
 }
 
 /**
@@ -82,18 +84,11 @@ export default function HiddenVars({ draft, onDraft, side = "me" }: Props) {
         </span>
       </label>
 
-      {/* v7.15: 정복자 세트 메인건 ×10 기댓값 — 실측 3/420(0.71%) · 공개 툴팁 Star 14~15 1% → Star 19 5% · 세트 이름 자동 감지로 ON/OFF, 체크박스 수동 오버라이드 */}
-      <label className="row" style={{ gap: 8, alignItems: "center", marginBottom: 4, fontSize: 12, cursor: "pointer" }}>
-        <input
-          type="checkbox"
-          checked={!!draft.conqX10}
-          onChange={(e) => onDraft({ ...draft, conqX10: e.target.checked })}
-          aria-label="정복자 메인건 ×10 기대값"
-        />
-        <span>
-          정복자 세트 메인건 ×10 기대값 <span className="mini">— 메인건 평균 ×1.064 (실측 3/420 = 0.71%, Wilson 95% CI 0.24~2.08%)</span>
-        </span>
-      </label>
+      {/* v7.17: 정복자 세트 메인건 ×10 기댓값 — 수동 체크박스 삭제(2026-12-27 유저 지시).
+          정복자 세트 + 주무기 테두리 노랑 이상(yellow | red | rainbow)일 때만 자동 적용. */}
+      <p className="mini" style={{ marginBottom: 2 }}>
+        정복자 세트 메인건 ×10 기대값 <span className="mini">— 메인건 평균 ×1.064 (실측 3/420 = 0.71%, Wilson 95% CI 0.24~2.08%) · 정복자 세트 + 주무기 노랑 이상일 때 자동 적용</span>
+      </p>
       <p className="mini conq-auto" style={{ marginBottom: 8 }}>
         {conqAutoLine(draft)}
       </p>
