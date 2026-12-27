@@ -1,6 +1,10 @@
 /**
  * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.16 (v7.15 + 센티넬 자체딜 K 재캘리브레이션 · 신속한 깃털 연소 강화 첫 발동 시점)
  *
+ * v7.18(2026-12-27, 로컬 전용·미배포): 와황 「오버히트」 연소 기대값 분기 전파 구조 수정 1건.
+ *   분기가 갈라진 뒤(와황 해제) 같은 틱 0.5초 안의 2·3번째 드론 캐스트가 틱 시작 스택 수 대신 틱 안 누적 스택 수로
+ *   성장 가중(1+0.05n)을 먹던 불일치 → 분기별 틱 시작 스택 수(`bl`)를 공유한다. 19956 32분기 가중 평균 168,252 vs
+ *   구 엔진 기대 180,225 → 177,555. 완비 16판 sum11 74.0→73.2 · GOLD 10판 70.4→69.1 (바뀐 판 19310·19321·19956·19968 전부 개선, 무회귀).
  * v7.16(2026-12-27, 로컬 전용·미배포): 19956(十빨뚜十 vs player1061081, 1원 일치 전사) 대조에서 확인한 2건.
  *   ① 센티넬 자체딜 SENT_DMG_K 1.3→1.43 — 공격형 센티넬 4표본 재캘리브레이션(신속한 깃털 ×1.10 두 판 · 갈퀴 발톱 ×1.066, 6발 중앙값 1.099).
  *      수령 실드는 이미 곱해지고 있다(defA/defB) — 19956 8.00초 68,042 = 108,681×0.626. 아크 창도 면제가 아니다(19314 4.00·6.00 ×0.7924 실측).
@@ -2545,6 +2549,8 @@ export function burnFactor(p: Profile, bStacks: number, flameStacks: number): nu
 export interface BurnBranch {
   q: number[];
   p: number;
+  /** v7.18: 이번 틱(0.5초) 캐스트가 공유할 "틱 시작 시점의 이 분기 스택 수" — 분기가 갈라져도(와황 해제) 실현 단일 분기와 같은 성장 가중을 쓴다. */
+  bl?: number;
 }
 /** 같은 스택 배열을 가진 분기 합치기 */
 export function burnDistMerge(states: BurnBranch[]): BurnBranch[] {
@@ -2554,7 +2560,7 @@ export function burnDistMerge(states: BurnBranch[]): BurnBranch[] {
     const k = s.q.map((v) => v.toFixed(4)).join(",");
     const e = m.get(k);
     if (e) e.p += s.p;
-    else m.set(k, { q: s.q.slice(), p: s.p });
+    else m.set(k, { q: s.q.slice(), p: s.p, bl: s.bl });
   }
   return Array.from(m.values());
 }
@@ -2566,12 +2572,16 @@ export function burnDistPush(dist: BurnBranch[], boost = 1, growLen?: number, op
   const next: BurnBranch[] = [];
   for (const s of dist) {
     const q = s.q.slice();
-    const base = growLen === undefined ? q.length : growLen;
+    /* v7.18: 분기가 갈라지면(와황 해제 분기) 이 틱 시작 시점의 그 분기 스택 수(s.bl)를 쓴다 —
+       실현 단일 분기의 `growLen`(틱 시작 스택 수 공유, 19628 A 0.20/0.28/0.36 = ×1.00)과 같은 규칙.
+       구식은 분기가 다르면 q.length(틱 안 누적)로 떨어져 같은 틱 2·3번째 캐스트가 ×1.05·×1.10 을 더 먹어
+       기대값이 실현 평균보다 커졌다(19956 32분기 전수: 엔진 180,225 vs 실제 평균 168,252). */
+    const base = s.bl !== undefined ? s.bl : growLen === undefined ? q.length : growLen;
     const g = grow ? 1 + CONST.BURN_STACK_BONUS * Math.min(CONST.BURN_STACK_MAX, base) : 1;
     const w = (g / normBase) * boost;
     q.push(Math.round(w * 10000) / 10000);
     if (q.length > CONST.BURN_STACK_MAX) q.shift();
-    next.push({ q, p: s.p });
+    next.push({ q, p: s.p, bl: s.bl });
   }
   return burnDistMerge(next);
 }
@@ -2583,8 +2593,8 @@ export function burnDistDispel(dist: BurnBranch[], p: number): BurnBranch[] {
     const q = s.q.slice();
     const k = Math.min(q.length, CONST.BURN_DISPEL_N);
     const qd = k > 0 ? q.slice(k) : q;
-    next.push({ q: qd, p: s.p * p });
-    next.push({ q, p: s.p * (1 - p) });
+    next.push({ q: qd, p: s.p * p, bl: s.bl });
+    next.push({ q, p: s.p * (1 - p), bl: s.bl });
   }
   return burnDistMerge(next);
 }
@@ -2758,6 +2768,8 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           }
           evA.sort((x, y) => x.tau - y.tau);
           /* v7.10: 같은 틱 안 캐스트는 틱 시작 시점의 스택 수로 성장 가중을 공유한다(19628 A 0.20/0.28/0.36 = ×1.00 셋). */
+          /* v7.18: 분기별 틱 시작 스택 수(bl)를 표시 — 분기가 갈라진 뒤에도 같은 틱 캐스트가 틱 시작 스택 수를 공유한다. */
+          if (evA.length > 0) distB = distB.map((s) => ({ ...s, bl: Math.min(CONST.BURN_STACK_MAX, s.q.length) }));
           const growA = evA.length > 1 && distB.every((s) => s.q.length === distB[0].q.length) ? distB[0].q.length : undefined;
           for (const e of evA) {
             /* v7.15: 스택 가중치 (1+0.05·n)·(1+cat3_slot) 정규화 없이 — 성장은 거문고자리 편성만 */
@@ -2773,6 +2785,7 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
             for (let k = n0; k < n1; k++) evB.push({ tau: sl.start + k * sl.cd, sag: sl.sag, boost: sl.boost });
           }
           evB.sort((x, y) => x.tau - y.tau);
+          if (evB.length > 0) distA = distA.map((s) => ({ ...s, bl: Math.min(CONST.BURN_STACK_MAX, s.q.length) }));
           const growB = evB.length > 1 && distA.every((s) => s.q.length === distA[0].q.length) ? distA[0].q.length : undefined;
           for (const e of evB) {
             distA = burnDistPush(distA, 1 + e.boost, growB, { normBase: pb.droneV15On ? 1 : CONST.BURN_STACK_BASE, grow: pb.droneV15On ? pb.droneV15Lyra : true });
@@ -2780,6 +2793,9 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
             if (winA.length > CONST.BURN_STACK_MAX) winA.shift();
             if (e.sag) flA = Math.min(CONST.BURN_FLAME_MAX, flA + 1);
           }
+          /* v7.18: 틱 끝 — bl(틱 시작 스택 수) 표시 제거(다음 틱은 새 틱 시작 스택 수를 다시 표시한다). */
+          distA = distA.map((s) => ({ q: s.q, p: s.p }));
+          distB = distB.map((s) => ({ q: s.q, p: s.p }));
           /* 와황 「오버히트」 — 방어자가 2초마다 첫 공격 크리 시 **자신에게 걸린** 연소 최대 3층 해제.
              A의 와황(pa.toadActive)은 A가 받은 연소(distA)를, B의 와황은 B가 받은 연소(distB)를 뺀다. */
           if (pa.toadActive && Math.floor((t + 1e-9) / pa.toadPeriod) > Math.floor((t0 + 1e-9) / pa.toadPeriod)) {
