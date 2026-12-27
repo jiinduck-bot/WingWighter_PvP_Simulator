@@ -938,6 +938,19 @@ export function sentinelApply(pick: SentinelPick | null): SentinelApply | null {
           });
           continue;
         }
+        /* v7.16: 영구·발동형 「연소 강화 +%」(신속한 깃털 30%) — 스킬 발동 때 붙는다(공개 문구 "공격력 3110%의 데미지를 주고
+           자신의 연소 강화를 30% 증가"). 0초 정적 가산하면 4.00초 이전 드론·성사가 +19.9% 과대(19956 B 실측 확인). */
+        if (k === "Burning Enhancement" && buff.permanent && (s.cd ?? 0) > 0) {
+          mods.burnUpLate = round2((mods.burnUpLate ?? 0) + pct);
+          mods.burnUpLateAt = s.cd ?? 0;
+          rows.push({
+            kind: "applied",
+            label: `${displayName(s.name)} · ${KO_SENTINEL_ATTR[k] ?? k} +${pct}%`,
+            official: `패시브 · 최대 ${buff.maxStack ?? 1}중첩 · ${buff.permanent ? "전투 종료까지" : ""}`.trim(),
+            engine: `v7.16: 센티넬 첫 발동(${s.cd ?? 0}초)부터 ${SENT_FIELD_KO[field]} +${pct} (0초 정적 가산 제외)`,
+          });
+          continue;
+        }
         adds[field] = round2((adds[field] ?? 0) + pct);
         const stackTxt = buff.maxStack && buff.maxStack > 1 ? ` · 최대 ${buff.maxStack}중첩(최대 +${round2((buff.self[k] ?? v) * 100)}%)` : "";
         const durTxt = buff.permanent ? "전투 종료까지" : buff.duration ? `${buff.duration}초` : "";

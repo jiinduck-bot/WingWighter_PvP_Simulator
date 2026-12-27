@@ -1,5 +1,11 @@
 /**
- * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.15 (v7.13 로컬 + 드론·연소 단일 기준단위 · 정복자 메인건 ×10 기댓값)
+ * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.16 (v7.15 + 센티넬 자체딜 K 재캘리브레이션 · 신속한 깃털 연소 강화 첫 발동 시점)
+ *
+ * v7.16(2026-12-27, 로컬 전용·미배포): 19956(十빨뚜十 vs player1061081, 1원 일치 전사) 대조에서 확인한 2건.
+ *   ① 센티넬 자체딜 SENT_DMG_K 1.3→1.43 — 공격형 센티넬 4표본 재캘리브레이션(신속한 깃털 ×1.10 두 판 · 갈퀴 발톱 ×1.066, 6발 중앙값 1.099).
+ *      수령 실드는 이미 곱해지고 있다(defA/defB) — 19956 8.00초 68,042 = 108,681×0.626. 아크 창도 면제가 아니다(19314 4.00·6.00 ×0.7924 실측).
+ *   ② 신속한 깃털 「연소 강화 +30%」(영구)을 0초 정적 가산하지 않고 센티넬 첫 발동(4.00초)부터 — 19956 B 드론 스킬이 4.80초 캐스트부터
+ *      정확히 ×1.199(1.8041/1.5041) 됐고, 그 1.199 를 빼면 관측 방어배율이 무기·전투기 채널과 4자리 일치. seongsaProb 도 첫 발동 이후 값(0.804)으로.
  *
  * v7.15(2026-12-26, 로컬 전용·미배포): GOLD 8판 이벤트 1:1 역산(work/v715-drone-solve/REPORT.md)의 드론·연소 공식을 이식.
  *   ① v7.13 의 `dronePassF`(드론 패시브를 일반·스킬에 섞은 스칼라) 폐기 → base = droneWFull ÷ dronePassF.
@@ -638,8 +644,12 @@ export const CONST = {
    *  — 전투기 별 단계는 시나리오 입력에 없어 실측 k/N 을 채택. 기댓값 반영 = 메인건 평균 배율 1 + (10−1)·p */
   CONQ_MAIN_X10_P: 3 / 420,
   CONQ_MAIN_X10_MULT: 10,
-  /** 센티넬 액티브 피해 계수(실측 잔차 보정) — v7.8: 3축·가중 F envW 하강(평균 ×0.73)에 맞춰 재피팅(1.0→1.3) */
-  SENT_DMG_K: 1.3,
+  /** 센티넬 액티브 피해 계수(실측 잔차 보정) — v7.8: 3축·가중 F envW 하강(평균 ×0.73)에 맞춰 재피팅(1.0→1.3).
+   *  v7.16(2026-12-27): 공격형 센티넬 자체딜 표본 4판 실측 재캘리브레이션 1.3→1.43.
+   *    투영(방어 창·틱 경계 정합) 후 관측/엔진 비: 신속한 깃털(4) 19705 1.096·1.102 · 19956 1.102·1.121,
+   *    갈퀴 발톱(1) 19314 1.065·1.068 (6발 중앙값 1.099 → 1.3×1.099 = 1.43).
+   *    폭풍의 날개(20) 19317 은 1.59 로 따로 벌어져 미해결(보고서 참조 — 단일 K 로는 못 맞춤). */
+  SENT_DMG_K: 1.43,
 } as const;
 
 const AIR_PAIR_ON = CONST.AIR_PAIR_ON !== 0;
@@ -739,6 +749,9 @@ export interface SentinelMods {
   boostPct?: number;
   boostCd?: number;
   boostDur?: number;
+  /** v7.16: 영구·발동형 자기 「연소 강화 +%」(신속한 깃털 30%·Lv.5) — 센티넬 첫 발동(burnUpLateAt초)부터 적용(0초 정적 가산 아님) */
+  burnUpLate?: number;
+  burnUpLateAt?: number;
 }
 
 /** 센티넬 키 + 공식 실값 → 엔진 정의 */
@@ -1380,6 +1393,13 @@ export interface Profile {
   droneV15Slots: { poolMul: number; critF: number; hit: number; earlyRate: number; lateRate: number }[];
   /** 정복자 5/5 메인건 ×10 기대 배율 1+(10−1)p (미적용 1) */
   mainX10F: number;
+  /** v7.16 신속한 깃털형 「연소 강화 +%」(영구) — 첫 발동(burnUpLateAt초)부터. 0이면 없음 */
+  burnUpLate: number;
+  burnUpLateAt: number;
+  /** v7.16 그 발동 이후 드론 원소 배율 비 = droneElemF(burnUp+burnUpLate) / droneElemF(burnUp) */
+  droneElemLateRatio: number;
+  /** v7.16 그 발동 이후 성사 「열에너지 난류」 발동 확률 (burnUp+burnUpLate − 상대 burnDown 기준) */
+  seongsaProbLate: number;
 }
 
 /** 채널별 누적 피해 */
@@ -1786,6 +1806,25 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
     const fR = 1 + elemUpDown(num(me.reflectUp, 0), num(foe.reflectDown, 0));
     return (nB * fB + nE * fE + nR * fR) / nT;
   })();
+  /* v7.16: 신속한 깃털 「연소 강화 +30%」 는 센티넬 첫 발동(4.00초) 이후에만 붙는다 — 19956 실측:
+     B 드론 스킬 피해가 4.80초 캐스트부터 정확히 ×1.199(1+clamp(229.31−148.9) ÷ 1+clamp(199.31−148.9) = 1.8041/1.5041)
+     — 그 1.199 를 빼면 관측 방어배율이 무기·전투기 채널과 4자리까지 일치(0.7966/0.5399/0.6264 vs 0.7959/0.5397/0.6263). */
+  const burnUpLate = Math.max(0, num(me.sentinelMods?.burnUpLate, 0));
+  const burnUpLateAt = Math.max(0, num(me.sentinelMods?.burnUpLateAt, 0));
+  const droneElemFLate = (() => {
+    if (!(burnUpLate > 0)) return droneElemF;
+    const nB = clamp(Math.round(num(me.burnDrones, 0)), 0, 3);
+    const nE = clamp(Math.round(num(me.electricDrones, 0)), 0, 3);
+    const nR = clamp(Math.round(num(me.reflectDrones, 0)), 0, 3);
+    const nT = nB + nE + nR;
+    if (nT <= 0) return 1;
+    const fB = 1 + elemUpDown(num(me.burnUp, 100) + burnUpLate, num(foe.burnDown, 100));
+    const fE = 1 + elemUpDown(num(me.panelElecUp, 0), num(foe.elecDown, 0));
+    const fR = 1 + elemUpDown(num(me.reflectUp, 0), num(foe.reflectDown, 0));
+    return (nB * fB + nE * fE + nR * fR) / nT;
+  })();
+  const droneElemLateRatio = droneElemF > 0 ? droneElemFLate / droneElemF : 1;
+  const seongsaProbLate = num(me.seongsa, 0) > 0 ? clamp((num(me.burnUp, 100) + burnUpLate - num(foe.burnDown, 100)) / 100, 0, 1.0) : 0;
   const droneCd = Math.max(1.0, num(me.droneCd, 3.0));
   const atkBase = CONST.K_ATK * Math.pow(me.cp / 1e6, CONST.ATK_EXP);
   /* PVP 전용 상성: 내 PVP 데미지 − 상대 PVP 피해 감소. 일반 피증/피감과 별개로 최종 피해에 곱해진다 */
@@ -2225,6 +2264,10 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
     droneV15EarlyTraj: 1 + num(me.droneExpTrajPct, 0) / 100,
     droneV15Slots,
     mainX10F,
+    burnUpLate,
+    burnUpLateAt,
+    droneElemLateRatio,
+    seongsaProbLate,
   };
 }
 
@@ -2237,10 +2280,10 @@ export function senSt3(me: Side, t: number): number {
 }
 
 /** v7.3 성사 「열에너지 난류」 연소 증가 중첩: 0.36초 첫 발동, SEN_PERIOD마다 1중첩, 최대 5 (공개 문구). */
-export function senBurnSt(p: Profile, t: number): number {
-  if (!(p.seongsaProb > 0) || !(p.seongsaBoost > 0)) return 0;
+export function senBurnSt(p: Profile, t: number, prob: number = p.seongsaProb): number {
+  if (!(prob > 0) || !(p.seongsaBoost > 0)) return 0;
   if (t < CONST.SEN_FIRST) return 0;
-  return Math.min(CONST.SEONGSA_BURN_MAX, 1 + Math.floor((t - CONST.SEN_FIRST) / CONST.SEN_PERIOD)) * p.seongsaProb;
+  return Math.min(CONST.SEONGSA_BURN_MAX, 1 + Math.floor((t - CONST.SEN_FIRST) / CONST.SEN_PERIOD)) * prob;
 }
 /** v7.3 성사 연소 배율 = 1 + (boost%/100) × 중첩 × 확률 */
 export function senBurnMul(p: Profile, t: number): number {
@@ -2693,6 +2736,13 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         const bStB = CONST.BURN_MODEL_ON !== 0 ? Math.round(burnMeanB.len) : (CONST.BURN_DISPEL_ON || CONST.BURN_STACK_MODE === 1 ? burnStacksDispel(pb, pa, t) : burnStacks(pb, t));
         const flameA = CONST.BURN_MODEL_ON !== 0 ? flA : burnStacks(pa, t, true);
         const flameB = CONST.BURN_MODEL_ON !== 0 ? flB : burnStacks(pb, t, true);
+        /* v7.16 신속한 깃털 「연소 강화 +30%」 첫 발동 이후 적용 — 드론 U_S 와 성사 확률에 시간 계단 */
+        const lateA16 = pa.burnUpLate > 0 && t >= pa.burnUpLateAt - 1e-9;
+        const lateB16 = pb.burnUpLate > 0 && t >= pb.burnUpLateAt - 1e-9;
+        const u15A16 = pa.droneV15U * (lateA16 ? pa.droneElemLateRatio : 1);
+        const u15B16 = pb.droneV15U * (lateB16 ? pb.droneElemLateRatio : 1);
+        const seongStA16 = senBurnSt(pa, t, lateA16 ? pa.seongsaProbLate : pa.seongsaProb);
+        const seongStB16 = senBurnSt(pb, t, lateB16 ? pb.seongsaProbLate : pb.seongsaProb);
         /* v7.7 연소 6층 FIFO 스택 — 틱 구간 (t0, t] 의 드론 스킬 캐스트를 스택에 넣는다.
            스택 X = X_base × (1+0.05×캐스트 시 연소층) × 캐스트 시점 방어 배율 — 19321 A→B 38틱 전수 검증. */
         let burnStackA = 0;
@@ -2783,12 +2833,12 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
             for (const sl of pa.droneV15Slots) {
               nrmA += sl.poolMul * sl.hit * sl.critF * (earlyA15 ? sl.earlyRate : sl.lateRate);
             }
-            ad = pa.droneV15U * (pa.droneV15RateAll * g15A + earlyMulA * nrmA) * defB * ymA * orA * drA * grusFA * TICK;
+            ad = u15A16 * (pa.droneV15RateAll * g15A + earlyMulA * nrmA) * defB * ymA * orA * drA * grusFA * TICK;
           } else {
             ad = pa.droneW * drExpA * defB * ymA * orA * drA * dyA * TICK * (1 + CONST.DRONE_STACK * senSt3(A, t)) * grusFA;
           }
           ab = CONST.BURN_MODEL_ON !== 0
-            ? (pa.droneV15On ? pa.droneV15U : pa.burnUnit) * CONST.BURN_TICK_K * burnStackB * burnDefB * (1 + CONST.BURN_FLAME_BONUS * flB + (pa.seongsaBoost / 100) * senBurnSt(pa, t)) * TICK
+            ? (pa.droneV15On ? u15A16 : pa.burnUnit) * CONST.BURN_TICK_K * burnStackB * burnDefB * (1 + CONST.BURN_FLAME_BONUS * flB + (pa.seongsaBoost / 100) * seongStA16) * TICK
             : pa.burnW * bfA * ymA * TICK * senBurnMul(pa, t); /* v7.7 6층 FIFO 스택 · 성사 「열에너지 난류」는 가연성과 같은 가산 층(19156·19314 ×1.0→1.2→1.43→1.60→1.74) */
           asv = 0;
         } else {
@@ -2808,12 +2858,12 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
             for (const sl of pb.droneV15Slots) {
               nrmB += sl.poolMul * sl.hit * sl.critF * (earlyB15 ? sl.earlyRate : sl.lateRate);
             }
-            bd = pb.droneV15U * (pb.droneV15RateAll * g15B + earlyMulB * nrmB) * defA * ymB * orB * drB * grusFB * TICK * bOverload;
+            bd = u15B16 * (pb.droneV15RateAll * g15B + earlyMulB * nrmB) * defA * ymB * orB * drB * grusFB * TICK * bOverload;
           } else {
             bd = pb.droneW * drExpB * defA * ymB * orB * drB * dyB * TICK * (1 + CONST.DRONE_STACK * senSt3(B, t)) * grusFB * bOverload;
           }
           bb = CONST.BURN_MODEL_ON !== 0
-            ? (pb.droneV15On ? pb.droneV15U : pb.burnUnit) * CONST.BURN_TICK_K * burnStackA * burnDefA * (1 + CONST.BURN_FLAME_BONUS * flA + (pb.seongsaBoost / 100) * senBurnSt(pb, t)) * TICK
+            ? (pb.droneV15On ? u15B16 : pb.burnUnit) * CONST.BURN_TICK_K * burnStackA * burnDefA * (1 + CONST.BURN_FLAME_BONUS * flA + (pb.seongsaBoost / 100) * seongStB16) * TICK
             : pb.burnW * bfB * ymB * TICK * senBurnMul(pb, t);
           bsv = 0;
         } else {
