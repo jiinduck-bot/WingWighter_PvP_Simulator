@@ -383,7 +383,7 @@ export default function Simulator() {
           게임사와 무관한 비공식 팬 도구입니다. 공식 이미지·아이콘·데이터 파일을 쓰지 않았고 모든 도형은 직접 그린
           SVG입니다.
         </p>
-        <p>엔진 v2026.12.27.3 (v7.18 — 와황 연소 분기 틱 시작 스택 공유 수정) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
+        <p>엔진 v2026.12.31.1 (v7.19 — 강철 발톱 동적 스택 및 기혼 토큰 9종 수정) · 상수는 실전 로그 역산값(오차 ±10%p)</p>
       </footer>
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} snapshot={snapshot} />

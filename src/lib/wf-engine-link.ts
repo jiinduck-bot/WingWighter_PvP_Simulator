@@ -189,6 +189,12 @@ export interface OfficialPatch {
   toadPct?: number;
   toadPeriod?: number;
   toadMax?: number;
+  /* ── v7.19 강철 발톱(18) 「고급 센티넬 오버로드」 — 틱별 동적 스택 ──
+     period초마다 센티넬 강화 +clawPct%(층당), 최대 clawMaxStack층(0.00초 첫 발동 포함).
+     40초 정적 평균(sentUpAdd) 대신 엔진 simulate 가 틱마다 n(t)=min(max,1+⌊t/period⌋) 로 힐 이벤트·공격형 센티넬 sentAddF 에 가산한다. */
+  clawPct?: number;
+  clawPeriod?: number;
+  clawMaxStack?: number;
 }
 
 export interface OfficialResult {
@@ -354,6 +360,26 @@ export function officialSpiritPatch(picks: SpiritPick[], dronePicks: DronePick[]
           label: `${displayName(s.name)} · 모든 적에 대한 데미지 증가 +${v}%`,
           official: `스킬 ${skillLv} · 전투 시작부터 전투 종료까지`,
           engine: "최종 피해 증가와 같은 분자 풀",
+        });
+      }
+    } else if (pick.id === 18) {
+      /* v7.19 강철 발톱(Steel Claw) 「고급 센티넬 오버로드」 — 2초마다 센티넬 강화 +pct%(최대 maxS층).
+         구식: SPIRIT_META[18].token=0 이 주기 "2" 를 수치로 읽어 40초 정적 평균 +5(2×5×0.5) 가산 — 값·시점 둘 다 틀렸다.
+         실측 20156 B(Lv14 7%): 4.00초 힐 3층(+21) · 8.00/12.00초 5층(+35) → 696,009 vs 694,076 (0.9972).
+         실측 19321 B(Lv15 8%): 4~40초 힐 10회 2,492,058 vs 2,490,193 (0.9993).
+         → 엔진 입력은 상수 sentUpAdd 가 아니라 동적 입력(clawPct·clawPeriod·clawMaxStack)으로 넘긴다. */
+      const period = NUM(vals[0]) || 2;
+      const pct = NUM(vals[1]);
+      const maxS = NUM(vals[2]) || 5;
+      if (pct > 0) {
+        patch.clawPct = pct;
+        patch.clawPeriod = period;
+        patch.clawMaxStack = maxS;
+        rows.push({
+          kind: "applied",
+          label: `${displayName(s.name)} · 센티넬 강화 +${pct}%×${maxS}층(동적 스택)`,
+          official: `스킬 ${skillLv} · ${vals[0]}초마다 센티넬 강화 +${vals[1]}, 최대 ${vals[2]}중첩(전투 종료까지)`,
+          engine: `틱별 n_claw(t)=min(${maxS}, 1+⌊t/${period}⌋) — 힐 이벤트·공격형 센티넬 sentAddF 에 +${pct}%×n 동적 가산`,
         });
       }
     } else if (ALL_DMG_UP_SPIRITS.has(pick.id)) {

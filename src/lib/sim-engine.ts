@@ -1,6 +1,12 @@
 /**
  * 윙파이터 PvP 40초 시뮬레이터 — 실측 보정 전투 엔진 v7.16 (v7.15 + 센티넬 자체딜 K 재캘리브레이션 · 신속한 깃털 연소 강화 첫 발동 시점)
  *
+ * v7.19(2026-12-31, 로컬 전용·미배포): 강철 발톱(18) 「고급 센티넬 오버로드」 토큰 버그 + 40초 정적 평균 → 틱별 동적 스택.
+ *   구식: SPIRIT_META[18].token=0 이 주기 "2" 를 수치로 읽어 40초 정적 평균 +5%(2×5×0.5)만 sentUp 에 가산.
+ *   정상: Lv11~15 스킬3 7% · Lv16~20 스킬4 8% — 2초마다 1층(0.00초 첫 발동 포함), 최대 5층.
+ *   → `clawPct·clawPeriod·clawMaxStack` 입력을 받아 simulate 가 힐 이벤트·공격형 센티넬 sentAddF 에 `sentAddFAt(profile, t)` 로 시점별 가산.
+ *   20156 B(Lv14 7%): 4.00 3층·8.00/12.00 5층 → 696,009 vs 실측 694,076 (0.9972). 19321 B(Lv15 8%): 10회 2,492,058 vs 2,490,193 (0.9993).
+ *   G(n) 성장 게이트·cat 9/10/11·U_S·0.8 크리 상한은 무변경. clawPct=0 인 입력은 종전과 비트 동일.
  * v7.18(2026-12-27, 로컬 전용·미배포): 와황 「오버히트」 연소 기대값 분기 전파 구조 수정 1건.
  *   분기가 갈라진 뒤(와황 해제) 같은 틱 0.5초 안의 2·3번째 드론 캐스트가 틱 시작 스택 수 대신 틱 안 누적 스택 수로
  *   성장 가중(1+0.05n)을 먹던 불일치 → 분기별 틱 시작 스택 수(`bl`)를 공유한다. 19956 32분기 가중 평균 168,252 vs
@@ -1065,6 +1071,13 @@ export interface RawSide {
   toadPeriod?: NumInput;
   /** 최대 층(기본 8) */
   toadMax?: NumInput;
+  /* ── v7.19 강철 발톱(18) 「고급 센티넬 오버로드」 — 틱별 동적 스택 ── */
+  /** 층당 센티넬 강화 +% (Lv.14 = 7 · Lv.15/18 = 8) — 0/미지정이면 미적용 */
+  clawPct?: NumInput;
+  /** 발동 주기(초, 기본 2) — 0.00초 첫 발동 포함 */
+  clawPeriod?: NumInput;
+  /** 최대 층(기본 5) */
+  clawMaxStack?: NumInput;
 }
 
 export interface Side {
@@ -1222,6 +1235,10 @@ export interface Side {
   toadPct: number;
   toadPeriod: number;
   toadMax: number;
+  /* v7.19 강철 발톱(18) 동적 스택 입력 */
+  clawPct: number;
+  clawPeriod: number;
+  clawMaxStack: number;
   /* v7.15 드론·연소 기준단위 */
   droneSlots: DroneSlotInfo[];
   droneHasLyra: boolean;
@@ -1341,6 +1358,13 @@ export interface Profile {
   fFinalW: number;
   sentAddF: number;
   healAddF: number;
+  /** v7.19 시점별 sentAddF용 원값 — 내 센티넬 강화(기혼 정적 가산 제외)·상대 센티넬 약화 */
+  sentUpBase: number;
+  foeSentDown: number;
+  /** v7.19 강철 발톱(18) 동적 중첩 — 층당 +%(clawPct)·주기·최대층. clawPct=0 이면 미적용 */
+  clawPct: number;
+  clawPeriod: number;
+  clawMaxStack: number;
   doomStack: number;
   healCdW: number;
   /* 드론 전용 방격 배율(사절·척후 평탄 가산 포함) */
@@ -1374,6 +1398,10 @@ export interface Profile {
   refUpF: number;
   /** v6.1 4.0초 주기 센티넬 치유 이벤트 1회 크기 */
   healEventW: number;
+  /** v7.19 시점별 힐 배율용 기준값 — sentAddF(격노 경로)/sentNet(아크 경로)을 뺀 힐 이벤트 1회 크기 */
+  healEventBaseW: number;
+  /** 센티넬 회복형 액티브 계수(%) — >0 이면 격노 계열(sentAddF 경로), 0 이면 아크 계열(sentNet 경로) */
+  sentHealDam: number;
   /** v6.1 무당벌레 비상 리페어 치료배율 — 1 + (치유강화 − 상대 치유약화)/100 (센티넬 +치유강화 제외) */
   healBaseMultW: number;
   /** 구 v6 실드 배율(참고용, 엔진 계산에는 쓰지 않음) */
@@ -1670,6 +1698,10 @@ export function norm(raw: RawSide | null | undefined): Side {
     toadPct: Math.max(0, num(r.toadPct, 0)),
     toadPeriod: Math.max(0.5, num(r.toadPeriod, CONST.TOAD_PERIOD)),
     toadMax: clamp(Math.round(num(r.toadMax, CONST.TOAD_MAX)), 0, 20),
+    /* v7.19 강철 발톱(18) 동적 스택 */
+    clawPct: Math.max(0, num(r.clawPct, 0)),
+    clawPeriod: Math.max(0.5, num(r.clawPeriod, 2)),
+    clawMaxStack: clamp(Math.round(num(r.clawMaxStack, 5)), 0, 20),
     weapon:
       num(r.mainAtk, 0) + num(r.wingAtk, 0) + num(r.missileAtk, 0) > 0 || num(r.fighterOnly, 0) > 0,
     cdSlots: (r.cdSlots || []).slice() as number[],
@@ -1880,7 +1912,14 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
   const fAirW = 1 / Math.max(0.05, 1 + (num(foe.airDown, 0) - num(me.airUp, 0)) / CONST.AIR_DIFF_K / 100);
   const fPvpW = (1 + num(me.pvpUp, 0) / 100) / Math.max(0.05, 1 + num(foe.pvpDown, 0) / 100);
   const envW = fFinalW8 * fTotalW * fAirW * fPvpW * CONST.PVP_RATIO_ALL * set5F;
+  const sentUpBase = me.sentUp;
+  const foeSentDown = num(foe.sentDown, 0);
   const sentAddF = Math.max(0, 1 + (me.sentUp - num(foe.sentDown, 0)) / 100);
+  /* v7.19 강철 발톱(18) — 2초마다 +pct%×n(t) (0.00초 첫 발동 포함·최대 maxStack) 을 me.sentUp 에 정적으로 넣지 않고
+     simulate 가 힐 이벤트·공격형 센티넬 시점마다 `sentAddFAt(profile, t)` 로 더한다. clawPct=0 이면 종전과 같다. */
+  const clawPct = Math.max(0, me.clawPct);
+  const clawPeriod = Math.max(0.5, me.clawPeriod);
+  const clawMaxStack = Math.max(0, Math.round(me.clawMaxStack));
   const healAddF = Math.max(0, 1 + (me.healUp - foe.healDown) / 100);
   const core = atkBase * atkMult * defF * pvpF;
   /* 무기: 방어 격파·명중·크리가 모두 걸린다. 드론: 명중·크리만(v6.4 elemDamp 제거). */
@@ -2072,6 +2111,13 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
         ? sentPubBase * me.sentHealDam * healAddF * sentAddF * set5F
         : healBaseScaleW * healMultW * CONST.HEAL_K_W * CONST.ARC_PERIOD * set5F
       : 0;
+  /* v7.19 강철 발톱 동적 경로 — sentAddF(격노 계열)/sentNet(아크 계열) 을 뺀 기준값 */
+  const healEventBaseW =
+    me.weapon && !me.fighterOnly
+      ? me.sentHealDam > 0
+        ? sentPubBase * me.sentHealDam * healAddF * set5F
+        : healBaseScaleW * healBaseMultW * healCut * CONST.HEAL_K_W * CONST.ARC_PERIOD * set5F
+      : 0;
   /* v7.8: 이벤트 힐은 대상 센티넬이 회복형(공개 센티넬 스킬 dam>0 또는 healBase>0)이면 항상 발생 —
      배율 ≤ 0 이면(치료약화 > 치료강화) 0이 아니라 **1포인트** 회복(19502 B 격노의 살육 4.00 "HP를 1만큼"). */
   const healEventOn = me.weapon && !me.fighterOnly && (me.sentHealDam > 0 || sent.healBase > 0);
@@ -2233,6 +2279,11 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
     fFinalW,
     sentAddF,
     healAddF,
+    sentUpBase,
+    foeSentDown,
+    clawPct,
+    clawPeriod,
+    clawMaxStack,
     doomStack: me.sentinel === "rage" && me.sentHealDam > 0 ? 1 : 0,
     healCdW: me.sentHealCd > 0 ? me.sentHealCd : CONST.ARC_PERIOD,
     breakWD,
@@ -2259,6 +2310,8 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
     foeGrusDef: num(foe.grusDef, 0),
     refUpF: (1 + (num(me.reflectUpDrone, 0) / 100) * CONST.REFLECT_CAP) * (1 + me.droneReflectBoostPct / 100),
     healEventW,
+    healEventBaseW,
+    sentHealDam: me.sentHealDam,
     healBaseMultW,
     shieldMult: (1 - me.shield / 100) * (1 - me.gwangryong / 100),
     droneV15On,
@@ -2273,6 +2326,23 @@ export function profile(me: Side, foe: Side, meIsB = false): Profile {
     droneElemLateRatio,
     seongsaProbLate,
   };
+}
+
+/* ── v7.19 강철 발톱(18) 동적 스택 헬퍼 ─────────────────── */
+/** 강철 발톱(18) 중첩 수 n(t) = min(maxStack, 1 + floor(t/period)) — 0.00초 첫 발동 포함, period초마다 +1 */
+export function clawStacksAt(p: Pick<Profile, "clawPct" | "clawPeriod" | "clawMaxStack">, t: number): number {
+  if (!(p.clawPct > 0) || !(p.clawMaxStack > 0)) return 0;
+  return Math.min(p.clawMaxStack, 1 + Math.floor(t / p.clawPeriod + 1e-9));
+}
+/** 시점 t 의 센티넬 강화 배율(1 + (센티넬강화 + clawPct×n(t) − 상대 센티넬약화)/100). clawPct=0 이면 sentAddF 그대로 */
+export function sentAddFAt(p: Profile, t: number): number {
+  if (!(p.clawPct > 0)) return p.sentAddF;
+  return Math.max(0, 1 + (p.sentUpBase + p.clawPct * clawStacksAt(p, t) - p.foeSentDown) / 100);
+}
+/** 시점 t 의 센티넬 치유 배율 sentNet(하한 0·상한 4, 강철 발톱 동적 가산 포함). clawPct=0 이면 sentNet 그대로 */
+export function sentNetAt(p: Profile, t: number): number {
+  if (!(p.clawPct > 0)) return p.sentNet;
+  return Math.max(0, Math.min(4, 1 + (p.sentUpBase + p.clawPct * clawStacksAt(p, t) - p.foeSentDown) / 100));
 }
 
 /* ── v5 창·스택 헬퍼 ─────────────────────────────────── */
@@ -2827,8 +2897,9 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         const castNow = (cd: number) => cd > 0 && t > 0 && Math.abs(t / cd - Math.round(t / cd)) < 1e-9;
         /* v6.3: 센티넬 액티브는 CP^0.5 기준공격력(sentBase) × dam 배율(1560%=15.6) — /100 폐기·PVP 배율 비적용.
            피격자 피감 풀·5세트·센티넬 강/약·아크/수령 창(defB/defA)은 그대로 탄다(19068 42,109 → 4.00·6.00 ×0.7921 = 33,354). */
-        sentA = pa.sentCd > 0 && pa.sentDam > 0 && castNow(pa.sentCd) ? pa.sentPubBase * pa.envW * pa.sentAddF * pa.sentDam * CONST.SENT_DMG_K * defB * ymA : 0;
-        sentB = pb.sentCd > 0 && pb.sentDam > 0 && castNow(pb.sentCd) ? pb.sentPubBase * pb.envW * pb.sentAddF * pb.sentDam * CONST.SENT_DMG_K * defA * ymB : 0;
+        /* v7.19: 센티넬 강화는 시점별 sentAddFAt — 강철 발톱(18) 동적 스택 포함(clawPct=0 이면 sentAddF 그대로) */
+        sentA = pa.sentCd > 0 && pa.sentDam > 0 && castNow(pa.sentCd) ? pa.sentPubBase * pa.envW * sentAddFAt(pa, t) * pa.sentDam * CONST.SENT_DMG_K * defB * ymA : 0;
+        sentB = pb.sentCd > 0 && pb.sentDam > 0 && castNow(pb.sentCd) ? pb.sentPubBase * pb.envW * sentAddFAt(pb, t) * pb.sentDam * CONST.SENT_DMG_K * defA * ymB : 0;
         /* 기혼 주기 피해(선령) — 같은 CP^0.5 기준공격력, % 단위(spDmg/100) */
         spA = pa.spDmg > 0 && castNow(pa.spDmgCd) ? pa.sentPubBase * pa.envW * (pa.spDmg / 100) * defB * ymA : 0;
         spB = pb.spDmg > 0 && castNow(pb.spDmgCd) ? pb.sentPubBase * pb.envW * (pb.spDmg / 100) * defA * ymB : 0;
@@ -2995,7 +3066,14 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
         /* v6.1: 센티넬 치유는 주기 이벤트(아크·격노 4.0초 → 4.00·8.00·12.00…)
            v7.0: 격노(Doomblast)는 발동 때마다 「치료 강화 +10%」가 영구 중첩(최대 5 — 적용은 다음 발동부터). */
         if (wA && pa.healEventOn && hpA > 0 && Math.abs(t / pa.healCdW - Math.round(t / pa.healCdW)) < 1e-9) {
-          const hNomA = pa.healEventW * (pa.doomStack && doomStA > 0 ? 1 + (0.1 * doomStA) / Math.max(1e-9, pa.healAddF) : 1);
+          /* v7.19: 강철 발톱(18) 착용 시 힐 이벤트 명목값을 시점별 동적 배율로(격노→sentAddFAt · 아크→sentNetAt) */
+          const hEvBaseA =
+            pa.clawPct > 0
+              ? pa.sentHealDam > 0
+                ? pa.healEventBaseW * sentAddFAt(pa, t)
+                : pa.healEventBaseW * sentNetAt(pa, t)
+              : pa.healEventW;
+          const hNomA = hEvBaseA * (pa.doomStack && doomStA > 0 ? 1 + (0.1 * doomStA) / Math.max(1e-9, pa.healAddF) : 1);
           const hEvA = hNomA > 0 ? hNomA : 1;
           b4 = hpA;
           hpA = Math.min(capA, hpA + hEvA);
@@ -3035,7 +3113,14 @@ export function simulate(A: Side, B: Side, branch: { a: boolean; b: boolean }): 
           healB += hpB - b4;
         }
         if (wB && pb.healEventOn && hpB > 0 && Math.abs(t / pb.healCdW - Math.round(t / pb.healCdW)) < 1e-9) {
-          const hNomB = pb.healEventW * (pb.doomStack && doomStB > 0 ? 1 + (0.1 * doomStB) / Math.max(1e-9, pb.healAddF) : 1);
+          /* v7.19: 강철 발톱(18) 착용 시 힐 이벤트 명목값을 시점별 동적 배율로(격노→sentAddFAt · 아크→sentNetAt) */
+          const hEvBaseB =
+            pb.clawPct > 0
+              ? pb.sentHealDam > 0
+                ? pb.healEventBaseW * sentAddFAt(pb, t)
+                : pb.healEventBaseW * sentNetAt(pb, t)
+              : pb.healEventW;
+          const hNomB = hEvBaseB * (pb.doomStack && doomStB > 0 ? 1 + (0.1 * doomStB) / Math.max(1e-9, pb.healAddF) : 1);
           const hEvB = hNomB > 0 ? hNomB : 1;
           b4 = hpB;
           hpB = Math.min(capB, hpB + hEvB);

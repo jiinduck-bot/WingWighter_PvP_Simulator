@@ -225,31 +225,31 @@ export const SPIRIT_META: Record<number, SpiritMeta> = {
   6: { kind: "dmg", token: 1, period: 2 }, // 선령 — 2초마다 290%×
   7: { kind: "existing", token: 0 }, // 성사
   8: { kind: "stat", token: 0, field: "acc", note: "전투 시작 시 명중률·반사 약화" },
-  9: { kind: "stack", token: 0, field: "burnUp", period: 2, maxStack: 3 },
-  10: { kind: "stack", token: 0, field: "reflectUp", period: 2, maxStack: 3 },
+  9: { kind: "stack", token: 1, field: "burnUp", period: 2, maxStack: 3 }, // v7.19 token 0→1: row=["2","6.4%","3"] — 0 은 주기 "2"(수치 아님)
+  10: { kind: "stack", token: 1, field: "reflectUp", period: 2, maxStack: 3 }, // v7.19 token 0→1: row=["2","6.4%","3"]
   11: { kind: "delayed", token: 1, field: "critRes", period: 10, note: "10초 후 물리·에너지 방격 가산" },
   12: { kind: "delayed", token: 0, field: "elecUp", period: 0, note: "전투 시작 15초간 전기 강화" },
   13: { kind: "crit", token: 1, field: "critDmg", period: 2, maxStack: 8, note: "크리 시 연소 3층 해제 + 크리 피해" },
   14: { kind: "synergy", token: 0, note: "반사 드론 3기: 센티넬 협동 공격 확률" },
   15: { kind: "existing", token: 0 }, // 마안
   16: { kind: "synergy", token: 0, note: "전기 드론 3기: 3번째 스킬마다 쿨감 확률" },
-  17: { kind: "dodge", token: 0, field: "healUp", period: 2, note: "회피 시 잃은 HP 회복" },
-  18: { kind: "stack", token: 0, field: "sentUp", period: 2, maxStack: 5 },
+  17: { kind: "dodge", token: 1, field: "healUp", period: 2, note: "회피 시 잃은 HP 회복" }, // v7.19 token 0→1: row=["2","1.9%"]
+  18: { kind: "stack", token: 1, field: "sentUp", period: 2, maxStack: 5 }, // v7.19 token 0→1: row=["2","7%","5"] (동적 스택은 wf-engine-link 전용 분기)
   19: { kind: "existing", token: 0 }, // 광룡
   20: { kind: "dodge", token: 1, period: 2, note: "회피 시 290%× 피해" },
   21: { kind: "heal", token: 1, period: 2, note: "2초마다 30% 확률 공격력 215%× 회복" },
-  22: { kind: "dodge", token: 0, field: "sentUp", period: 2, maxStack: 3, note: "회피 시 센티넬 강화" },
-  23: { kind: "crit", token: 0, field: "allDmgUp", period: 2, note: "크리 시 4초간 모든 적 피증" },
+  22: { kind: "dodge", token: 1, field: "sentUp", period: 2, maxStack: 3, note: "회피 시 센티넬 강화" }, // v7.19 token 0→1: row=["2","12.5%","3"]
+  23: { kind: "crit", token: 1, field: "allDmgUp", period: 2, note: "크리 시 4초간 모든 적 피증" }, // v7.19 token 0→1: row=["2","6.25%","4"]
   24: { kind: "synergy", token: 0, note: "전기 드론 3기: 3번째 스킬마다 추가 피해 확률" },
   25: { kind: "dmg", token: 1, period: 2, note: "2초마다 확률 피해(연소 강화 기반)" },
   26: { kind: "synergy", token: 0, note: "센티넬 액티브 시 추가 피해" },
-  27: { kind: "stack", token: 0, field: "reflectUp", period: 2, maxStack: 5 },
+  27: { kind: "stack", token: 1, field: "reflectUp", period: 2, maxStack: 5 }, // v7.19 token 0→1: row=["2","3.4%","5"]
   28: { kind: "synergy", token: 0, field: "burnUp", note: "센티넬 액티브 시 추가 피해 + 연소 강화 5중첩" },
   29: { kind: "thresh", token: 1, field: "dodge", note: "HP 30%↓ 회피·치유 강화" },
   30: { kind: "stat", token: 0, field: "sentUp" },
   31: { kind: "thresh", token: 1, field: "allDmgUp", note: "HP 5%↓ 6초간 모든 적 피증" },
-  32: { kind: "heal", token: 0, period: 2, note: "2초마다 공격력 43%× 회복" },
-  33: { kind: "delayed", token: 0, field: "healUp", period: 4 },
+  32: { kind: "heal", token: 1, period: 2, note: "2초마다 공격력 43%× 회복" }, // v7.19 token 0→1: row=["2","43%"]
+  33: { kind: "delayed", token: 1, field: "healUp", period: 4 }, // v7.19 token 0→1: row=["4","17%"] — 0 은 지연 "4"초
   34: { kind: "existing", token: 0 }, // 적영
   35: { kind: "stat", token: 0, field: "maxHpPct" },
   36: { kind: "existing", token: 0 }, // 독갈(오버로드)

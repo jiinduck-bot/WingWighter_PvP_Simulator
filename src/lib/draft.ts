@@ -219,6 +219,13 @@ export function draftToRaw(d: Draft): RawSide {
     out.toadPeriod = spiritPatch.patch.toadPeriod ?? 2;
     out.toadMax = spiritPatch.patch.toadMax ?? 8;
   }
+  /* v7.19 강철 발톱(18) 「고급 센티넬 오버로드」 — period초마다 센티넬 강화 +pct% × 최대 N층.
+     40초 정적 평균(sentUpAdd) 대신 엔진이 틱별 동적 스택 n(t)=min(N, 1+⌊t/period⌋) 으로 힐 이벤트·공격형 센티넬에 반영한다. */
+  if (spiritPatch.patch.clawPct) {
+    out.clawPct = spiritPatch.patch.clawPct;
+    out.clawPeriod = spiritPatch.patch.clawPeriod ?? 2;
+    out.clawMaxStack = spiritPatch.patch.clawMaxStack ?? 5;
+  }
 
   if (battleDr !== 0) out.battleDr = battleDr;
   if (seongsa) out.seongsa = seongsa;
