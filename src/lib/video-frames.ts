@@ -5,8 +5,13 @@
  * - 영상 길이에 맞춰 0.4~0.8초 간격, 최대 60프레임을 훑는다.
  * - 32×48 그레이스케일 서명으로 화면 전환(컷)·정지 홀드·스크롤 구간을 나누고, 같은 화면 재방문은
  *   묶어 한 장만 쓰되 다른 상세창(기혼·드론 3기)은 국소 변화(블록 상위 4개 평균)로 구분한다.(v5.3)
- *   남는 장수는 스크롤 구간에 누적 이동량 비례로 배분해 상·중·하를 등간격으로 덮는다.
+ *   남는 장수는 스크롤 구간에 실제로 움직인 표본 수 비례로 배분해 상·중·하를 덮고,
+ *   이웃한 선택 사이 간격이 최대 간격(MAX_SCROLL_GAP)을 넘지 않게 보장한다.(v5.4, 2026-12-31)
  *   (v5.2 이전: 시간 균등 12구간에서 움직임 최소 장면만 골라 완만한 스크롤의 하단이 누락됐다.)
+ * - v5.4(2026-12-31, 영상 20106 '스탯 인식률 저하'): 서명을 33.75배 한 번에 줄이면 Chrome 기본 보간이
+ *   단일 빌리니어 탭(에일리어싱)이라 같은 화면이 다른 화면으로 쪼개지고 스크롤 한 칸이 컷 직전까지 부풀었다
+ *   → 2배씩 단계 축소(면적 평균)로 32×48 서명을 만든다. 같은 화면 묶기 관대화·중복 홀드 그룹 제거·
+ *   스크롤 배분(움직인 표본 수 + 최대 간격 보장)·SHARP_MAD 16.
  * - 고른 프레임은 폭 800px 이하 JPEG로 인코딩하고, 합계가 Vercel 요청 본문 한도 아래가 되도록
  *   품질(0.78 → 0.65 → …)과 장수(26 → …)를 자동으로 낮춘다.
  */
@@ -33,8 +38,16 @@ const STILL_MAD = 1.2;
 /** 다른 홀드를 "같은 화면 재방문"으로 묶는 기준 (전체 평균 / 블록 상위 4개 평균) */
 const SAME_SCREEN_GRAY = 1.5;
 const SAME_SCREEN_BLOCK = 5;
-/** 스크롤 후보 중 흐릿한 과도기 프레임을 거르는 이웃 변화 상한 */
-const SHARP_MAD = 8;
+/**
+ * 정규화 블록 거리(블록 상위 4개 평균 ÷ 255) 상한 — 같은 화면 묶기를 조금 더 관대하게 (v5.4).
+ * 서명이 완전히 매끈하지 않아도 같은 화면(프로필 재방문·기혼 상세 팝업)이 다른 화면으로 쪼개져
+ * 26장 예산을 잡아먹지 않게 한다. 다른 상세창(드론 탭 3기 등, cdiff≈9 이상 → 0.036+)은 이 문턱 밖.
+ */
+const SAME_SCREEN_NORM = 0.025;
+/** 스크롤 구간에서 이웃한 선택 프레임 사이의 최대 시간 간격(초) — 이보다 벌어지면 그 사이 행이 누락된다 */
+const MAX_SCROLL_GAP = 2.0;
+/** 스크롤 후보 중 흐릿한 과도기 프레임을 거르는 이웃 변화 상한 (v5.4: 8 → 16) */
+const SHARP_MAD = 16;
 /** 그룹 안에서 추가 프레임을 뽑을 최소 새로움 */
 const MIN_NOVELTY = 2;
 
@@ -158,6 +171,9 @@ interface ScreenState {
   /** 스크롤 구간의 누적 이동량 C(샘플별)와 전체 path */
   C?: number[];
   path?: number;
+  /** 스크롤 구간에서 실제로 움직인 표본(이웃 변화 > STILL_MAD)의 누적 수(샘플별)와 전체 moves */
+  movePos?: number[];
+  moves?: number;
 }
 
 /**
@@ -168,8 +184,11 @@ interface ScreenState {
  *    나눈다. 드론 탭처럼 한 구간에서 선택만 바꾸는 화면은 홀드가 여러 개라 드론 3기 패시브를 모두 담는다.
  * 3) 같은 화면을 다시 방문한 구간(기혼 목록↔상세 반복 등)은 평균차·블록 변화로 묶어 한 장만 쓴다.
  *    단, 다른 상세창(기혼 3기, 드론 3기)은 국소 변화가 커서 다른 화면으로 남는다.
- * 4) 화면마다 대표 1장(가장 안정된 순간)을 고르고, 남는 장수는 스크롤 구간에 누적 이동량 비례로
- *    배분해 양 끝을 포함한 등간격 위치에서 고른다 → 긴 스크롤도 상·중·하가 빠짐없이 들어간다.
+ *    겹치는 홀드 그룹은 버려 그 1장을 스크롤 몫으로 돌려준다.
+ * 4) 화면마다 대표 1장(가장 안정된 순간)을 고르고, 남는 장수는 스크롤 구간에 "실제로 움직인 표본 수"
+ *    비례로 배분해(먼저 최대 간격을 지킬 최소 장수를 보장) 양 끝을 포함한 등간격 위치에서 고른다.
+ *    고른 뒤에도 이웃 선택 사이가 MAX_SCROLL_GAP(2.0초)보다 넓으면 그 사이 표본으로 바꿔 넣는다
+ *    → 긴 스크롤도 상·중·하가 빠짐없이 들어간다.
  */
 export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): number[] {
   const n = samples.length;
@@ -226,7 +245,9 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
     }
   }
 
-  /* 3) 같은 화면 재방문 묶기 */
+  /* 3) 같은 화면 재방문 묶기 — 전체 평균/블록 상위 4개에 더해 정규화 블록 거리(÷255)까지 본다 */
+  const sameScreen = (i: number, j: number): boolean =>
+    dist(i, j) <= SAME_SCREEN_GRAY || cdiff(i, j) <= SAME_SCREEN_BLOCK || cdiff(i, j) / 255 <= SAME_SCREEN_NORM;
   const intraMotion = (i: number, members: Set<number>): number => {
     let m = 0;
     if (members.has(i - 1)) m = Math.max(m, dist(i, i - 1));
@@ -246,15 +267,28 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
       }
     }
     s.rep = best;
-    const hit = groups.find(
-      (g) => dist(best, g.rep) <= SAME_SCREEN_GRAY || cdiff(best, g.rep) <= SAME_SCREEN_BLOCK,
-    );
+    const hit = groups.find((g) => sameScreen(best, g.rep));
     if (hit) {
       hit.samples = [...hit.samples, ...s.samples].sort((x, y) => x - y);
       hit.scroll = hit.scroll || s.scroll;
     } else {
       groups.push({ ...s, samples: [...s.samples] });
     }
+  }
+  /* 3-bis) 대표가 이미 남긴 화면과 겹치는 홀드 그룹은 버린다 — 같은 화면에 장수를 두 번 쓰지 않고
+     그 장수를 extra(스크롤 몫)로 돌려준다. groups.length 가 줄면 extra = K - groups.length 가 그만큼 는다. */
+  {
+    const kept: ScreenState[] = [];
+    for (const g of groups) {
+      if (g.scroll) {
+        kept.push(g);
+        continue;
+      }
+      const dup = kept.some((h) => !h.scroll && sameScreen(g.rep, h.rep));
+      if (!dup) kept.push(g);
+    }
+    groups.length = 0;
+    for (const g of kept) groups.push(g);
   }
   /* 화면 수가 장수보다 많으면 가장 비슷한 화면끼리 합친다 */
   while (groups.length > K) {
@@ -276,19 +310,27 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
     groups.splice(bj, 1);
   }
 
-  /* 4) 스크롤 구간 — 시간 폭(화면이 머문 시간)을 장수 배분의 몫으로 본다.
-     누적 gray 변화량으로 배분하면 밝은 행이 적은 구간(어두운 특수 속성 등)에 장수가 덜 가서
-     행을 건너뛰었다. 속성 비교 화면은 한 장에 6줄 안팎만 보이므로 시간 등간격으로 겹치게 덮는다. */
+  /* 4) 스크롤 구간 — 장수 배분의 몫은 "실제로 움직인 표본 수"(이웃 변화 > STILL_MAD).
+     멈춰 있던(같은 화면이 반복된) 구간에 장수를 낭비하지 않는다. 누적 gray 변화량은 밝은 행이 적은
+     구간(어두운 특수 속성 등)에 장수가 덜 가므로 쓰지 않는다. */
   for (const g of groups) {
     if (!g.scroll) continue;
     const m = g.samples;
     const C: number[] = [0];
-    for (let q = 1; q < m.length; q++) C.push(C[q - 1] + dist(m[q], m[q - 1]));
+    const P: number[] = [0];
+    for (let q = 1; q < m.length; q++) {
+      const d = dist(m[q], m[q - 1]);
+      C.push(C[q - 1] + d);
+      P.push(P[q - 1] + (d > STILL_MAD ? 1 : 0));
+    }
     g.C = C;
+    g.movePos = P;
+    g.moves = P[P.length - 1];
     g.path = Math.max(0, samples[m[m.length - 1]].at - samples[m[0]].at);
   }
 
-  /* 5) 남는 장수를 스크롤 구간에 누적 이동량 비례로 배분 */
+  /* 5) 남는 장수를 스크롤 구간에 움직인 표본 수 비례로 배분.
+     먼저 최대 간격(MAX_SCROLL_GAP)을 지킬 최소 추가 장수를 보장하고, 나머지를 비례로 나눈다. */
   const chosen: number[] = [];
   const picked: { [key: number]: boolean } = {};
   const add = (i: number) => {
@@ -297,21 +339,33 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
       chosen.push(i);
     }
   };
-  const scrolls = groups.filter((g) => g.scroll && (g.path ?? 0) > 0.5);
+  const scrolls = groups.filter((g) => g.scroll && ((g.moves ?? 0) > 0 || (g.path ?? 0) > 0.5));
   let extra = Math.max(0, K - groups.length);
   const alloc = new Map<ScreenState, number>();
   if (scrolls.length && extra > 0) {
-    const total = scrolls.reduce((s, g) => s + (g.path ?? 0), 0);
-    const raw = scrolls.map((g) => (extra * (g.path ?? 0)) / total);
-    let used = 0;
-    scrolls.forEach((g, i) => {
-      const v = Math.floor(raw[i]);
-      alloc.set(g, v);
-      used += v;
-    });
-    const order = scrolls.map((g, i) => ({ g, frac: raw[i] - Math.floor(raw[i]) })).sort((a, b) => b.frac - a.frac);
-    for (let i = 0; i < extra - used && i < order.length; i++) {
-      alloc.set(order[i].g, (alloc.get(order[i].g) ?? 0) + 1);
+    const weight = (g: ScreenState) => ((g.moves ?? 0) > 0 ? (g.moves as number) : (g.path ?? 0));
+    const need = (g: ScreenState) => Math.max(0, Math.ceil((g.path ?? 0) / MAX_SCROLL_GAP));
+    let left = extra;
+    const sumNeed = scrolls.reduce((s, g) => s + need(g), 0);
+    if (sumNeed > 0 && sumNeed <= extra) {
+      for (const g of scrolls) {
+        alloc.set(g, need(g));
+        left -= need(g);
+      }
+    }
+    if (left > 0) {
+      const total = scrolls.reduce((s, g) => s + weight(g), 0) || 1;
+      const raw = scrolls.map((g) => (left * weight(g)) / total);
+      let used = 0;
+      scrolls.forEach((g, i) => {
+        const v = Math.floor(raw[i]);
+        alloc.set(g, (alloc.get(g) ?? 0) + v);
+        used += v;
+      });
+      const order = scrolls.map((g, i) => ({ g, frac: raw[i] - Math.floor(raw[i]) })).sort((a, b) => b.frac - a.frac);
+      for (let i = 0; i < left - used && i < order.length; i++) {
+        alloc.set(order[i].g, (alloc.get(order[i].g) ?? 0) + 1);
+      }
     }
   }
 
@@ -322,7 +376,6 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
     }
     const k = 1 + (alloc.get(g) ?? 0);
     const m = g.samples;
-    const C = g.C ?? [0];
     if (k <= 1) {
       add(g.rep);
       continue;
@@ -332,39 +385,88 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
       const next = q + 1 < m.length ? dist(m[q], m[q + 1]) : 0;
       return prev <= SHARP_MAD && next <= SHARP_MAD;
     };
-    const t0 = samples[m[0]].at;
-    const t1 = samples[m[m.length - 1]].at;
-    const targets = Array.from({ length: k }, (_, j) => t0 + ((t1 - t0) * j) / (k - 1));
-    for (const tgt of targets) {
-      let bestQ = -1;
-      let bestD = Number.POSITIVE_INFINITY;
-      for (let q = 0; q < m.length; q++) {
-        if (!sharp(q)) continue;
-        const d = Math.abs(samples[m[q]].at - tgt);
-        if (d < bestD) {
-          bestD = d;
-          bestQ = q;
-        }
-      }
-      if (bestQ < 0) {
-        // 흐릿한 과도기뿐이면 시간이 가장 가까운 샘플이라도 쓴다
-        let q2 = 0;
-        let d2 = Number.POSITIVE_INFINITY;
+    const tx = (q: number) => samples[m[q]].at;
+    const Q = new Set<number>();
+    if (m.length <= k) {
+      for (let q = 0; q < m.length; q++) Q.add(q);
+    } else {
+      const t0 = tx(0);
+      const t1 = tx(m.length - 1);
+      const targets = Array.from({ length: k }, (_, j) => t0 + ((t1 - t0) * j) / (k - 1));
+      for (const tgt of targets) {
+        let bestQ = -1;
+        let bestD = Number.POSITIVE_INFINITY;
         for (let q = 0; q < m.length; q++) {
-          const d = Math.abs(samples[m[q]].at - tgt);
-          if (d < d2) {
-            d2 = d;
-            q2 = q;
+          if (!sharp(q)) continue;
+          const d = Math.abs(tx(q) - tgt);
+          if (d < bestD) {
+            bestD = d;
+            bestQ = q;
           }
         }
-        bestQ = q2;
+        if (bestQ < 0) {
+          // 흐릿한 과도기뿐이면 시간이 가장 가까운 샘플이라도 쓴다
+          let d2 = Number.POSITIVE_INFINITY;
+          for (let q = 0; q < m.length; q++) {
+            const d = Math.abs(tx(q) - tgt);
+            if (d < d2) {
+              d2 = d;
+              bestQ = q;
+            }
+          }
+        }
+        if (bestQ >= 0) Q.add(bestQ);
       }
-      add(m[bestQ]);
+      /* 최대 간격 보장 — 이웃한 선택 사이가 MAX_SCROLL_GAP보다 넓으면 그 사이 표본으로 메운다.
+         자리가 없으면(이미 k 장) 뺐을 때 앞뒤 간격이 MAX_SCROLL_GAP 안으로 남는 군더더기(가장 좁은 곳)와 바꾼다. */
+      for (let guard = 0; guard < m.length; guard++) {
+        const arr = [...Q].sort((a, b) => a - b);
+        let gi = -1;
+        let gap = MAX_SCROLL_GAP;
+        for (let i = 0; i + 1 < arr.length; i++) {
+          const d = tx(arr[i + 1]) - tx(arr[i]);
+          if (d > gap) {
+            gap = d;
+            gi = i;
+          }
+        }
+        if (gi < 0) break;
+        const a = arr[gi];
+        const b = arr[gi + 1];
+        let cand = -1;
+        let cd = Number.POSITIVE_INFINITY;
+        for (let q = a + 1; q < b; q++) {
+          if (Q.has(q)) continue;
+          const d = Math.abs(tx(q) - (tx(a) + tx(b)) / 2) + (sharp(q) ? 0 : 1000);
+          if (d < cd) {
+            cd = d;
+            cand = q;
+          }
+        }
+        if (cand < 0) break; // 사이에 넣을 표본이 없다
+        if (Q.size < k) {
+          Q.add(cand);
+          continue;
+        }
+        let drop = -1;
+        let dropSpan = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < arr.length; i++) {
+          const r = arr[i];
+          if (r === a || r === b) continue;
+          const prev = i > 0 ? tx(arr[i - 1]) : tx(arr[i]);
+          const next = i + 1 < arr.length ? tx(arr[i + 1]) : tx(arr[i]);
+          const span = next - prev;
+          if (span <= MAX_SCROLL_GAP && span < dropSpan) {
+            dropSpan = span;
+            drop = r;
+          }
+        }
+        if (drop < 0) break;
+        Q.delete(drop);
+        Q.add(cand);
+      }
     }
-    // 겹쳐서 장수가 모자라면 남은 샘플로 채운다
-    for (let q = 0; q < m.length && chosen.filter((c) => m.includes(c)).length < k; q++) {
-      if (sharp(q)) add(m[q]);
-    }
+    for (const q of Q) add(m[q]);
   }
 
   /* 6) 남는 장수가 있으면 그룹 안 새로움이 큰 샘플로 채운다 */
@@ -558,15 +660,42 @@ function drawFrame(video: HTMLVideoElement, maxWidth: number): HTMLCanvasElement
   return canvas;
 }
 
-/** 16×24 그레이스케일 서명 — 장면이 바뀌었는지 MAD로 비교한다. (영상에서 바로 축소해 그린다) */
+/**
+ * 32×48 그레이스케일 서명 — 장면이 바뀌었는지 MAD로 비교한다.
+ *
+ * 2026-12-31 (v5.4): 1080×2340 영상을 32×48로 한 번에 그리면 33.75배 축소를 Chrome 기본 보간(low =
+ * 단일 빌리니어 탭, 면적 평균 없음)이 해서 에일리어싱된다 → 같은 화면인데도 MAD가 2.5, 스크롤 한 칸이
+ * 5~12까지 부풀어 같은 화면이 쪼개지고 스크롤 구간이 가짜 컷으로 끊겼다(영상 20106).
+ * 그래서 2배씩 여러 단계로 줄이며(2배 축소는 빌리니어가 사실상 2×2 박스 평균) 마지막 단계만
+ * imageSmoothingQuality="high"로 32×48을 만든다. 스캔 60회 × 소형 drawImage 몇 번이라 비용은 미미하다.
+ */
 function graySignature(video: HTMLVideoElement): Uint8ClampedArray | null {
   try {
+    let src: CanvasImageSource = video;
+    let w = video.videoWidth;
+    let h = video.videoHeight;
+    if (!w || !h) return null;
+    while (w / 2 >= SIG_W * 2 && h / 2 >= SIG_H * 2) {
+      w = Math.round(w / 2);
+      h = Math.round(h / 2);
+      const step = document.createElement("canvas");
+      step.width = w;
+      step.height = h;
+      const stepCtx = step.getContext("2d", { willReadFrequently: true });
+      if (!stepCtx) return null;
+      stepCtx.imageSmoothingEnabled = true;
+      stepCtx.imageSmoothingQuality = "medium";
+      stepCtx.drawImage(src, 0, 0, w, h);
+      src = step;
+    }
     const small = document.createElement("canvas");
     small.width = SIG_W;
     small.height = SIG_H;
     const ctx = small.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, SIG_W, SIG_H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, 0, 0, SIG_W, SIG_H);
     const { data } = ctx.getImageData(0, 0, SIG_W, SIG_H);
     const out = new Uint8ClampedArray(SIG_W * SIG_H);
     for (let i = 0, p = 0; i < out.length; i++, p += 4) {

@@ -7,10 +7,13 @@
  * 여기서는 샘플 시각 배치·장면 선택 간격·예산 계산 규칙을 확인한다.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import {
   DEFAULT_TOTAL_BYTES,
   DEFAULT_TOTAL_CHARS,
   SCAN_LIMIT,
+  type ScanSample,
   evenlyPick,
   estimateBytes,
   resolveFrameTimes,
@@ -127,5 +130,49 @@ console.log("\n[6] 프레임 선택: 완만한 스크롤도 영상 전체를 고
   check("샘플보다 큰 maxFrames 는 샘플 수만큼", resolveFrameTimes(drifting.slice(0, 3), 12).length <= 3);
 }
 
+console.log("\n[7] 실측 서명 20106 (2026-12-31) — 면적 평균 서명이면 프로필 3표본이 1그룹, 비교창 ≥18장 · 최대 간격 ≤2.0초");
+{
+  /* 영상 1000020106 60표본의 32×48 면적 평균(PIL BILINEAR) 서명 — 새 graySignature(2배 단계 축소)의 근사.
+     v5.4 이전(단일 33.75배 축소=에일리어싱)으로는 같은 프로필이 3그룹(0.43·1.30·33.32)으로 쪼개져
+     비교창이 14장까지 밀리고 4~5초 공백이 생겼다(work/diag-20106/REPORT.md). */
+  const fx = loadFixture("20106-frame-signatures.json");
+  const picked = resolveFrameTimes(fx.samples, 26);
+  const profile = picked.filter((t) => [0.43, 1.3, 33.32].some((p) => Math.abs(t - p) <= 0.05));
+  const cmp = picked.filter((t) => t >= 3.0 && t <= 32.5);
+  const gaps = cmp.slice(1).map((t, i) => t - cmp[i]);
+  const maxGap = gaps.length ? Math.max(...gaps) : Number.POSITIVE_INFINITY;
+  check(`장수 26 · 시각 순서 유지 (${picked.length}장)`, picked.length === 26 && picked.every((t, i) => i === 0 || t > picked[i - 1]), String(picked.length));
+  check(`프로필 3표본(0.43·1.30·33.32) → 1그룹 · 1장 (${profile.length}장: ${profile.map((t) => t.toFixed(2)).join(",")})`, profile.length === 1);
+  check(`비교창 스크롤 ≥18장 (${cmp.length}장)`, cmp.length >= 18, String(cmp.length));
+  check(`비교창 최대 간격 ≤2.0초 (${maxGap.toFixed(2)}초)`, maxGap <= 2.0, String(maxGap));
+  check("비교창이 맨 위~맨 아래까지 덮는다(첫 ≤3.1초 · 끝 ≥32.3초)", cmp.length > 0 && cmp[0] <= 3.1 && cmp[cmp.length - 1] >= 32.3);
+}
+
+console.log("\n[8] 실측 서명 20065 (2026-12-31) — 기혼 팝업이 여러 홀드로 쪼개져도 1그룹, 비교창 ≥18장 · 최대 간격 ≤2.0초");
+{
+  const fx = loadFixture("20065-frame-signatures.json");
+  const picked = resolveFrameTimes(fx.samples, 26);
+  const cmp = picked.filter((t) => t >= 2.8 && t <= 31.0);
+  const gaps = cmp.slice(1).map((t, i) => t - cmp[i]);
+  const maxGap = gaps.length ? Math.max(...gaps) : Number.POSITIVE_INFINITY;
+  check(`장수 26 (${picked.length}장)`, picked.length === 26, String(picked.length));
+  check(`비교창 스크롤 ≥18장 (${cmp.length}장)`, cmp.length >= 18, String(cmp.length));
+  check(`비교창 최대 간격 ≤2.0초 (${maxGap.toFixed(2)}초)`, maxGap <= 2.0, String(maxGap));
+  check(
+    "프로필 5표본(0.40·1.21·31.74·38.17·42.18) → 1그룹 · 1장",
+    picked.filter((t) => [0.4, 1.21, 31.74, 38.17, 42.18].some((p) => Math.abs(t - p) <= 0.05)).length === 1,
+  );
+}
+
 console.log(failed === 0 ? "\n동영상 프레임 계산 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);
 process.exit(failed === 0 ? 0 : 1);
+
+function loadFixture(name: string): { samples: ScanSample[] } {
+  const file = path.join(__dirname, "fixtures", name);
+  const doc = JSON.parse(fs.readFileSync(file, "utf8")) as { times: number[]; signatures: string[] };
+  const samples: ScanSample[] = doc.times.map((at, i) => ({
+    at,
+    sig: new Uint8ClampedArray(Buffer.from(doc.signatures[i], "base64")),
+  }));
+  return { samples };
+}

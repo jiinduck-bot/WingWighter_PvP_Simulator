@@ -165,6 +165,23 @@ check(
   passiveRow(cd, "Orange", 6)!.vals[0] === "25%" && passiveRow(cd, "Orange", 6)!.interp === false && passiveRow(cd, "Orange", 6)!.measured === true,
   JSON.stringify(passiveRow(cd, "Orange", 6)),
 );
+/* 2026-12-31 유저 인게임 스샷 실측(1000020131): 구사일생 파랑 Lv.6 = 9%·30% (선형보간 9.33% → 실측 채택) */
+check(
+  "구사일생 파랑 L6 = 인게임 실측 9%·30% (interp false·measured)",
+  passiveRow(cd, "Blue", 6)!.vals[0] === "9%" &&
+    passiveRow(cd, "Blue", 6)!.vals[1] === "30%" &&
+    passiveRow(cd, "Blue", 6)!.interp === false &&
+    passiveRow(cd, "Blue", 6)!.measured === true,
+  JSON.stringify(passiveRow(cd, "Blue", 6)),
+);
+/* 2026-12-31 유저 인게임 스샷 실측(1000020129): 광폭 타격(Raging Assault) 주황 Lv.5 = 35% (선형보간 35.67% → 실측 채택) */
+check(
+  "광폭 타격 주황 L5 = 인게임 실측 35% (interp false·measured)",
+  passiveRow(PASSIVE_BY_CAT.get(14)!, "Orange", 5)!.vals[0] === "35%" &&
+    passiveRow(PASSIVE_BY_CAT.get(14)!, "Orange", 5)!.interp === false &&
+    passiveRow(PASSIVE_BY_CAT.get(14)!, "Orange", 5)!.measured === true,
+  JSON.stringify(passiveRow(PASSIVE_BY_CAT.get(14)!, "Orange", 5)),
+);
 const cooldownCut = PASSIVE_BY_CAT.get(4)!;
 check("Cooldown Cut 초록 L1 2% / L7 14%", passiveRow(cooldownCut, "Green", 1)!.vals[0] === "2%" && passiveRow(cooldownCut, "Green", 7)!.vals[0] === "14%");
 check("Cooldown Cut 초록 L4 = 8%(정수 보간)", passiveRow(cooldownCut, "Green", 4)!.vals[0] === "8%", passiveRow(cooldownCut, "Green", 4)!.vals[0]);

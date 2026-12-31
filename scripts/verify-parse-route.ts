@@ -185,6 +185,11 @@ async function main() {
       receivedGenerationConfig.responseMimeType === "application/json",
       String(receivedGenerationConfig.responseMimeType),
     );
+    check(
+      `maxOutputTokens=8192 (${String(receivedGenerationConfig.maxOutputTokens)})`,
+      receivedGenerationConfig.maxOutputTokens === 8192,
+      String(receivedGenerationConfig.maxOutputTokens),
+    );
   }
 
   console.log("\n[2] 27장째는 잘라낸다");
@@ -646,6 +651,48 @@ async function main() {
     check(`본인 쪽 숨은 변수는 비워짐 (${sh.drones?.length}/${sh.spirits?.length})`, !sh.drones?.length && !sh.spirits?.length, JSON.stringify(sh));
     check(`상대 이름·전투력 유지 (${enemy.name}/${enemy.cp})`, enemy.name === "비도" && enemy.cp === 67_392_136, `${enemy.name}/${enemy.cp}`);
     check(`본인 스탯 유지 (${self.cp})`, self.cp === 62_336_272, String(self.cp));
+  }
+
+  /* ── 2026-12-31 영상 20106: 창 제목 '유저'는 닉네임이 아니다 — ownerName 이 창 제목이면 귀속 교정을 포기한다 ── */
+  console.log("\n[14b] ownerName 이 창 제목('유저'·'사용자'·'user')이면 귀속 교정을 하지 않는다");
+  {
+    for (const title of ["유저", "사용자", "user"]) {
+      const ans = {
+        players: [
+          {
+            position: "left",
+            name: "༒빨뚜༒",
+            cp: 63_373_572,
+            hp: 1_273_014,
+            hidden: {
+              ownerName: title,
+              sentinelLabel: null,
+              sentinelLevel: null,
+              sentinelPassives: [],
+              spirits: [{ label: "수령", level: 24 }],
+              drones: [],
+            },
+          },
+          { position: "right", name: title, cp: 69_477_400, hp: 1_217_916 },
+        ],
+        confidence: "high",
+        screens: ["유저", "속성 비교"],
+        notes: "",
+      };
+      useScript({
+        "gemini-3.5-flash-lite": () => ({
+          status: 200,
+          body: { candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: "STOP" }] },
+        }),
+      });
+      const { status, json } = await call([FRAME]);
+      const self = (json.stats as { self?: Record<string, unknown> }).self ?? {};
+      const enemy = (json.stats as { enemy?: Record<string, unknown> }).enemy ?? {};
+      const sh = (self.hidden ?? {}) as { spirits?: unknown[] };
+      const eh = (enemy.hidden ?? {}) as { spirits?: unknown[] };
+      check(`[${title}] HTTP 200 (${status})`, status === 200, String(status));
+      check(`[${title}] 숨은 변수가 창 제목과 동명의 상대에게 옮겨지지 않는다 (self ${sh.spirits?.length ?? 0} / enemy ${eh.spirits?.length ?? 0})`, (sh.spirits?.length ?? 0) === 1 && (eh.spirits?.length ?? 0) === 0);
+    }
   }
 
   /* ── 2026-12-18 5세트(set5) 자동 판독 ── */

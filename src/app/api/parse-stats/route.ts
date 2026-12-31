@@ -165,6 +165,8 @@ function missingOf(side: ParsedSide | null): FieldKey[] {
  */
 function reattributeHidden(players: SanitizedPlayer[]): void {
   const norm = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
+  /** 창 제목('유저'·'사용자'·'user' …)은 닉네임이 아니다 — 이걸 ownerName 으로 쓰면 이름 대조가 엉뚱하게 붙으므로 무효 처리한다(2026-12-31, 영상 20106) */
+  const WINDOW_TITLES = new Set(["유저", "사용자", "유저프로필", "사용자프로필", "user", "player", "플레이어"]);
   const holders = players.filter((p) => hasHidden(p));
   if (holders.length !== 1) return;
   const src = holders[0];
@@ -172,6 +174,7 @@ function reattributeHidden(players: SanitizedPlayer[]): void {
   if (!owner) return;
   const q = norm(owner);
   if (q.length < 2) return;
+  if (WINDOW_TITLES.has(q)) return;
   const target = players.find((p) => {
     if (p === src) return false;
     const n = norm(p.name);
@@ -241,7 +244,7 @@ function thinkingConfigFor(model: string): Record<string, unknown> {
  */
 function generationConfigFor(model: string): Record<string, unknown> {
   const config: Record<string, unknown> = {
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8192,
     responseMimeType: "application/json",
     ...thinkingConfigFor(model),
   };
