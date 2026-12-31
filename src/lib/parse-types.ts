@@ -190,6 +190,11 @@ export interface ParseMeta {
   screens: string[];
   missing: { self: FieldKey[]; enemy: FieldKey[] };
   ms: number;
+  /**
+   * 판독을 두 호출로 나눠 읽은 결과 (2026-12-31 v5.5) — ①핵심(39행+숨은 변수) / ②참고(28행).
+   * `view` 가 "failed"·"unparsed" 면 ② 호출이 실패해 참고 행이 빈칸일 수 있다.
+   */
+  split?: { core: string; view: string };
   /** 드론 패시브 픽셀 보정(고리 색·아이콘 템플릿) 결과 — 보정한 줄이 있을 때만 */
   vision?: {
     rows: number;

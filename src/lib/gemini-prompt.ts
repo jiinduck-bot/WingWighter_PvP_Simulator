@@ -1,6 +1,6 @@
 import type { MainGrade, ParsedHidden, ParsedHiddenDrone, ParsedHiddenPassive, ParsedHiddenSpirit, ParsedSide, PassiveGradeName, SetKind } from "./parse-types";
 import { MAIN_GRADES } from "./parse-types";
-import { VIEW_KEYS, type ViewKey } from "./fields";
+import { INT_ROW_KEYS, PERCENT_MAX, VIEW_KEYS, isCopiedPercent, isPercentKey, type ViewKey } from "./fields";
 import type { SentinelKey } from "./sim-engine";
 
 /** 스탯 화면에서 읽어 오는 항목 */
@@ -48,7 +48,7 @@ export const NUM_KEYS = [
 
 export type NumKey = (typeof NUM_KEYS)[number];
 
-/** 값이 말이 되는 범위를 벗어나면 버린다(오독 방지) */
+/** 값이 말이 되는 범위를 벗어나면 버린다(오독 방지) — % 행은 상한 PERCENT_MAX(1000) */
 export const BOUNDS: Record<NumKey, [number, number]> = {
   cp: [0, 2_000_000_000_000],
   hp: [0, 500_000_000],
@@ -59,36 +59,36 @@ export const BOUNDS: Record<NumKey, [number, number]> = {
   mainAtk: [0, 100_000_000],
   wingAtk: [0, 100_000_000],
   missileAtk: [0, 100_000_000],
-  mainDmgUp: [-200, 3000],
-  wingDmgUp: [-200, 3000],
-  missileDmgUp: [-200, 3000],
-  mainAs: [-200, 3000],
-  wingAs: [-200, 3000],
-  missileAs: [-200, 3000],
-  reflectUp: [-200, 5000],
-  acc: [-500, 3000],
-  dodge: [-500, 3000],
-  crit: [-500, 3000],
-  critRes: [-500, 3000],
-  critDmg: [-200, 3000],
-  critDmgRes: [-200, 3000],
-  dmgUp: [-200, 3000],
-  dmgRed: [-200, 3000],
-  pvpUp: [-200, 3000],
-  pvpDown: [-200, 3000],
-  allDmgDown: [-200, 3000],
-  healUp: [-200, 3000],
-  healDown: [-200, 3000],
-  sentUp: [-200, 3000],
-  sentDown: [-200, 3000],
-  burnUp: [-200, 3000],
-  burnDown: [-200, 3000],
-  mainCritDmg: [0, 3000],
-  wingCritDmg: [0, 3000],
-  missileCritDmg: [0, 3000],
-  mainCritDmgRes: [0, 3000],
-  wingCritDmgRes: [0, 3000],
-  missileCritDmgRes: [0, 3000],
+  mainDmgUp: [-200, PERCENT_MAX],
+  wingDmgUp: [-200, PERCENT_MAX],
+  missileDmgUp: [-200, PERCENT_MAX],
+  mainAs: [-200, PERCENT_MAX],
+  wingAs: [-200, PERCENT_MAX],
+  missileAs: [-200, PERCENT_MAX],
+  reflectUp: [-200, PERCENT_MAX],
+  acc: [-500, PERCENT_MAX],
+  dodge: [-500, PERCENT_MAX],
+  crit: [-500, PERCENT_MAX],
+  critRes: [-500, PERCENT_MAX],
+  critDmg: [-200, PERCENT_MAX],
+  critDmgRes: [-200, PERCENT_MAX],
+  dmgUp: [-200, PERCENT_MAX],
+  dmgRed: [-200, PERCENT_MAX],
+  pvpUp: [-200, PERCENT_MAX],
+  pvpDown: [-200, PERCENT_MAX],
+  allDmgDown: [-200, PERCENT_MAX],
+  healUp: [-200, PERCENT_MAX],
+  healDown: [-200, PERCENT_MAX],
+  sentUp: [-200, PERCENT_MAX],
+  sentDown: [-200, PERCENT_MAX],
+  burnUp: [-200, PERCENT_MAX],
+  burnDown: [-200, PERCENT_MAX],
+  mainCritDmg: [0, PERCENT_MAX],
+  wingCritDmg: [0, PERCENT_MAX],
+  missileCritDmg: [0, PERCENT_MAX],
+  mainCritDmgRes: [0, PERCENT_MAX],
+  wingCritDmgRes: [0, PERCENT_MAX],
+  missileCritDmgRes: [0, PERCENT_MAX],
 };
 
 /**
@@ -99,31 +99,34 @@ export const VIEW_NUM_KEYS: readonly ViewKey[] = VIEW_KEYS;
 
 export type ViewNumKey = ViewKey;
 
-/** 참고 행은 화면 표시용이므로 범위만 느슨하게 지킨다(벗어나면 버린다) */
+/**
+ * 참고 행은 화면 표시용이라 범위를 넓게 두지만, % 행 상한은 1000 이다(2026-12-31 v5.5).
+ * 2598%(= 65행 '엘리트 적에 대한 공격' 정수 복사) 같은 오독이 예전 상한 3000~5000 을 그대로 통과했다.
+ */
 export const VIEW_BOUNDS: Record<ViewKey, [number, number]> = {
-  viewElecUp: [-200, 5000],
-  viewElecDown: [-200, 5000],
-  viewReflectDown: [-200, 5000],
-  viewAllDmgUp: [-200, 3000],
-  viewAirDmgUp: [-200, 5000],
-  viewAirDmgDown: [-200, 5000],
-  viewGroundDmgUp: [-200, 5000],
-  viewGroundDmgDown: [-200, 5000],
-  viewBossDmgUp: [-200, 5000],
-  viewBossDmgDown: [-200, 5000],
-  viewMissileTakenDown: [-200, 3000],
-  viewEliteDmgUp: [-200, 5000],
-  viewEliteDmgDown: [-200, 5000],
-  viewNormalDmgUp: [-200, 5000],
-  viewNormalDmgDown: [-200, 5000],
-  viewMainTakenDown: [-200, 3000],
-  viewWingTakenDown: [-200, 3000],
-  viewMainCritRate: [-200, 3000],
-  viewMainCritRes: [-200, 3000],
-  viewWingCritRate: [-200, 3000],
-  viewWingCritRes: [-200, 3000],
-  viewMissileCritRate: [-200, 3000],
-  viewMissileCritRes: [-200, 3000],
+  viewElecUp: [-200, PERCENT_MAX],
+  viewElecDown: [-200, PERCENT_MAX],
+  viewReflectDown: [-200, PERCENT_MAX],
+  viewAllDmgUp: [-200, PERCENT_MAX],
+  viewAirDmgUp: [-200, PERCENT_MAX],
+  viewAirDmgDown: [-200, PERCENT_MAX],
+  viewGroundDmgUp: [-200, PERCENT_MAX],
+  viewGroundDmgDown: [-200, PERCENT_MAX],
+  viewBossDmgUp: [-200, PERCENT_MAX],
+  viewBossDmgDown: [-200, PERCENT_MAX],
+  viewMissileTakenDown: [-200, PERCENT_MAX],
+  viewEliteDmgUp: [-200, PERCENT_MAX],
+  viewEliteDmgDown: [-200, PERCENT_MAX],
+  viewNormalDmgUp: [-200, PERCENT_MAX],
+  viewNormalDmgDown: [-200, PERCENT_MAX],
+  viewMainTakenDown: [-200, PERCENT_MAX],
+  viewWingTakenDown: [-200, PERCENT_MAX],
+  viewMainCritRate: [-200, PERCENT_MAX],
+  viewMainCritRes: [-200, PERCENT_MAX],
+  viewWingCritRate: [-200, PERCENT_MAX],
+  viewWingCritRes: [-200, PERCENT_MAX],
+  viewMissileCritRate: [-200, PERCENT_MAX],
+  viewMissileCritRes: [-200, PERCENT_MAX],
   viewAirAtk: [0, 100_000_000],
   viewGroundAtk: [0, 100_000_000],
   viewBossAtk: [0, 100_000_000],
@@ -131,7 +134,8 @@ export const VIEW_BOUNDS: Record<ViewKey, [number, number]> = {
   viewNormalAtk: [0, 100_000_000],
 };
 
-export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fighter)'의 PvP 스탯 화면을 읽는 판독기입니다.
+/** 판독 프롬프트 공통부 — 두 호출(① 핵심 / ② 참고)이 함께 쓴다 */
+const PROMPT_INTRO = `당신은 모바일 게임 '윙파이터(Wing Fighter)'의 PvP 스탯 화면을 읽는 판독기입니다.
 첨부된 이미지는 사용자가 고른 스크린샷 또는 비교 동영상에서 자동 추출한 프레임이며, 최대 26장입니다.
 각 장은 상대(또는 본인)의 '속성 정보'·'속성 비교'·'전투 기록' 화면이고, 스크롤되어 항목이 장마다 나뉠 수 있습니다.
 모든 장을 합쳐 한 사람당 JSON 객체 1개로 병합하세요. 장수만큼 players를 만들지 마세요.
@@ -192,8 +196,10 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
   미사일 크리티컬 데미지 → 미사일 크리티컬 데미지 감소 → 대공 공격 → 대지/대해 공격 → 보스에 대한 공격 →
   엘리트 적에 대한 공격 → 일반 적에 대한 공격
 '속성 비교' 화면은 이 중 일부 행만 좌우로 보여 줍니다. 행 이름이 보이면 그 순서 안에서 몇 번째 줄인지로 정렬을 확인하세요.
+`;
 
-## ① PvP 계산 항목 (39개 — 최우선, 정확도가 승률을 바꿉니다)
+/** ① PvP 계산 항목 39행 표 — 핵심 판독 호출 전용 */
+const PROMPT_CORE_TABLE = `## ① PvP 계산 항목 (39개 — 최우선, 정확도가 승률을 바꿉니다)
 표의 표기와 화면 표기가 달라도 같은 항목이면 읽습니다. 이 39개를 **먼저 전부** 채우세요.
 | 필드 | 화면 표기 | 형식 |
 | cp | 전투력 / 상대편 전투력 (헤더) | 정수 |
@@ -235,10 +241,14 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 | wingCritDmgRes | 윙건 크리티컬 데미지 감소 (= 윙건 크리티컬 피해 감소) | % |
 | missileCritDmg | 미사일 크리티컬 데미지 (= 미사일 크리티컬 피해) | % |
 | missileCritDmgRes | 미사일 크리티컬 데미지 감소 (= 미사일 크리티컬 피해 감소) | % |
+`;
 
-## ② 참고 항목 (28개 — view 객체에 적고, 계산에는 쓰지 않습니다)
+/** ② 참고 항목 28행 표 — 참고 행 판독 호출 전용 */
+const PROMPT_VIEW_TABLE = `## ② 참고 항목 (28개 — 인게임 창 그대로 표시용. 화면에 보이면 반드시 채웁니다)
 앱은 이 값들을 인게임 창과 같은 자리에 그대로 보여 주기만 합니다.
-**①을 다 채운 뒤에** 읽으세요. ②가 확실치 않으면 null로 두고, ①의 정확도를 절대 깎지 마세요.
+**②도 필수입니다.** 아래 28행 중 어느 한 장에서든 그 행 이름과 값이 온전히 보이면 반드시 값을 채우세요.
+null 은 **어떤 장에도 그 행이 온전히 보이지 않을 때만** 씁니다 — 모델이 아껴 두는 허용이 아닙니다.
+②를 비워 두면 앱 화면에 빈칸이 그대로 남습니다(같은 영상에서 매번 다른 행이 비는 원인이 이것이었습니다).
 | 필드 | 화면 표기 | 형식 |
 | viewElecUp | 전기 강화 (전투 속성) | % |
 | viewElecDown | 전기 약화 (전투 저항) | % |
@@ -269,6 +279,21 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 | viewEliteAtk | 엘리트 적에 대한 공격 | 정수 |
 | viewNormalAtk | 일반 적에 대한 공격 | 정수 |
 
+### ②에서 특히 틀리기 쉬운 쌍 (2026-12-31 영상 20137·20145)
+- **'엘리트 적에 대한 데미지 증가'(예: 43.20%) 와 '엘리트 적에 대한 공격'(예: 2598)은 서로 다른 행입니다.**
+  공격 행의 정수(2598)를 데미지 증가(%) 행에 절대 쓰지 마세요. 실제로 36행이 65행 값 2598 을 받아 '2598%' 로 표시됐습니다.
+- 같은 모양으로 '대공/대지·대해/보스/엘리트/일반 적에 대한 공격' 5행은 **정수**이고,
+  '…데미지 증가'·'…에서 받은 데미지 감소' 행은 **%** 입니다. 정수 행과 % 행을 섞지 마세요.
+- '지면/해면 적에서 받은 데미지 감소' · '미사일에서 받은 데미지 감소' · '엘리트 적에서 받은 데미지 감소' 는
+  '특수 속성' 중간(보스 행 다음, 메인건 행 앞)에 있고, 한 장에 6줄 안팎만 보이므로 **여러 장을 이어 붙여야** 모두 나옵니다.
+`;
+
+/** 공통 규칙(하지 말 것·숫자 형식) — 두 호출이 함께 쓴다 */
+const PROMPT_RULES = `## 출력 전 마지막 점검 (건너뛰지 마세요)
+- 67행 이름을 위→아래로 한 번 훑으며, **화면에 보였는데 아직 null 인 행이 없는지** 확인하세요.
+- ② 참고 항목도 같은 점검 대상입니다(28행). 보였으면 채웁니다.
+- 확인한 행은 값을, 끝까지 안 보인 행만 null 을 남기세요.
+
 ## 절대 하지 말 것
 - ②의 값은 ①의 어느 필드에도 넣지 마세요. ①의 값도 ②에 넣지 마세요. 행 이름이 다르면 다른 값입니다.
 - '메인건/윙건/미사일 크리티컬률'과 '메인/윙건/미사일 크리티컬 저항'은 ②의 viewMainCritRate·viewMainCritRes·viewWingCritRate·viewWingCritRes·viewMissileCritRate·viewMissileCritRes 에만 적으세요. (예: '메인건 크리티컬률 38.40%'는 crit이 아닙니다.)
@@ -290,8 +315,10 @@ export const SHEET_PROMPT = `당신은 모바일 게임 '윙파이터(Wing Fight
 - 퍼센트는 숫자만: 181.00% → 181.00 (따옴표·%·콤마 금지, 숫자형)
 - 전투력·HP는 콤마를 뺀 정수: 60,557,464 → 60557464
 - 0.00%는 0으로 적으세요.
+`;
 
-## 공격 속성
+/** 숨은 변수(기혼·센티넬·드론)와 세트·공격 속성 — 핵심 판독 호출에만 넣는다 */
+const PROMPT_HIDDEN = `## 공격 속성
 각 플레이어의 공격 속성이 화면에 글자로 보일 때만 atkType을 적으세요.
 ('공격 속성: 물리/에너지', '속성: 물리' 같은 행, 또는 프로필 옆 물리/에너지 표기)
 보이지 않거나 애매하면 null로 두세요. 추측하지 마세요.
@@ -533,8 +560,10 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   (초록=Green, 파랑=Blue, 보라=Purple, 주황/금색=Orange). 빨간 ! 표시는 그 드론에 적용되지 않는 패시브이며 등급이 아닙니다.
   같은 드론 화면이 여러 장이면 아이콘 5칸을 **왼쪽부터 순서대로 5개 모두** 적으세요(일부만 적지 마세요).
 - 센티넬 패시브 스킬 칸은 레벨 1~10, 등급은 파랑·보라·주황만입니다(초록 없음) — 드론 패시브(1~7, 초록 포함)와 다릅니다.
+`;
 
-## 출력 (JSON만, 다른 텍스트 금지)
+/** 전체 출력 스키마(참고: 단일 호출로 되돌릴 때 쓴다) */
+const PROMPT_OUTPUT_FULL = `## 출력 (JSON만, 다른 텍스트 금지)
 {
   "players": [
     {"position": "left"|"right"|"only", "name": string|null, "set5": true|false|null,
@@ -579,6 +608,88 @@ sentinel은 '아크 라이트'→"arc", '격노의 살육'→"rage", '폭풍의 
   "notes": "한국어 한두 문장: 어떤 화면이 보였는지와 애매했던 항목"
 }`;
 
+/** ① 핵심 + 숨은 변수 출력 스키마 — `view` 객체를 뺀다 */
+const PROMPT_OUTPUT_CORE = `## 출력 (JSON만, 다른 텍스트 금지) — ① PvP 계산 항목과 숨은 변수만 적습니다(②는 다른 호출이 읽습니다)
+{
+  "players": [
+    {"position": "left"|"right"|"only", "name": string|null, "set5": true|false|null,
+     "setName": "conqueror"|"destroyer"|"thor"|"optimus"|"megatron"|null,
+     "mainGrade": "blue"|"purple"|"yellow"|"red"|"rainbow"|null,
+     "cp": number|null, "hp": number|null, "physBreak": number|null, "physDef": number|null,
+     "engBreak": number|null, "engDef": number|null, "acc": number|null, "dodge": number|null,
+     "mainAtk": number|null, "wingAtk": number|null, "missileAtk": number|null,
+     "mainDmgUp": number|null, "wingDmgUp": number|null, "missileDmgUp": number|null,
+     "mainAs": number|null, "wingAs": number|null, "missileAs": number|null, "reflectUp": number|null,
+     "mainCritDmg": number|null, "wingCritDmg": number|null, "missileCritDmg": number|null,
+     "mainCritDmgRes": number|null, "wingCritDmgRes": number|null, "missileCritDmgRes": number|null,
+     "crit": number|null, "critRes": number|null, "critDmg": number|null, "critDmgRes": number|null,
+     "dmgUp": number|null, "dmgRed": number|null, "pvpUp": number|null, "pvpDown": number|null, "allDmgDown": number|null, "healUp": number|null, "healDown": number|null,
+     "sentUp": number|null, "sentDown": number|null, "burnUp": number|null, "burnDown": number|null,
+     "atkType": "phys"|"energy"|null,
+     "mainAtkType": "phys"|"energy"|null, "wingAtkType": "phys"|"energy"|null,
+     "missileAtkType": "phys"|"energy"|null, "fighterAtkType": "phys"|"energy"|null,
+     "sentinel": "arc"|"rage"|"storm"|"sky"|"other", "sentinelLabel": string|null,
+     "hidden": {"ownerName": string|null, "spirits": [{"label": string, "level": number|null}],
+                "sentinelLabel": string|null, "sentinelLevel": number|null,
+                "sentinelPassives": [{"label": string|null, "grade": "Blue"|"Purple"|"Orange"|null, "level": number|null}],
+                "drones": [{"label": string, "element": string|null, "level": number|null, "star": number|null,
+                            "activeLv": number|null, "atk": number|null, "hp": number|null,
+                            "passives": [{"label": string, "grade": "Green"|"Blue"|"Purple"|"Orange"|null, "level": number|null}]}],
+                "droneTotals": {"atk": number|null, "hp": number|null}}}
+  ],
+  "confidence": "high"|"medium"|"low",
+  "screens": ["속성 비교", "속성 정보"],
+  "notes": "한국어 한두 문장: 어떤 화면이 보였는지와 애매했던 항목"
+}`;
+
+/** ② 참고 행 출력 스키마 — 28×2 숫자만 */
+const PROMPT_OUTPUT_VIEW = `## 출력 (JSON만, 다른 텍스트 금지) — ② 참고 항목만 적습니다
+{"players": [{"position": "left"|"right"|"only", "name": string|null, "cp": number|null,
+              "view": {"viewElecUp": number|null, "viewElecDown": number|null, "viewReflectDown": number|null,
+                       "viewAllDmgUp": number|null, "viewAirDmgUp": number|null, "viewAirDmgDown": number|null,
+                       "viewGroundDmgUp": number|null, "viewGroundDmgDown": number|null,
+                       "viewBossDmgUp": number|null, "viewBossDmgDown": number|null, "viewMissileTakenDown": number|null,
+                       "viewEliteDmgUp": number|null, "viewEliteDmgDown": number|null,
+                       "viewNormalDmgUp": number|null, "viewNormalDmgDown": number|null,
+                       "viewMainTakenDown": number|null, "viewWingTakenDown": number|null,
+                       "viewMainCritRate": number|null, "viewMainCritRes": number|null,
+                       "viewWingCritRate": number|null, "viewWingCritRes": number|null,
+                       "viewMissileCritRate": number|null, "viewMissileCritRes": number|null,
+                       "viewAirAtk": number|null, "viewGroundAtk": number|null, "viewBossAtk": number|null,
+                       "viewEliteAtk": number|null, "viewNormalAtk": number|null}}],
+  "confidence": "high"|"medium"|"low",
+  "notes": "한국어 한 문장: 어떤 행이 화면에 안 보였는지"}
+`;
+
+/** ②참고 호출 전용 규칙 — ① 필드 이야기를 빼서 프롬프트를 짧게 유지한다 */
+const PROMPT_VIEW_RULES = `## 출력 전 마지막 점검 (건너뛰지 마세요)
+- ② 표의 28행 이름을 위→아래로 한 번 훑으며, **화면에 보였는데 아직 null 인 행이 없는지** 확인하세요.
+- 확인한 행은 값을, 끝까지 안 보인 행만 null 을 남기세요.
+
+## 절대 하지 말 것
+- ② 표에 있는 28행만 적습니다. PVP 데미지·최종 피해·크리티컬 피해·무기별 데미지 증가처럼 표에 없는 행은 이 응답에 넣지 마세요.
+- 이름이 비슷한 쌍을 섞지 마세요: '엘리트 적에 대한 데미지 증가'(%) ↔ '엘리트 적에 대한 공격'(정수), '대공 데미지 증가' ↔ '대공 공격'.
+- 무기별로 받는 피해 감소 3행(메인건/윙건/미사일)과 대상별 행(대공·대지/대해·보스·엘리트·일반), 공격력 5행은 위 표의 해당 view 필드에만 적으세요.
+- 화면에 없는 값은 절대 추측하지 말고 null 로 두세요.
+
+## 숫자 형식
+- 퍼센트·정수 모두 숫자형만: 43.20% → 43.2 · 2,598 → 2598 (따옴표·%·콤마 금지)
+- 0.00%는 0으로 적으세요.
+`;
+
+/**
+ * ① PvP 계산 항목(39행) + 숨은 변수 판독 — 2026-12-31 v5.5부터 두 호출로 나눠 부른다.
+ * 한 호출에 26장 + 67행×2열 + 숨은 변수 JSON 을 한꺼번에 시키면 행을 건너뛰고 회차마다 결과가 달라졌다
+ * (영상 20137·20145: 같은 영상에서 32·35·37행이 읽힘↔빈칸, 36행 43.2%↔2598%).
+ */
+export const CORE_PROMPT = `${PROMPT_INTRO}${PROMPT_CORE_TABLE}${PROMPT_RULES}${PROMPT_HIDDEN}${PROMPT_OUTPUT_CORE}`;
+
+/** ② 참고 항목(28행)만 읽는 호출 — 출력이 28×2 숫자로 작아 행을 덜 건너뛴다 */
+export const VIEW_PROMPT = `${PROMPT_INTRO}${PROMPT_VIEW_TABLE}${PROMPT_VIEW_RULES}${PROMPT_OUTPUT_VIEW}`;
+
+/** 전체 프롬프트(①+②+숨은 변수) — 표·순서 검증과 단일 호출 폴백용 */
+export const SHEET_PROMPT = `${PROMPT_INTRO}${PROMPT_CORE_TABLE}${PROMPT_VIEW_TABLE}${PROMPT_RULES}${PROMPT_HIDDEN}${PROMPT_OUTPUT_FULL}`;
+
 function num(value: unknown, lo: number, hi: number): number | null {
   let n: number;
   if (typeof value === "number") n = value;
@@ -587,6 +698,15 @@ function num(value: unknown, lo: number, hi: number): number | null {
   if (!Number.isFinite(n)) return null;
   if (n < lo || n > hi) return null;
   return Math.round(n * 100) / 100;
+}
+
+/** 경계 검사 없이 숫자만 읽는다 — 다른 행 값을 그대로 복사한 오독인지 확인할 때 쓴다 */
+function rawNum(value: unknown): number | null {
+  let n: number;
+  if (typeof value === "number") n = value;
+  else if (typeof value === "string") n = Number(value.replace(/[^0-9.\-]/g, ""));
+  else return null;
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
 /** 모델이 label 대신 name 으로 적은 경우도 받아 준다 */
@@ -724,13 +844,17 @@ const VIEW_INT_KEYS = new Set<ViewKey>([
 /**
  * 인게임 '속성 정보' 창의 참고 행 정리 — 모든 ViewKey 를 null 또는 숫자로 채운다.
  * 계산에는 쓰지 않고 화면 표시·저장에만 쓴다.
+ *
+ * `bigInts` 는 같은 사이드의 정수 행 중 큰 값(>1000)이다. % 행이 그 값을 그대로 받아 온 경우
+ * (예: `엘리트 적에 대한 데미지 증가 2598%` ← `엘리트 적에 대한 공격 2598`)는 다른 행 값의 복사이므로 버린다.
  */
-export function sanitizeView(raw: unknown): Record<ViewKey, number | null> {
+export function sanitizeView(raw: unknown, bigInts: number[] = []): Record<ViewKey, number | null> {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const out = {} as Record<ViewKey, number | null>;
   for (const k of VIEW_KEYS) {
     const [lo, hi] = VIEW_BOUNDS[k];
     let v = num(o[k], lo, hi);
+    if (v !== null && !VIEW_INT_KEYS.has(k) && isCopiedPercent(rawNum(o[k]), bigInts)) v = null;
     if (v !== null && VIEW_INT_KEYS.has(k)) v = Math.round(v);
     out[k] = v;
   }
@@ -922,9 +1046,18 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
     sentinelLabel: str(src.sentinelLabel, 24),
   } as SanitizedPlayer;
 
+  /* 같은 사이드의 정수 행(전투력·공격·방어)에서 큰 값을 먼저 모은다 — % 행이 그 값을 복사해 오는 오독을 거른다 */
+  const viewRaw = (src.view && typeof src.view === "object" ? src.view : {}) as Record<string, unknown>;
+  const bigInts: number[] = [];
+  for (const k of INT_ROW_KEYS) {
+    const v = rawNum(k.startsWith("view") ? viewRaw[k] : (src as Record<string, unknown>)[k]);
+    if (v !== null && Math.abs(v) > PERCENT_MAX) bigInts.push(v);
+  }
+
   for (const k of NUM_KEYS) {
     const [lo, hi] = BOUNDS[k];
     let v = num(src[k], lo, hi);
+    if (v !== null && isPercentKey(k) && isCopiedPercent(rawNum(src[k]), bigInts)) v = null;
     if (v !== null && (k === "cp" || k === "hp")) v = Math.round(v);
     out[k] = v;
   }
@@ -937,7 +1070,7 @@ export function sanitizePlayer(raw: RawParsedPlayer | null | undefined): Sanitiz
   out.set5 = pickSet5(src.set5);
   out.setName = pickSetName(src.setName);
   out.mainGrade = pickMainGrade(src.mainGrade);
-  out.view = sanitizeView(src.view);
+  out.view = sanitizeView(src.view, bigInts);
   /* hidden 이 비어 있는데 drones·spirits 를 최상위에 적은 경우도 받아 준다 */
   out.hidden = sanitizeHidden(src.hidden);
   if (

@@ -8,6 +8,10 @@
  *   남는 장수는 스크롤 구간에 실제로 움직인 표본 수 비례로 배분해 상·중·하를 덮고,
  *   이웃한 선택 사이 간격이 최대 간격(MAX_SCROLL_GAP)을 넘지 않게 보장한다.(v5.4, 2026-12-31)
  *   (v5.2 이전: 시간 균등 12구간에서 움직임 최소 장면만 골라 완만한 스크롤의 하단이 누락됐다.)
+ * - v5.5(2026-12-31, 영상 20137·20145): ⓐ 마지막 32×48 축소를 브라우저 필터에 맡기지 않고 JS 박스 평균으로
+ *   만든다(기기·GPU 편차 제거) ⓑ 임계값을 실측 분포의 빈 골로 옮긴다(STILL_MAD 1.8 · 같은 화면 2.2/6.4/0.026)
+ *   ⓒ 최대 간격 보장을 "양끝 고정 + 최대 빈틈 탐욕 삽입"으로 바꿔 양끝 침식 버그를 없앤다
+ *   ⓓ 스크롤 최소 장수를 홀드보다 먼저 확보한다(비교창 ≥18장).
  * - v5.4(2026-12-31, 영상 20106 '스탯 인식률 저하'): 서명을 33.75배 한 번에 줄이면 Chrome 기본 보간이
  *   단일 빌리니어 탭(에일리어싱)이라 같은 화면이 다른 화면으로 쪼개지고 스크롤 한 칸이 컷 직전까지 부풀었다
  *   → 2배씩 단계 축소(면적 평균)로 32×48 서명을 만든다. 같은 화면 묶기 관대화·중복 홀드 그룹 제거·
@@ -33,23 +37,45 @@ const SIG_H = 48;
 const BLOCK = 8;
 /** 새 화면으로 넘어가는 컷: 이웃 샘플 평균절대차가 이 이상이면 새 구간 */
 const CUT_MAD = 12;
-/** 한 화면 안에서 "정지 상태(홀드)"를 가르는 미세 변화 상한 */
-const STILL_MAD = 1.2;
-/** 다른 홀드를 "같은 화면 재방문"으로 묶는 기준 (전체 평균 / 블록 상위 4개 평균) */
-const SAME_SCREEN_GRAY = 1.5;
-const SAME_SCREEN_BLOCK = 5;
+/**
+ * 한 화면 안에서 "정지 상태(홀드)"를 가르는 미세 변화 상한.
+ * 2026-12-31 실측(영상 20106): 프로필 팝업의 3D 강아지/전함 애니메이션이 0.43s↔1.30s 에서 1.0~1.5,
+ * 스크롤 한 칸은 1.9~3.5 다. 1.2 는 애니메이션 한가운데라 ±0.05초 오차만으로 홀드가 갈라졌다 → 1.8.
+ */
+const STILL_MAD = 1.8;
+/**
+ * 다른 홀드를 "같은 화면 재방문"으로 묶는 기준 (전체 평균 / 블록 상위 4개 평균 / 정규화 블록 거리).
+ * 실측: 프로필 애니메이션 MAD 0.9~1.3 · cdiff 3.5~5.7, 드론 탭 전환 MAD 3.3~4.5 · cdiff 9.7~11.4,
+ * 기혼 팝업 전환 MAD 12~30. 애니메이션과 탭 전환 사이의 빈 골(2.2 / 6.4)에 둔다.
+ */
+const SAME_SCREEN_GRAY = 2.2;
+const SAME_SCREEN_BLOCK = 6.4;
 /**
  * 정규화 블록 거리(블록 상위 4개 평균 ÷ 255) 상한 — 같은 화면 묶기를 조금 더 관대하게 (v5.4).
  * 서명이 완전히 매끈하지 않아도 같은 화면(프로필 재방문·기혼 상세 팝업)이 다른 화면으로 쪼개져
  * 26장 예산을 잡아먹지 않게 한다. 다른 상세창(드론 탭 3기 등, cdiff≈9 이상 → 0.036+)은 이 문턱 밖.
  */
-const SAME_SCREEN_NORM = 0.025;
+const SAME_SCREEN_NORM = 0.026;
 /** 스크롤 구간에서 이웃한 선택 프레임 사이의 최대 시간 간격(초) — 이보다 벌어지면 그 사이 행이 누락된다 */
 const MAX_SCROLL_GAP = 2.0;
+/** 비교창(스크롤) 몫의 하한 — 26장 예산에서 홀드가 많아도 이 아래로 내려가지 않게 한다 */
+const MIN_SCROLL_SHOTS = 18;
 /** 스크롤 후보 중 흐릿한 과도기 프레임을 거르는 이웃 변화 상한 (v5.4: 8 → 16) */
 const SHARP_MAD = 16;
 /** 그룹 안에서 추가 프레임을 뽑을 최소 새로움 */
 const MIN_NOVELTY = 2;
+/**
+ * 구간이 "스크롤"인지 판정할 때 쓰는 이웃 변화 문턱 (v5.5).
+ * STILL_MAD(1.8)는 홀드 안 애니메이션을 흡수하려고 올린 값이라, 완만한 스크롤(1.5~1.8)을 정지로 세면
+ * 스크롤 구간이 홀드 여러 개로 쪼개져 장수 배분이 무너진다(영상 20065: 이동 비율 0.54 < 0.6).
+ * 판정용으로는 낮은 문턱(1.2)을 써서 완만한 스크롤을 계속 스크롤로 본다 — 드론 탭 전환처럼 큰 점프 1~2번만
+ * 있는 구간은 여전히 0.4 이하라 홀드로 남는다.
+ */
+const SCROLL_MOVE_MAD = 1.2;
+/** 스크롤 구간 판정: 이웃 변화가 SCROLL_MOVE_MAD 를 넘는 표본 비율이 이 이상 */
+const SCROLL_MOVE_RATIO = 0.6;
+/** 스크롤 구간에서 \"이미 고른 표본과 거의 같은 화면\"으로 보는 거리 — 그런 표본은 장수 배정에서 뒤로 밀린다 */
+const DUPLICATE_MAD = 1.2;
 
 export interface VideoProgress {
   phase: "scan" | "fit";
@@ -229,8 +255,8 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
     const a2 = a === 0 ? 0 : b - a + 1 >= 2 ? a + 1 : a;
     const steps: number[] = [];
     for (let i = a2 + 1; i <= b; i++) steps.push(dist(i, i - 1));
-    const moving = steps.filter((x) => x > STILL_MAD).length;
-    if (b - a2 + 1 >= 4 && steps.length > 0 && moving / steps.length >= 0.6) {
+    const moving = steps.filter((x) => x > SCROLL_MOVE_MAD).length;
+    if (b - a2 + 1 >= 4 && steps.length > 0 && moving / steps.length >= SCROLL_MOVE_RATIO) {
       states.push({ samples: range(a2, b), scroll: true, rep: a2 });
     } else {
       let hold: number[] = [a2];
@@ -329,8 +355,116 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
     g.path = Math.max(0, samples[m[m.length - 1]].at - samples[m[0]].at);
   }
 
-  /* 5) 남는 장수를 스크롤 구간에 움직인 표본 수 비례로 배분.
-     먼저 최대 간격(MAX_SCROLL_GAP)을 지킬 최소 추가 장수를 보장하고, 나머지를 비례로 나눈다. */
+  /* 5) 장수 배분 — 스크롤의 "최대 간격 보장 최소 장수"를 홀드보다 먼저 확보한다.
+     예산이 모자라거나 비교창 몫이 하한(18장)보다 얇아지면, 대표가 비슷한 홀드(같은 화면을 두 번 찍은 것)부터
+     버려 장수를 회수한다. 다른 화면(드론 3기 탭·기혼 팝업)은 유사도가 커서 뒤에 밀린다. */
+  const isScroll = (g: ScreenState) => g.scroll && ((g.moves ?? 0) > 0 || (g.path ?? 0) > 0.5);
+  const scrolls = groups.filter(isScroll);
+  const holdKeep = new Set<ScreenState>(groups.filter((g) => !g.scroll));
+  /**
+   * 스크롤 그룹 하나의 "그리기 계획" (v5.5).
+   *
+   * 양끝 표본을 **고정**한 뒤, 가장 넓은 빈틈의 가운데에 한 장씩 탐욕적으로 채운다.
+   * v5.4 의 "최대 간격 보장" 교체 루프는 자리가 없을 때 군더더기를 빼는 규칙이 양끝 표본까지 지워
+   * 스크롤 앞머리(3.03~5.62초)·꼬리(29.85~30.72초)를 잃었다(영상 20137: 크리티컬률·회피율·연소 강화·
+   * 윙건 크리티컬 데미지 감소 5행이 어떤 프레임에도 안 보임). 양끝을 고정하면 그 손실이 구조적으로 사라진다.
+   *
+   * 반환값 `order` 는 삽입 순서(가장 넓은 빈틈부터)이고, `required` 는 이웃 간격이 모두
+   * MAX_SCROLL_GAP 이하가 되는 데 필요한 장수(2 = 양끝)다. 장수 배분은 이 `required` 를 먼저 확보하고,
+   * 남는 예산만 삽입 순서대로 더 넣는다 → 실제 표본 시각으로 계산하므로 격자 오차에도 간격이 보장된다.
+   */
+  const scrollPlan = (g: ScreenState): { anchors: number[]; order: number[]; required: number } => {
+    const m = g.samples;
+    const tx = (q: number) => samples[m[q]].at;
+    const sharp = (q: number): boolean => {
+      const prev = q > 0 ? dist(m[q], m[q - 1]) : 0;
+      const next = q + 1 < m.length ? dist(m[q], m[q + 1]) : 0;
+      return prev <= SHARP_MAD && next <= SHARP_MAD;
+    };
+    const Q = new Set<number>([0, m.length - 1]);
+    /* 첫 표본이 컷 직후 흐린 과도기면 시작에 가장 가까운 선명한 표본으로 바꾼다 */
+    if (!sharp(0)) {
+      for (let q = 1; q < Math.min(m.length, 10); q++) {
+        if (sharp(q)) {
+          Q.delete(0);
+          Q.add(q);
+          break;
+        }
+      }
+    }
+    const novelty = (q: number): number => {
+      let nd = Number.POSITIVE_INFINITY;
+      for (const c of Q) nd = Math.min(nd, dist(m[q], m[c]));
+      return nd;
+    };
+    const order: number[] = [];
+    const anchors = [...Q].sort((a, b) => a - b);
+    let required = Q.size;
+    let met = false;
+    for (let guard = 0; guard < m.length + 4; guard++) {
+      const arr = [...Q].sort((a, b) => a - b);
+      const gaps: { a: number; b: number; span: number }[] = [];
+      for (let i = 0; i + 1 < arr.length; i++) gaps.push({ a: arr[i], b: arr[i + 1], span: tx(arr[i + 1]) - tx(arr[i]) });
+      gaps.sort((x, y) => y.span - x.span);
+      /* 이웃 간격이 모두 MAX_SCROLL_GAP 이하가 되는 순간이 "최대 간격 보장 최소 장수"다 */
+      if (!met && (!gaps.length || gaps[0].span <= MAX_SCROLL_GAP)) {
+        required = Q.size;
+        met = true;
+        break;
+      }
+      /* 빈틈 가운데에 가까운 표본을, 흐린 과도기보다 선명한 표본을 우선한다.
+         이미 고른 표본과 거의 같은 화면(스크롤이 멈춘 동안)은 뒤로 밀어 장수를 아낀다. */
+      let cand = -1;
+      for (const gap of gaps) {
+        const mid = (tx(gap.a) + tx(gap.b)) / 2;
+        let best = Number.POSITIVE_INFINITY;
+        for (let q = gap.a + 1; q < gap.b; q++) {
+          if (Q.has(q)) continue;
+          const dup = Math.max(0, DUPLICATE_MAD - novelty(q));
+          const score = Math.abs(tx(q) - mid) + (sharp(q) ? 0 : 1000) + dup * 2;
+          if (score < best) {
+            best = score;
+            cand = q;
+          }
+        }
+        if (cand >= 0) break;
+      }
+      if (cand < 0) break;
+      Q.add(cand);
+      order.push(cand);
+    }
+    return { anchors, order, required: Math.max(required, anchors.length) };
+  };
+  const plans = new Map<ScreenState, { anchors: number[]; order: number[]; required: number }>();
+  for (const g of scrolls) plans.set(g, scrollPlan(g));
+  const needOf = (g: ScreenState) => plans.get(g)?.required ?? 1;
+  const needTotal = () => scrolls.reduce((s, g) => s + needOf(g), 0);
+  /* 홀드가 예산을 다 먹어 비교창 몫이 하한(18장)·최대 간격 보장보다 얇아지면,
+     "거의 같은 화면"인 홀드(대표 cdiff 작음)부터 버려 장수를 회수한다. 다른 화면(드론 3기 탭·기혼 팝업)은
+     유사도가 커서 건드리지 않는다 — 그 화면들을 잃는 쪽이 더 손해다. */
+  while (holdKeep.size > 1) {
+    const budget = K - holdKeep.size;
+    const thin = budget < Math.min(needTotal(), MIN_SCROLL_SHOTS);
+    if (!thin) break;
+    const kept = Array.from(holdKeep);
+    let bi = -1;
+    let bj = -1;
+    let bd = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < kept.length; i++) {
+      for (let j = i + 1; j < kept.length; j++) {
+        const d = cdiff(kept[i].rep, kept[j].rep);
+        if (d < bd) {
+          bd = d;
+          bi = i;
+          bj = j;
+        }
+      }
+    }
+    if (bi < 0 || bd > SAME_SCREEN_BLOCK * 1.3) break;
+    /* 먼저 나온 화면을 남기고, 뒤에 다시 찍은 화면을 버린다 */
+    holdKeep.delete(kept[bj]);
+  }
+
   const chosen: number[] = [];
   const picked: { [key: number]: boolean } = {};
   const add = (i: number) => {
@@ -339,141 +473,86 @@ export function resolveFrameTimes(samples: ScanSample[], maxFrames: number): num
       chosen.push(i);
     }
   };
-  const scrolls = groups.filter((g) => g.scroll && ((g.moves ?? 0) > 0 || (g.path ?? 0) > 0.5));
-  let extra = Math.max(0, K - groups.length);
-  const alloc = new Map<ScreenState, number>();
-  if (scrolls.length && extra > 0) {
+  /* 각 스크롤 그룹의 목표 장수 — 긴 구간(비교창)의 최대 간격 보장 장수를 먼저 떼고,
+     예산이 남으면 움직인 표본 수 비례로 더한다. */
+  const quota = new Map<ScreenState, number>();
+  let left = Math.max(0, K - holdKeep.size);
+  const byNeed = [...scrolls].sort((a, b) => needOf(b) - needOf(a));
+  for (const g of byNeed) {
+    const give = Math.min(left, needOf(g));
+    quota.set(g, give);
+    left -= give;
+  }
+  if (left > 0 && scrolls.length) {
     const weight = (g: ScreenState) => ((g.moves ?? 0) > 0 ? (g.moves as number) : (g.path ?? 0));
-    const need = (g: ScreenState) => Math.max(0, Math.ceil((g.path ?? 0) / MAX_SCROLL_GAP));
-    let left = extra;
-    const sumNeed = scrolls.reduce((s, g) => s + need(g), 0);
-    if (sumNeed > 0 && sumNeed <= extra) {
-      for (const g of scrolls) {
-        alloc.set(g, need(g));
-        left -= need(g);
-      }
-    }
-    if (left > 0) {
-      const total = scrolls.reduce((s, g) => s + weight(g), 0) || 1;
-      const raw = scrolls.map((g) => (left * weight(g)) / total);
-      let used = 0;
-      scrolls.forEach((g, i) => {
-        const v = Math.floor(raw[i]);
-        alloc.set(g, (alloc.get(g) ?? 0) + v);
-        used += v;
-      });
-      const order = scrolls.map((g, i) => ({ g, frac: raw[i] - Math.floor(raw[i]) })).sort((a, b) => b.frac - a.frac);
-      for (let i = 0; i < left - used && i < order.length; i++) {
-        alloc.set(order[i].g, (alloc.get(order[i].g) ?? 0) + 1);
-      }
+    const total = scrolls.reduce((s, g) => s + weight(g), 0) || 1;
+    const raw = scrolls.map((g) => (left * weight(g)) / total);
+    let used = 0;
+    scrolls.forEach((g, i) => {
+      const v = Math.floor(raw[i]);
+      quota.set(g, (quota.get(g) ?? 0) + v);
+      used += v;
+    });
+    const order = scrolls.map((g, i) => ({ g, frac: raw[i] - Math.floor(raw[i]) })).sort((a, b) => b.frac - a.frac);
+    for (let i = 0; i < left - used && i < order.length; i++) {
+      quota.set(order[i].g, (quota.get(order[i].g) ?? 0) + 1);
     }
   }
+  const pickScroll = (g: ScreenState): number[] => {
+    const m = g.samples;
+    const plan = plans.get(g);
+    const k = Math.max(1, quota.get(g) ?? 1);
+    const Q = new Set<number>(plan?.anchors ?? [0, m.length - 1]);
+    const adds = Math.max(0, k - Q.size);
+    for (let i = 0; i < adds && plan && i < plan.order.length; i++) Q.add(plan.order[i]);
+    const list = [...Q].sort((a, b) => a - b);
+    return list.length > k ? list.slice(0, k) : list;
+  };
 
   for (const g of groups) {
-    if (!g.scroll) {
-      add(g.rep);
+    if (!isScroll(g)) {
+      if (holdKeep.has(g)) add(g.rep);
       continue;
     }
-    const k = 1 + (alloc.get(g) ?? 0);
     const m = g.samples;
-    if (k <= 1) {
-      add(g.rep);
-      continue;
-    }
-    const sharp = (q: number): boolean => {
-      const prev = q > 0 ? dist(m[q], m[q - 1]) : 0;
-      const next = q + 1 < m.length ? dist(m[q], m[q + 1]) : 0;
-      return prev <= SHARP_MAD && next <= SHARP_MAD;
-    };
-    const tx = (q: number) => samples[m[q]].at;
-    const Q = new Set<number>();
-    if (m.length <= k) {
-      for (let q = 0; q < m.length; q++) Q.add(q);
-    } else {
-      const t0 = tx(0);
-      const t1 = tx(m.length - 1);
-      const targets = Array.from({ length: k }, (_, j) => t0 + ((t1 - t0) * j) / (k - 1));
-      for (const tgt of targets) {
-        let bestQ = -1;
-        let bestD = Number.POSITIVE_INFINITY;
-        for (let q = 0; q < m.length; q++) {
-          if (!sharp(q)) continue;
-          const d = Math.abs(tx(q) - tgt);
-          if (d < bestD) {
-            bestD = d;
-            bestQ = q;
-          }
-        }
-        if (bestQ < 0) {
-          // 흐릿한 과도기뿐이면 시간이 가장 가까운 샘플이라도 쓴다
-          let d2 = Number.POSITIVE_INFINITY;
-          for (let q = 0; q < m.length; q++) {
-            const d = Math.abs(tx(q) - tgt);
-            if (d < d2) {
-              d2 = d;
-              bestQ = q;
-            }
-          }
-        }
-        if (bestQ >= 0) Q.add(bestQ);
-      }
-      /* 최대 간격 보장 — 이웃한 선택 사이가 MAX_SCROLL_GAP보다 넓으면 그 사이 표본으로 메운다.
-         자리가 없으면(이미 k 장) 뺐을 때 앞뒤 간격이 MAX_SCROLL_GAP 안으로 남는 군더더기(가장 좁은 곳)와 바꾼다. */
-      for (let guard = 0; guard < m.length; guard++) {
-        const arr = [...Q].sort((a, b) => a - b);
-        let gi = -1;
-        let gap = MAX_SCROLL_GAP;
-        for (let i = 0; i + 1 < arr.length; i++) {
-          const d = tx(arr[i + 1]) - tx(arr[i]);
-          if (d > gap) {
-            gap = d;
-            gi = i;
-          }
-        }
-        if (gi < 0) break;
-        const a = arr[gi];
-        const b = arr[gi + 1];
-        let cand = -1;
-        let cd = Number.POSITIVE_INFINITY;
-        for (let q = a + 1; q < b; q++) {
-          if (Q.has(q)) continue;
-          const d = Math.abs(tx(q) - (tx(a) + tx(b)) / 2) + (sharp(q) ? 0 : 1000);
-          if (d < cd) {
-            cd = d;
-            cand = q;
-          }
-        }
-        if (cand < 0) break; // 사이에 넣을 표본이 없다
-        if (Q.size < k) {
-          Q.add(cand);
-          continue;
-        }
-        let drop = -1;
-        let dropSpan = Number.POSITIVE_INFINITY;
-        for (let i = 0; i < arr.length; i++) {
-          const r = arr[i];
-          if (r === a || r === b) continue;
-          const prev = i > 0 ? tx(arr[i - 1]) : tx(arr[i]);
-          const next = i + 1 < arr.length ? tx(arr[i + 1]) : tx(arr[i]);
-          const span = next - prev;
-          if (span <= MAX_SCROLL_GAP && span < dropSpan) {
-            dropSpan = span;
-            drop = r;
-          }
-        }
-        if (drop < 0) break;
-        Q.delete(drop);
-        Q.add(cand);
-      }
-    }
-    for (const q of Q) add(m[q]);
+    for (const q of pickScroll(g)) add(m[q]);
   }
 
-  /* 6) 남는 장수가 있으면 그룹 안 새로움이 큰 샘플로 채운다 */
+  /* 6) 그룹 경계 간격 보정 — 화면이 바뀌는 지점에서 선택 사이가 MAX_SCROLL_GAP 보다 벌어졌고
+     그 사이에 아직 안 쓴 스크롤 표본이 있으면 메운다(스크롤 그룹 경계 밖 공백 방지). */
+  for (let guard = 0; guard < 8 && chosen.length < K; guard++) {
+    const arr = chosen.slice().sort((a, b) => a - b);
+    let pair: { a: number; b: number } | null = null;
+    for (let i = 0; i + 1 < arr.length; i++) {
+      if (samples[arr[i + 1]].at - samples[arr[i]].at > MAX_SCROLL_GAP) {
+        pair = { a: arr[i], b: arr[i + 1] };
+        break;
+      }
+    }
+    if (!pair) break;
+    const mid = (samples[pair.a].at + samples[pair.b].at) / 2;
+    let cand = -1;
+    let best = Number.POSITIVE_INFINITY;
+    for (const g of scrolls) {
+      for (const i of g.samples) {
+        if (picked[i] !== undefined || i <= pair.a || i >= pair.b) continue;
+        const d = Math.abs(samples[i].at - mid);
+        if (d < best) {
+          best = d;
+          cand = i;
+        }
+      }
+    }
+    if (cand < 0) break;
+    add(cand);
+  }
+
+  /* 7) 남는 장수가 있으면 그룹 안 새로움이 큰 샘플로 채운다 */
   while (chosen.length < K) {
     let bestI = -1;
     let bestScore = -1;
     for (const g of groups) {
+      if (!isScroll(g) && !holdKeep.has(g)) continue;
       const m = g.samples;
       const inChosen = m.filter((i) => picked[i] !== undefined);
       for (const i of m) {
@@ -663,11 +742,12 @@ function drawFrame(video: HTMLVideoElement, maxWidth: number): HTMLCanvasElement
 /**
  * 32×48 그레이스케일 서명 — 장면이 바뀌었는지 MAD로 비교한다.
  *
- * 2026-12-31 (v5.4): 1080×2340 영상을 32×48로 한 번에 그리면 33.75배 축소를 Chrome 기본 보간(low =
- * 단일 빌리니어 탭, 면적 평균 없음)이 해서 에일리어싱된다 → 같은 화면인데도 MAD가 2.5, 스크롤 한 칸이
- * 5~12까지 부풀어 같은 화면이 쪼개지고 스크롤 구간이 가짜 컷으로 끊겼다(영상 20106).
- * 그래서 2배씩 여러 단계로 줄이며(2배 축소는 빌리니어가 사실상 2×2 박스 평균) 마지막 단계만
- * imageSmoothingQuality="high"로 32×48을 만든다. 스캔 60회 × 소형 drawImage 몇 번이라 비용은 미미하다.
+ * 2026-12-31 (v5.5): 마지막 축소를 브라우저에 맡기지 않는다. 2배 단계로만 줄여 135×293 근처까지 만든 뒤
+ * (2배 축소는 어느 백엔드든 2×2 박스 평균에 가깝다) getImageData 로 픽셀을 읽어 **JS 에서 칸별 평균**을 낸다
+ * → 기기·GPU·리샘플러 필터에 따른 편차가 사라진다.
+ * v5.4 는 67×146 → 32×48 마지막 비정수 축소(세로 3.04×)를 imageSmoothingQuality='high' 로 맡겼는데,
+ * Android GPU 캔버스는 이 힌트를 무시해 단일 빌리니어 탭(에일리어싱)이 되고, 같은 프로필 화면이
+ * 0.43s·1.30s 두 그룹으로 갈라져 26장 중 앞 2장이 모두 프로필이 됐다(영상 20137).
  */
 function graySignature(video: HTMLVideoElement): Uint8ClampedArray | null {
   try {
@@ -675,32 +755,44 @@ function graySignature(video: HTMLVideoElement): Uint8ClampedArray | null {
     let w = video.videoWidth;
     let h = video.videoHeight;
     if (!w || !h) return null;
-    while (w / 2 >= SIG_W * 2 && h / 2 >= SIG_H * 2) {
-      w = Math.round(w / 2);
-      h = Math.round(h / 2);
+    // 2배씩만 줄인다. 1080×2340 → 540×1170 → 270×585 → 135×293 (더 줄이면 칸당 픽셀이 4개 미만이 된다)
+    while (w / 2 >= SIG_W * 4 && h / 2 >= SIG_H * 4) {
+      const nw = Math.round(w / 2);
+      const nh = Math.round(h / 2);
       const step = document.createElement("canvas");
-      step.width = w;
-      step.height = h;
+      step.width = nw;
+      step.height = nh;
       const stepCtx = step.getContext("2d", { willReadFrequently: true });
       if (!stepCtx) return null;
       stepCtx.imageSmoothingEnabled = true;
       stepCtx.imageSmoothingQuality = "medium";
-      stepCtx.drawImage(src, 0, 0, w, h);
+      stepCtx.drawImage(src, 0, 0, nw, nh);
       src = step;
+      w = nw;
+      h = nh;
     }
-    const small = document.createElement("canvas");
-    small.width = SIG_W;
-    small.height = SIG_H;
-    const ctx = small.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(src, 0, 0, SIG_W, SIG_H);
-    const { data } = ctx.getImageData(0, 0, SIG_W, SIG_H);
+    const mid = document.createElement("canvas");
+    mid.width = w;
+    mid.height = h;
+    const mx = mid.getContext("2d", { willReadFrequently: true });
+    if (!mx) return null;
+    /* 2배 단계를 한 번도 안 거친 작은 영상도 여기서 캔버스 픽셀을 읽을 수 있게 한 번 그린다 */
+    mx.drawImage(src, 0, 0, w, h);
+    const { data } = mx.getImageData(0, 0, w, h);
+    const sum = new Float64Array(SIG_W * SIG_H);
+    const cnt = new Float64Array(SIG_W * SIG_H);
+    for (let y = 0; y < h; y++) {
+      const gy = Math.min(SIG_H - 1, Math.floor(((y + 0.5) * SIG_H) / h));
+      const row = gy * SIG_W;
+      for (let x = 0; x < w; x++) {
+        const gx = Math.min(SIG_W - 1, Math.floor(((x + 0.5) * SIG_W) / w));
+        const p = (y * w + x) * 4;
+        sum[row + gx] += (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000;
+        cnt[row + gx]++;
+      }
+    }
     const out = new Uint8ClampedArray(SIG_W * SIG_H);
-    for (let i = 0, p = 0; i < out.length; i++, p += 4) {
-      out[i] = (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000;
-    }
+    for (let i = 0; i < out.length; i++) out[i] = cnt[i] ? sum[i] / cnt[i] : 0;
     return out;
   } catch {
     return null;

@@ -133,10 +133,8 @@ export interface FieldDef {
   unit?: string;
 }
 
-/**
- * 배열 순서 = 인게임 '속성 정보' 창의 위→아래 순서.
- * 화면(`StatGrid`)과 판독 프롬프트가 이 순서를 그대로 써서 스샷과 1:1로 대조된다.
- */
+/** 배열 순서 = 인게임 '속성 정보' 창의 위→아래 순서.
+ * 화면(`StatGrid`)과 판독 프롬프트가 이 순서를 그대로 써서 스샷과 1:1로 대조된다. */
 export const FIELDS: FieldDef[] = [
   /* ── 헤더 ───────────────────────────────────────────── */
   { key: "cp", label: "전투력", short: "전투력", sheet: true, int: true },
@@ -266,6 +264,34 @@ export function windowRowsOf(section: SectionKey): (FieldDef & { key: CoreKey | 
 }
 
 export const ALL_KEYS = FIELDS.map((f) => f.key);
+
+/* ────────────────────────── 판독값 경계·오독 차단 (2026-12-31, v5.5) ────────────────────────── */
+
+/**
+ * 판독 % 행의 상한. 인게임 실측 최고치는 명중률 **437.51** · 연소 강화 385.63 · 크리티컬률 372.02 이고,
+ * 100%를 넘는 % 행은 흔하다(크리티컬률 372% 등). 그 2배가 넘는 % 값은 오독이다.
+ * 영상 20145(2026-12-31)에서 '엘리트 적에 대한 데미지 증가'가 43.20% 대신 65행의 정수 값
+ * '엘리트 적에 대한 공격 2598'을 그대로 받아 **2598%** 로 표시됐다 — 예전 상한(3000~5000)은 이걸 통과시켰다.
+ */
+export const PERCENT_MAX = 1000;
+
+/** 화면에 정수로 찍히는 행(전투력·공격·방어) — % 행이 이 값을 복사해 오면 오독이다 */
+export const INT_ROW_KEYS: FieldKey[] = FIELDS.filter((f) => f.sheet && f.int).map((f) => f.key);
+
+/** 이 행이 % 로 찍히는 행인가 */
+export function isPercentKey(key: FieldKey): boolean {
+  return FIELD_MAP[key]?.unit === "%";
+}
+
+/**
+ * % 행 값이 같은 사이드의 정수 행(>1000) 값을 **정확히 그대로** 받아온 오독인지.
+ * 예: `엘리트 적에 대한 데미지 증가 = 2598` ← `엘리트 적에 대한 공격 2598` → 폐기.
+ * (104.49 → 104.1 같은 부분 오독, 43.2 같은 정상 값은 여기에 걸리지 않는다.)
+ */
+export function isCopiedPercent(value: number | null, bigInts: number[]): boolean {
+  if (value === null || !Number.isFinite(value) || value === 0) return false;
+  return bigInts.some((v) => Math.abs(v - value) < 0.005);
+}
 
 export const SENTINEL_OPTIONS: { key: SentinelKey; label: string; hint: string }[] = [
   { key: "arc", label: "아크 라이트", hint: "힐 기준 ×1.00" },

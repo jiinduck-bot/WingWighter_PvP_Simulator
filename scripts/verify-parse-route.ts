@@ -31,7 +31,7 @@ function check(name: string, cond: boolean, detail = "") {
 const FRAME = `data:image/jpeg;base64,${"A".repeat(600)}`;
 
 type MockReply = { status: number; message?: string; body?: unknown; delayMs?: number };
-type ModelCall = { model: string; at: number; generationConfig: Record<string, unknown> };
+type ModelCall = { model: string; kind: "core" | "view"; at: number; generationConfig: Record<string, unknown> };
 type Script = Record<string, (attempt: number) => MockReply | null>;
 
 const ANSWER = {
@@ -52,6 +52,11 @@ const ANSWER = {
   notes: "두 화면 병합",
 };
 
+/** 두 호출(①핵심·②참고)이 같은 모델을 부르므로, 순서 비교는 모델 이름 기준으로 중복을 없앤다 */
+function uniqueOrder(calls: ModelCall[]): string[] {
+  return [...new Set(calls.map((c) => c.model))];
+}
+
 function geminiSuccess() {
   return {
     candidates: [{ content: { parts: [{ text: JSON.stringify(ANSWER) }] }, finishReason: "STOP" }],
@@ -59,10 +64,15 @@ function geminiSuccess() {
 }
 
 async function main() {
+  /* v5.5: 판독이 ①핵심 / ②참고 두 호출로 나뉜다 — 목 서버는 프롬프트로 어느 쪽인지 가른다 */
   let receivedImages = 0;
   let receivedPrompt = "";
   let receivedUrl = "";
   let receivedGenerationConfig: Record<string, unknown> = {};
+  const prompts: Record<"core" | "view", string> = { core: "", view: "" };
+  const configs: Record<"core" | "view", Record<string, unknown>> = { core: {}, view: {} };
+  const urls: Record<"core" | "view", string> = { core: "", view: "" };
+  const imagesByKind: Record<"core" | "view", number> = { core: 0, view: 0 };
   let script: Script = {};
   let modelCalls: ModelCall[] = [];
 
@@ -86,20 +96,31 @@ async function main() {
         );
         return;
       }
-      const model = /\/models\/([^:/]+):/.exec(receivedUrl)?.[1] ?? "";
+      const url = req.url ?? "";
+      const model = /\/models\/([^:/]+):/.exec(url)?.[1] ?? "";
       const json = JSON.parse(body) as {
         contents?: { parts?: { text?: string; inlineData?: unknown }[] }[];
         generationConfig?: Record<string, unknown>;
       };
-      receivedGenerationConfig = json.generationConfig ?? {};
       const parts = json.contents?.[0]?.parts ?? [];
-      receivedPrompt = parts.find((p) => typeof p.text === "string")?.text ?? "";
+      const promptText = parts.find((p) => typeof p.text === "string")?.text ?? "";
+      const kind: "core" | "view" = promptText.includes("## ① PvP 계산 항목") ? "core" : "view";
+      prompts[kind] = promptText;
+      configs[kind] = json.generationConfig ?? {};
+      urls[kind] = url;
+      /* 기존 변수는 '①핵심' 호출 기준 (두 호출이 동시에 오므로 마지막 값으로 덮이지 않게 고정한다) */
+      receivedPrompt = prompts.core;
+      receivedGenerationConfig = configs.core;
+      receivedUrl = urls[kind];
       receivedImages = parts.filter((p) => p.inlineData).length;
+      imagesByKind[kind] = receivedImages;
 
-      const attempt = modelCalls.filter((c) => c.model === model).length;
-      modelCalls.push({ model, at: Date.now(), generationConfig: receivedGenerationConfig });
+      const attempt = modelCalls.filter((c) => c.model === model && c.kind === kind).length;
+      modelCalls.push({ model, kind, at: Date.now(), generationConfig: json.generationConfig ?? {} });
 
-      const scripted = script[model]?.(attempt) ?? null;
+      /* 스크립트는 `model` 키로 두 호출 모두에, `model|view` 키로 그 호출에만 적용할 수 있다 */
+      const scriptKey = script[`${model}|${kind}`] ? `${model}|${kind}` : model;
+      const scripted = script[scriptKey]?.(attempt) ?? null;
       if (scripted) {
         const payload = scripted.body
           ? scripted.body
@@ -229,12 +250,19 @@ async function main() {
     const t0 = Date.now();
     const { status, json } = await call([FRAME]);
     const elapsed = Date.now() - t0;
-    const order = modelCalls.map((c) => c.model);
+    const order = uniqueOrder(modelCalls);
+    const coreCalls5 = modelCalls.filter((c) => c.kind === "core");
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(
       `1차 모델 → 예비 모델 순서 (${order.join(" → ")})`,
       order[0] === "gemini-3.5-flash-lite" && order[1] === "gemini-flash-lite-latest",
       order.join(","),
+    );
+    check(
+      `두 호출(①·②)이 모두 1차 모델을 먼저 부른다 (core ${modelCalls.filter((c) => c.kind === "core" && c.model === "gemini-3.5-flash-lite").length} · view ${modelCalls.filter((c) => c.kind === "view" && c.model === "gemini-3.5-flash-lite").length})`,
+      modelCalls.filter((c) => c.kind === "core" && c.model === "gemini-3.5-flash-lite").length === 1 &&
+        modelCalls.filter((c) => c.kind === "view" && c.model === "gemini-3.5-flash-lite").length === 1,
+      JSON.stringify(modelCalls.map((c) => `${c.kind}:${c.model}`)),
     );
     check(
       `응답 model=gemini-flash-lite-latest (${json.model})`,
@@ -244,12 +272,16 @@ async function main() {
     check("fallback=true 표시", json.fallback === true, String(json.fallback));
     const tried = (json.triedModels ?? []) as string[];
     check(`triedModels 에 503 기록 (${tried.join(",")})`, tried[0] === "gemini-3.5-flash-lite:503", JSON.stringify(tried));
-    check(`폴백 전 600ms 이상 대기 (${elapsed}ms)`, modelCalls[1].at - modelCalls[0].at >= 550, String(modelCalls[1].at - modelCalls[0].at));
-    const aliasThinking = modelCalls[1].generationConfig.thinkingConfig;
+    check(
+      `폴백 전 600ms 이상 대기 (${elapsed}ms)`,
+      coreCalls5.length >= 2 && coreCalls5[1].at - coreCalls5[0].at >= 550,
+      coreCalls5.length >= 2 ? String(coreCalls5[1].at - coreCalls5[0].at) : "core 1회뿐",
+    );
+    const aliasThinking = coreCalls5[1]?.generationConfig.thinkingConfig;
     check(
       "별칭(-latest)은 thinking 설정 없이(해석된 계열 불명) temperature 만",
-      aliasThinking === undefined && typeof modelCalls[1].generationConfig.temperature === "number",
-      JSON.stringify(modelCalls[1].generationConfig),
+      aliasThinking === undefined && typeof coreCalls5[1]?.generationConfig.temperature === "number",
+      JSON.stringify(coreCalls5[1]?.generationConfig ?? {}),
     );
     check("폴백 모델도 판독 결과 정상", (json.stats as { enemy?: Record<string, unknown> } | undefined)?.enemy?.cp === 60_557_464);
   }
@@ -277,7 +309,7 @@ async function main() {
       "gemini-3.8-flash": () => null,
     });
     const { status, json } = await call([FRAME]);
-    const order = modelCalls.map((c) => c.model);
+    const order = uniqueOrder(modelCalls);
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(
       `404 → 400 → 3.8-flash 순서 (${order.join(" → ")})`,
@@ -286,7 +318,7 @@ async function main() {
       order.join(","),
     );
     check(`응답 model=gemini-3.8-flash (${String(json.model)})`, json.model === "gemini-3.8-flash", String(json.model));
-    const cfg = modelCalls[2].generationConfig;
+    const cfg = modelCalls.filter((c) => c.model === "gemini-3.8-flash" && c.kind === "core")[0]?.generationConfig ?? {};
     const thinking = cfg.thinkingConfig as Record<string, unknown> | undefined;
     check("3.8 계열은 thinkingLevel=MINIMAL", thinking?.thinkingLevel === "MINIMAL", JSON.stringify(thinking));
     check("3.8 계열은 thinkingBudget 미사용", thinking !== undefined && !("thinkingBudget" in thinking), JSON.stringify(thinking));
@@ -304,7 +336,7 @@ async function main() {
     const t0 = Date.now();
     const { status, json } = await call([FRAME]);
     const elapsed = Date.now() - t0;
-    const order = modelCalls.map((c) => c.model);
+    const order = uniqueOrder(modelCalls);
     check(`HTTP 200 (${status})`, status === 200, String(status));
     check(
       `예비 1번 상한 후 다음 후보로 (${order.join(" → ")})`,
@@ -1309,6 +1341,187 @@ async function main() {
     } finally {
       delete g.window;
     }
+  }
+
+
+  /* ── 2026-12-31 v5.5: ①/② 2콜 병렬 분할 ─────────────────────────────────── */
+  console.log("\n[18] 판독 2콜 분할 — ①핵심(39행+숨은 변수) / ②참고(28행) 프롬프트가 갈라지고 같은 26장을 각각 받는다");
+  {
+    useScript({});
+    const { status, json } = await call(Array.from({ length: 26 }, () => FRAME));
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(
+      `① 프롬프트에 ① 표가 있고 ② 표가 없다 (${prompts.core.includes("## ① PvP 계산 항목")} / ${prompts.core.includes("## ② 참고 항목")})`,
+      prompts.core.includes("## ① PvP 계산 항목") && !prompts.core.includes("## ② 참고 항목"),
+    );
+    check(
+      `② 프롬프트에 ② 표가 있고 ① 표가 없다 (${prompts.view.includes("## ② 참고 항목")} / ${prompts.view.includes("## ① PvP 계산 항목")})`,
+      prompts.view.includes("## ② 참고 항목") && !prompts.view.includes("## ① PvP 계산 항목"),
+    );
+    check(
+      "① 프롬프트에는 숨은 변수(드론·기혼·센티넬) 지시가 있다",
+      prompts.core.includes("## 숨은 변수") && prompts.core.includes("## 5세트 효과"),
+    );
+    check("② 프롬프트에는 숨은 변수 지시를 넣지 않는다(출력 작게)", !prompts.view.includes("## 숨은 변수"));
+    check(
+      `두 호출 모두 26장을 받는다 (${receivedImages} · view ${imagesByKind.view})`,
+      receivedImages === 26 && imagesByKind.view === 26,
+      `${receivedImages}/${imagesByKind.view}`,
+    );
+    check(
+      `① 호출은 ② 필드 키를 묻지 않는다`,
+      !prompts.core.includes("viewEliteDmgUp") && !prompts.core.includes('"view"'),
+    );
+    const split = (json.meta as { split?: { core?: string; view?: string } } | undefined)?.split;
+    check(
+      `meta.split 에 두 호출 모델 기록 (${JSON.stringify(split)})`,
+      split?.core === "gemini-3.5-flash-lite" && split?.view === "gemini-3.5-flash-lite",
+      JSON.stringify(split),
+    );
+  }
+
+  console.log("\n[19] ② 참고 항목 필수화 · 엘리트 공격/데미지 증가 혼동 트랩이 프롬프트에 있다");
+  {
+    check(
+      "② 항목은 '보이면 반드시 채운다'로 지시(선택 사항 아님)",
+      prompts.view.includes("②도 필수입니다") && prompts.view.includes("반드시 값을 채우세요") && !prompts.view.includes("②가 확실치 않으면 null"),
+    );
+    check(
+      "엘리트 적에 대한 데미지 증가 ↔ 공격 혼동 트랩 명시",
+      prompts.view.includes("'엘리트 적에 대한 데미지 증가'(예: 43.20%) 와 '엘리트 적에 대한 공격'(예: 2598)은 서로 다른 행입니다") &&
+        prompts.view.includes("공격 행의 정수(2598)를 데미지 증가(%) 행에 절대 쓰지 마세요"),
+    );
+    check(
+      "출력 전 67행 마지막 점검 지시",
+      prompts.view.includes("## 출력 전 마지막 점검") && prompts.core.includes("## 출력 전 마지막 점검"),
+    );
+    check(
+      `② 출력 스키마는 28행만 (${prompts.view.includes('"view": {"viewElecUp"')})`,
+      prompts.view.includes('"view": {"viewElecUp"') && !prompts.view.includes('"hidden"'),
+    );
+  }
+
+  console.log("\n[20] % 상한 1000 · 2598% (= 같은 사이드 정수행 값 복사) 차단");
+  {
+    const { sanitizePlayer } = await import("../src/lib/gemini-prompt");
+    const { PERCENT_MAX, isCopiedPercent } = await import("../src/lib/fields");
+    check(`% 상한 = 1000 (${PERCENT_MAX})`, PERCENT_MAX === 1000, String(PERCENT_MAX));
+    check("isCopiedPercent(2598, [2598]) = true", isCopiedPercent(2598, [2598]) === true);
+    check("isCopiedPercent(43.2, [2598]) = false", isCopiedPercent(43.2, [2598]) === false);
+    check("isCopiedPercent(104.49, [2586, 2811]) = false", isCopiedPercent(104.49, [2586, 2811]) === false);
+    check("isCopiedPercent(0, [0]) = false", isCopiedPercent(0, [0]) === false);
+
+    /* 실제 20145 회차 모양: 36행(엘리트 적에 대한 데미지 증가)=2598 · 65행(엘리트 적에 대한 공격)=2598 */
+    const p2598 = sanitizePlayer({
+      position: "right",
+      cp: 69_477_400,
+      name: "이압",
+      crit: 107.3,
+      view: { viewEliteDmgUp: 2598, viewEliteAtk: 2598, viewNormalDmgUp: 27.6 },
+    } as never);
+    const v2598 = (p2598.view ?? {}) as Record<string, number | null>;
+    check(`2598% → null (${String(v2598.viewEliteDmgUp)})`, v2598.viewEliteDmgUp === null);
+    check(`엘리트 적에 대한 공격 2598 은 그대로 (${String(v2598.viewEliteAtk)})`, v2598.viewEliteAtk === 2598);
+    check(`정상 % 값은 유지 (${String(v2598.viewNormalDmgUp)})`, v2598.viewNormalDmgUp === 27.6);
+    check(`크리티컬률 107.3 유지 (${String(p2598.crit)})`, p2598.crit === 107.3);
+
+    /* 상한 1000 — 실측 최고 명중률 437.51 은 통과, 1200 같은 값은 버린다 */
+    const pBound = sanitizePlayer({ position: "only", acc: 437.51, dodge: 100.0, viewBossDmgUp: 1200 } as never);
+    check(`명중률 437.51 통과 (${String(pBound.acc)})`, pBound.acc === 437.51);
+    check(`회피율 100 통과 (${String(pBound.dodge)})`, pBound.dodge === 100);
+    const vBound = (pBound.view ?? {}) as Record<string, number | null>;
+    check(`% 상한 1000 초과(1200) → null (${String(vBound.viewBossDmgUp)})`, vBound.viewBossDmgUp === null);
+  }
+
+  console.log("\n[21] ①/② 병합 — 참고 호출이 한쪽만·부분만 와도 ① 결과를 살려 붙인다");
+  {
+    const coreAns = {
+      players: [
+        { position: "left", name: "十빨뚜十", cp: 63_373_572, hp: 1_273_014, crit: 372.02, mainAtk: 285_639 },
+        { position: "right", name: "이압", cp: 69_477_398, hp: 1_217_916, crit: 107.3, mainAtk: 315_799 },
+      ],
+      confidence: "high",
+      screens: ["속성 비교"],
+      notes: "",
+    };
+    const viewAns = {
+      players: [
+        { position: "right", name: "이압", cp: 69_477_398, view: { viewEliteDmgUp: 43.2, viewGroundDmgDown: 50.8, viewMissileTakenDown: 12 } },
+      ],
+      confidence: "high",
+      notes: "",
+    };
+    useScript({
+      "gemini-3.5-flash-lite|view": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(viewAns) }] }, finishReason: "STOP" }] },
+      }),
+      "gemini-3.5-flash-lite": () => ({
+        status: 200,
+        body: { candidates: [{ content: { parts: [{ text: JSON.stringify(coreAns) }] }, finishReason: "STOP" }] },
+      }),
+    });
+    const { status, json } = await call([FRAME]);
+    const st = json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
+    const enemyView = (st.enemy?.view ?? {}) as Record<string, number | null>;
+    const selfView = (st.self?.view ?? {}) as Record<string, number | null>;
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(`① 값 유지 — 상대 전투력 (${String(st.enemy?.cp)})`, st.enemy?.cp === 69_477_398);
+    check(`② 값이 오른쪽(상대)에 붙는다 (${String(enemyView.viewEliteDmgUp)})`, enemyView.viewEliteDmgUp === 43.2);
+    check(`② 가 3행만 와도 그대로 (${String(enemyView.viewGroundDmgDown)}/${String(enemyView.viewMissileTakenDown)})`, enemyView.viewGroundDmgDown === 50.8 && enemyView.viewMissileTakenDown === 12);
+    check(`② 가 없는 왼쪽은 전부 null (${String(selfView.viewEliteDmgUp)})`, selfView.viewEliteDmgUp === null);
+    check(`② 가 없는 행은 null 유지 (${String(enemyView.viewBossDmgUp)})`, enemyView.viewBossDmgUp === null);
+    const missing = (json.meta as { missing?: { enemy?: string[] } }).missing;
+    check(
+      `누락 계산에 ② 행이 반영된다 (상대 누락 ${missing?.enemy?.length}개)`,
+      Array.isArray(missing?.enemy) && !missing.enemy.includes("viewEliteDmgUp" as never) && missing.enemy.includes("viewBossDmgUp" as never),
+      JSON.stringify(missing?.enemy?.slice(0, 6)),
+    );
+  }
+
+  console.log("\n[22] ② 호출이 실패해도 ① 결과로 200 을 돌려주고 안내를 남긴다");
+  {
+    const congested = () => ({ status: 400, message: "Model not available for this API key" });
+    useScript({
+      "gemini-3.5-flash-lite|view": congested,
+      "gemini-flash-lite-latest|view": congested,
+      "gemini-3.8-flash|view": congested,
+      "gemini-3.5-flash|view": congested,
+      "gemini-2.5-flash-lite|view": congested,
+    });
+    const { status, json } = await call([FRAME]);
+    const st = json.stats as { enemy?: Record<string, unknown> };
+    const meta = json.meta as { split?: { core?: string; view?: string }; notes?: string };
+    check(`HTTP 200 (${status})`, status === 200, String(status));
+    check(`① 판독 결과 유지 (${String(st.enemy?.cp)})`, st.enemy?.cp === 60_557_464);
+    check(`meta.split.view = failed (${String(meta.split?.view)})`, meta.split?.view === "failed", JSON.stringify(meta.split));
+    check(
+      `notes 에 다시 올려 달라는 안내 (${String(meta.notes).slice(0, 60)})`,
+      typeof meta.notes === "string" && meta.notes.includes("참고 행"),
+      String(meta.notes),
+    );
+    check(
+      `② 는 시도 후 실패로 끝난다 (view 호출 ${modelCalls.filter((c) => c.kind === "view").length}회)`,
+      modelCalls.filter((c) => c.kind === "view").length >= 2,
+      String(modelCalls.filter((c) => c.kind === "view").length),
+    );
+  }
+
+  console.log("\n[23] ① 호출이 실패하면 ② 만으로는 답하지 않는다(핵심 값이 없으면 계산 불가)");
+  {
+    const congested = () => ({ status: 503, message: "The model is overloaded. Please try again later." });
+    useScript({
+      "gemini-3.5-flash-lite": congested,
+      "gemini-flash-lite-latest": congested,
+      "gemini-3.8-flash": congested,
+      "gemini-3.5-flash": congested,
+      "gemini-2.5-flash-lite": congested,
+    });
+    const { status, json } = await call([FRAME]);
+    check(`HTTP 503 (${status})`, status === 503, String(status));
+    check(`error=busy (${String(json.error)})`, json.error === "busy", String(json.error));
+    const tried = (json.triedModels ?? []) as string[];
+    check(`triedModels 는 모델별로 중복 없이 (${tried.length}건)`, tried.length === 5, JSON.stringify(tried));
   }
 
   mock.close();

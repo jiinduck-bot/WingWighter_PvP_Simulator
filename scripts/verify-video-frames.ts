@@ -164,6 +164,45 @@ console.log("\n[8] 실측 서명 20065 (2026-12-31) — 기혼 팝업이 여러 
   );
 }
 
+console.log("\n[9] 기기·리샘플러 편차(v5.5 서명의 중간 축소 NEAREST/BOX) — 프로필 1장 · 비교창 ≥18장 · 최대 간격 ≤2.0초 · 양끝 미침식");
+{
+  /* v5.5 graySignature 는 2배 단계로만 줄인 뒤 JS 박스 평균을 낸다. 중간 축소 필터가 무엇이든(Android GPU 의
+     단일 빌리니어 탭에 가까운 NEAREST 포함) 같은 결과가 나와야 한다. 아래 fixture 는 실제 프레임에서
+     중간 축소 필터만 NEAREST / BOX 로 바꿔 만든 서명이다. */
+  const cases: {
+    file: string;
+    lo: number;
+    hi: number;
+    firstAt: number;
+    lastAt: number;
+    profile: number[];
+    holds: number[];
+  }[] = [
+    { file: "20106-frame-signatures-nearest.json", lo: 3.0, hi: 32.5, firstAt: 3.03, lastAt: 32.45, profile: [0.43, 1.3, 33.32], holds: [35.05, 37.64, 39.37] },
+    { file: "20106-frame-signatures-box.json", lo: 3.0, hi: 32.5, firstAt: 3.03, lastAt: 32.45, profile: [0.43, 1.3, 33.32], holds: [35.05, 37.64, 39.37] },
+    { file: "20065-frame-signatures-nearest.json", lo: 2.8, hi: 31.0, firstAt: 2.81, lastAt: 30.93, profile: [0.4, 1.21, 31.74, 38.17, 42.18], holds: [33.34, 34.95, 36.56] },
+    { file: "20065-frame-signatures-box.json", lo: 2.8, hi: 31.0, firstAt: 2.81, lastAt: 30.93, profile: [0.4, 1.21, 31.74, 38.17, 42.18], holds: [33.34, 34.95, 36.56] },
+  ];
+  for (const c of cases) {
+    const fx = loadFixture(c.file);
+    const picked = resolveFrameTimes(fx.samples, 26);
+    const cmp = picked.filter((t) => t >= c.lo && t <= c.hi);
+    const gaps = cmp.slice(1).map((t, i) => t - cmp[i]);
+    const maxGap = gaps.length ? Math.max(...gaps) : Number.POSITIVE_INFINITY;
+    const profile = picked.filter((t) => c.profile.some((p) => Math.abs(t - p) <= 0.05));
+    const has = (t: number) => picked.some((x) => Math.abs(x - t) <= 0.05);
+    check(`${c.file} · 장수 26 (${picked.length}장)`, picked.length === 26, String(picked.length));
+    check(`${c.file} · 프로필 → 1장 (${profile.map((t) => t.toFixed(2)).join(",")})`, profile.length === 1);
+    check(`${c.file} · 비교창 ≥18장 (${cmp.length}장)`, cmp.length >= 18, String(cmp.length));
+    check(`${c.file} · 최대 간격 ≤2.0초 (${maxGap.toFixed(2)}초)`, maxGap <= 2.0, String(maxGap));
+    check(`${c.file} · 양끝 미침식 (첫 ${cmp[0]?.toFixed(2)} · 끝 ${cmp[cmp.length - 1]?.toFixed(2)})`, has(c.firstAt) && has(c.lastAt));
+    check(
+      `${c.file} · 드론·기혼 화면 유지 (${c.holds.map((t) => (has(t) ? t.toFixed(2) : "✗" + t.toFixed(2))).join(",")})`,
+      c.holds.every(has),
+    );
+  }
+}
+
 console.log(failed === 0 ? "\n동영상 프레임 계산 검증 통과 ✅\n" : `\n실패 ${failed}건 ❌\n`);
 process.exit(failed === 0 ? 0 : 1);
 

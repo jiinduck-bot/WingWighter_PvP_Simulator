@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { SHEET_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
-import type { FieldKey } from "@/lib/fields";
+import { CORE_PROMPT, VIEW_PROMPT, extractJson, sanitizePlayer, type SanitizedPlayer } from "@/lib/gemini-prompt";
+import { VIEW_KEYS, type FieldKey, type ViewKey } from "@/lib/fields";
 import { analyzeDroneVision, applyDroneVision, cropPassiveRows, type DroneVisionRow } from "@/lib/drone-vision";
 import { analyzeSentinelVision, applySentinelVision, type SentinelVisionRow } from "@/lib/sentinel-vision";
 import { decodeVisionFrame } from "@/lib/vision-decode";
@@ -252,10 +252,6 @@ function generationConfigFor(model: string): Record<string, unknown> {
   return config;
 }
 
-async function callGemini(apiKey: string, model: string, frames: Frame[], timeoutMs: number = GEMINI_TIMEOUT_MS) {
-  return callGeminiWithPrompt(apiKey, model, frames, SHEET_PROMPT, timeoutMs);
-}
-
 /**
  * 드론 패시브 줄 확대 사진으로 5칸 레벨을 읽는다(장 순서 = 줄 순서).
  * 실패하면 null — 그러면 모델이 읽은 레벨을 그대로 쓴다.
@@ -418,6 +414,128 @@ export async function GET(req: Request) {
   );
 }
 
+/**
+ * ①핵심 / ②참고 판독 한 번을 위해 모델 후보를 순서대로 시도한다.
+ * 두 호출이 같은 규칙(혼잡 503/429 → 짧은 지연 후 다음 후보, 400/403/404 → 즉시 다음 후보,
+ * 401 → 즉시 중단)을 공유하되 각자 독립적으로 폴백한다 — 한쪽이 혼잡해도 다른 쪽 결과는 살아남는다.
+ */
+type ReadOk = { ok: true; text: string; model: string; finishReason: string | null; tried: string[] };
+type ReadFail = {
+  ok: false;
+  error: { status: number; code: string; message: string };
+  tried: string[];
+  congested: number;
+};
+async function readWithFallback(
+  apiKey: string,
+  models: string[],
+  frames: Frame[],
+  prompt: string,
+  started: number,
+): Promise<ReadOk | ReadFail> {
+  const tried: string[] = [];
+  let congested = 0;
+  let lastError: { status: number; code: string; message: string } | null = null;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    if (i > 0) {
+      if (OVERALL_BUDGET_MS - (Date.now() - started) < MIN_ATTEMPT_MS + FALLBACK_DELAY_MS) break;
+      await sleep(FALLBACK_DELAY_MS);
+    }
+    const cap = i === 0 ? PRIMARY_TIMEOUT_MS : FALLBACK_TIMEOUT_MS;
+    const timeoutMs = Math.max(MIN_ATTEMPT_MS, Math.min(cap, OVERALL_BUDGET_MS - (Date.now() - started)));
+
+    let result: Awaited<ReturnType<typeof callGeminiWithPrompt>>;
+    try {
+      result = await callGeminiWithPrompt(apiKey, model, frames, prompt, timeoutMs);
+    } catch (e) {
+      const aborted = e instanceof Error && (e.name === "AbortError" || e.message.includes("abort"));
+      tried.push(`${model}:${aborted ? "timeout" : "network"}`);
+      lastError = aborted
+        ? { status: 504, code: "timeout", message: "Gemini 응답이 제한 시간 안에 오지 않았습니다. 장수를 줄여 다시 시도해 주세요." }
+        : { status: 502, code: "upstream", message: `Gemini 호출에 실패했습니다: ${e instanceof Error ? e.message : String(e)}` };
+      continue;
+    }
+
+    if (result.ok) {
+      if (i > 0) console.warn(`[parse-stats] 혼잡 폴백: ${tried.join(" → ")} → ${model} 성공`);
+      return { ok: true, text: result.text, model, finishReason: result.finishReason, tried };
+    }
+
+    tried.push(`${model}:${result.status}`);
+    /* 키가 거부되면 다른 모델도 마찬가지이므로 즉시 중단 */
+    if (result.status === 401) {
+      return { ok: false, error: { status: 401, code: "bad_key", message: `API 키가 거부되었습니다: ${result.message}` }, tried, congested };
+    }
+    /* 혼잡(503/429·high demand·overloaded) → 짧게 쉬고 다음 후보 */
+    if (result.status === 429 || result.status === 503 || CONGESTION_RE.test(result.message)) {
+      congested++;
+      console.warn(`[parse-stats] ${model} 혼잡(${result.status}): ${result.message}`);
+      lastError = { status: 503, code: "busy", message: BUSY_MESSAGE };
+      continue;
+    }
+    /* 이 계정에서 못 쓰는 모델(400/403/404) → 지연 없이 다음 후보 */
+    if (result.status === 400 || result.status === 403 || result.status === 404) {
+      console.warn(`[parse-stats] ${model} 사용 불가(${result.status}): ${result.message}`);
+      lastError = { status: 502, code: "upstream", message: `이 계정에서 ${model} 모델을 쓸 수 없습니다: ${result.message}` };
+      continue;
+    }
+    /* 그 밖의 업스트림 오류·빈 본문 → 다음 후보도 시도 */
+    console.warn(`[parse-stats] ${model} 실패(${result.status}): ${result.message}`);
+    lastError = { status: 502, code: "upstream", message: result.message };
+  }
+
+  const err = lastError ?? { status: 502, code: "upstream", message: "Gemini 판독에 실패했습니다." };
+  return { ok: false, error: err, tried, congested };
+}
+
+/** 이름 비교용 — 공백·군단 태그·기호를 무시한다 */
+function looseName(s: string | null | undefined): string {
+  return String(s ?? "")
+    .toLowerCase()
+    .replace(/[^0-9a-z가-힣]/g, "");
+}
+
+/**
+ * ①(핵심) 결과에 ②(참고 행) 결과를 붙인다 — 2026-12-31 v5.5.
+ *
+ * 두 호출은 서로 다른 필드만 읽으므로 값이 충돌하지 않는다. 붙이는 규칙:
+ *  - 두 사람 이상이면 position(left/right)으로 먼저 맞추고, 없으면 닉네임 → 전투력 순으로 맞춘다.
+ *  - 한 사람만 있으면(프로필·속성 정보 한 장) 그 사람에게 붙인다.
+ *  - ①이 아예 놓친 사람이면 그 사람 객체를 새로 만들어 참고 값만이라도 보여 준다
+ *    (두 사람이 이미 있으면 세 번째 객체를 만들지 않는다 — 좌우 판정이 흐려진다).
+ *  - 참고 값은 빈 칸만 채운다(한쪽이 null 인 경우 다른 쪽 값 채택).
+ */
+function mergeViewPlayers(core: SanitizedPlayer[], extra: SanitizedPlayer[]): SanitizedPlayer[] {
+  const out: SanitizedPlayer[] = core.map((p) => ({ ...p, view: { ...(p.view ?? {}) } as Record<ViewKey, number | null> }));
+  for (const vp of extra) {
+    let target: SanitizedPlayer | undefined;
+    if (out.length === 1) target = out[0];
+    else {
+      target = out.find((p) => p.position === vp.position);
+      if (!target && looseName(vp.name).length >= 2) {
+        const q = looseName(vp.name);
+        target = out.find((p) => {
+          const n = looseName(p.name);
+          return n.length >= 2 && (n.includes(q) || q.includes(n));
+        });
+      }
+      if (!target && vp.cp !== null) target = out.find((p) => p.cp === vp.cp);
+    }
+    if (!target) {
+      if (out.length >= 2) continue;
+      out.push({ ...vp, view: { ...(vp.view ?? {}) } as Record<ViewKey, number | null> });
+      continue;
+    }
+    const tv = (target.view ?? (target.view = {} as Record<ViewKey, number | null>)) as Record<ViewKey, number | null>;
+    for (const k of VIEW_KEYS) if ((tv[k] ?? null) === null) tv[k] = vp.view?.[k] ?? null;
+    if (!target.name && vp.name) target.name = vp.name;
+    if (target.cp === null && vp.cp !== null) target.cp = vp.cp;
+  }
+  return out;
+}
+
 export async function POST(req: Request) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   const models = candidateModels();
@@ -462,15 +580,13 @@ export async function POST(req: Request) {
 
   const started = Date.now();
   const tried: string[] = [];
-  let congested = 0;
-  let lastError: { status: number; code: string; message: string } | null = null;
-  let picked: { text: string; finishReason: string | null; model: string } | null = null;
 
   /* ── 세 작업을 동시에 시작 ────────────────────────────────────────────────
-     ① 1차 판독(아래 폴백 루프) ② 드론 패시브 픽셀 보정(+줄 확대 레벨) ③ 센티넬 패시브 픽셀 보정.
-     셋은 서로 독립이라 병렬로 돌린다. 결과 적용·병합 순서는 기존과 100% 동일하게 유지한다.
+     ① ①핵심 판독 + ②참고 행 판독(두 호출 병렬) ③ 드론 패시브 픽셀 보정 ④ 센티넬 패시브 픽셀 보정.
+     서로 독립이라 병렬로 돌린다. 결과 적용·병합 순서는 기존과 100% 동일하게 유지한다.
+     - 2026-12-31 v5.5: 한 호출에 26장 + 67행×2열 + 숨은 변수 JSON 을 한꺼번에 시키면 행을 건너뛰고
+       회차마다 결과가 달라졌다(영상 20137·20145). ①39행+숨은변수 / ②28행 두 호출로 나눠 병렬로 부른다.
      - 프레임 JPEG(600px RGB) 디코드는 한 번만 해서 두 판독이 공유한다.
-     - readRowLevels 는 1차 모델이 확정되기 전이므로 기본 모델(models[0])로 부른다.
      - 한쪽 예외가 전체를 깨지 않도록 각 작업은 스스로 잡아 결과로 돌려준다. */
   const decodedFrames = frames.map((f) => decodeVisionFrame(f));
   const visionImages = frames.map((f, i) => ({ ...f, decoded: decodedFrames[i] }));
@@ -504,67 +620,23 @@ export async function POST(req: Request) {
     }
   })();
 
-  /* 앞 모델이 혼잡/미제공이면 다음 후보로 자동 폴백 (전체 55초 예산 안에서) */
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
-    if (i > 0) {
-      if (OVERALL_BUDGET_MS - (Date.now() - started) < MIN_ATTEMPT_MS + FALLBACK_DELAY_MS) break;
-      await sleep(FALLBACK_DELAY_MS);
-    }
-    const cap = i === 0 ? PRIMARY_TIMEOUT_MS : FALLBACK_TIMEOUT_MS;
-    const timeoutMs = Math.max(MIN_ATTEMPT_MS, Math.min(cap, OVERALL_BUDGET_MS - (Date.now() - started)));
+  /* ①핵심 / ②참고 두 호출을 병렬로 — 각자 혼잡·미제공이면 다음 모델 후보로 폴백한다(전체 55초 예산 공유) */
+  const [coreRead, viewRead] = await Promise.all([
+    readWithFallback(apiKey, models, frames, CORE_PROMPT, started),
+    readWithFallback(apiKey, models, frames, VIEW_PROMPT, started),
+  ]);
+  for (const t of [...coreRead.tried, ...viewRead.tried]) if (!tried.includes(t)) tried.push(t);
 
-    let result: Awaited<ReturnType<typeof callGemini>>;
-    try {
-      result = await callGemini(apiKey, model, frames, timeoutMs);
-    } catch (e) {
-      const aborted = e instanceof Error && (e.name === "AbortError" || e.message.includes("abort"));
-      tried.push(`${model}:${aborted ? "timeout" : "network"}`);
-      lastError = aborted
-        ? { status: 504, code: "timeout", message: "Gemini 응답이 제한 시간 안에 오지 않았습니다. 장수를 줄여 다시 시도해 주세요." }
-        : { status: 502, code: "upstream", message: `Gemini 호출에 실패했습니다: ${e instanceof Error ? e.message : String(e)}` };
-      continue;
-    }
-
-    if (result.ok) {
-      picked = { text: result.text, finishReason: result.finishReason, model };
-      if (i > 0) console.warn(`[parse-stats] 혼잡 폴백: ${tried.join(" → ")} → ${model} 성공`);
-      break;
-    }
-
-    tried.push(`${model}:${result.status}`);
-    /* 키가 거부되면 다른 모델도 마찬가지이므로 즉시 중단 */
-    if (result.status === 401) return fail(401, "bad_key", `API 키가 거부되었습니다: ${result.message}`);
-    /* 혼잡(503/429·high demand·overloaded) → 짧게 쉬고 다음 후보 */
-    if (result.status === 429 || result.status === 503 || CONGESTION_RE.test(result.message)) {
-      congested++;
-      console.warn(`[parse-stats] ${model} 혼잡(${result.status}): ${result.message}`);
-      lastError = { status: 503, code: "busy", message: BUSY_MESSAGE };
-      continue;
-    }
-    /* 이 계정에서 못 쓰는 모델(400/403/404) → 지연 없이 다음 후보 */
-    if (result.status === 400 || result.status === 403 || result.status === 404) {
-      console.warn(`[parse-stats] ${model} 사용 불가(${result.status}): ${result.message}`);
-      lastError = { status: 502, code: "upstream", message: `이 계정에서 ${model} 모델을 쓸 수 없습니다: ${result.message}` };
-      continue;
-    }
-    /* 그 밖의 업스트림 오류·빈 본문 → 다음 후보도 시도 */
-    console.warn(`[parse-stats] ${model} 실패(${result.status}): ${result.message}`);
-    lastError = { status: 502, code: "upstream", message: result.message };
-    continue;
-  }
-
-  if (!picked) {
-    const err = lastError ?? { status: 502, code: "upstream", message: "Gemini 판독에 실패했습니다." };
-    /* 모든 후보가 혼잡이면 (일부 모델 미제공이 섞여도) 혼잡 안내를 대표 문구로 준다 */
-    if (congested > 0 && err.code !== "timeout") return fail(503, "busy", BUSY_MESSAGE, tried);
+  if (!coreRead.ok) {
+    const err = coreRead.error;
+    /* 키가 거부되면 다른 호출도 마찬가지이므로 즉시 안내 */
+    if (err.status === 401) return fail(401, "bad_key", err.message, tried);
+    if (coreRead.congested > 0 && err.code !== "timeout") return fail(503, "busy", BUSY_MESSAGE, tried);
     return fail(err.status, err.code, err.message, tried);
   }
+  const model = coreRead.model;
 
-  const result = { ok: true as const, text: picked.text, finishReason: picked.finishReason };
-  const model = picked.model;
-
-  const parsed = extractJson(result.text) as
+  const parsed = extractJson(coreRead.text) as
     | { players?: unknown; confidence?: unknown; screens?: unknown; notes?: unknown }
     | null;
   if (!parsed || typeof parsed !== "object") {
@@ -572,15 +644,35 @@ export async function POST(req: Request) {
   }
 
   const rawPlayers = Array.isArray(parsed.players) ? parsed.players : [];
-  const players = rawPlayers
+  const corePlayers = rawPlayers
     .slice(0, 4)
     .map((p) => sanitizePlayer(p as Record<string, unknown>))
     /* 스탯이 없어도 기혼·센티넬·드론 화면만 올라온 경우는 남긴다(숨은 변수만 자동 입력) */
     .filter((p) => p.cp !== null || p.hp !== null || p.set5 !== null || p.setName !== null || p.mainGrade !== null || hasSlotAtkType(p) || hasHidden(p));
 
+  /* ── ② 참고 행 응답 병합 ────────────────────────────────────────────────
+     참고 호출이 실패해도 ① 결과는 그대로 살린다(빈칸으로 남고 앱에서 노란 박스로 드러난다).
+     position 기준으로 붙이고, 같은 사이드가 없으면 닉네임·전투력으로 맞춘다. */
+  let viewState: "ok" | "failed" | "unparsed" = viewRead.ok ? "ok" : "failed";
+  let players = corePlayers;
+  if (viewRead.ok) {
+    const viewParsed = extractJson(viewRead.text) as { players?: unknown } | null;
+    if (viewParsed && typeof viewParsed === "object" && Array.isArray(viewParsed.players)) {
+      const viewPlayers = (viewParsed.players as Record<string, unknown>[])
+        .slice(0, 4)
+        .map((p) => sanitizePlayer(p))
+        .filter((p) => VIEW_KEYS.some((k) => (p.view?.[k] ?? null) !== null));
+      players = mergeViewPlayers(corePlayers, viewPlayers);
+    } else {
+      viewState = "unparsed";
+      console.warn("[parse-stats] 참고 행 응답이 JSON 이 아님 — ① 결과만 사용");
+    }
+  } else {
+    console.warn(`[parse-stats] 참고 행 판독 실패(${viewRead.error.status}): ${viewRead.error.message}`);
+  }
+
   /* 숨은 변수 화면의 닉네임으로 본인/상대 귀속을 바로잡는다 */
   reattributeHidden(players);
-
   /* ── 드론 패시브 픽셀 보정 (고리 색·아이콘 템플릿) ─────────────────────
      모델이 읽은 이름·등급은 드론 상세/탭 화면에서 자주 틀린다. 서버에서 이미지를 직접 훑어
      아이콘 5칸 줄을 찾고 고리 HSV 색과 23종 아이콘 템플릿으로 계열·등급을 덮어쓴다.
@@ -644,12 +736,20 @@ export async function POST(req: Request) {
     stats: sides,
     meta: {
       confidence,
-      notes: typeof parsed.notes === "string" ? parsed.notes.slice(0, 300) : "",
+      notes: [
+        typeof parsed.notes === "string" ? parsed.notes.slice(0, 240) : "",
+        viewState === "ok" ? "" : "참고 행(②) 판독이 이번에 실패해 빈칸이 있을 수 있어요. 한 번 더 올려 주세요.",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 300),
       screens: Array.isArray(parsed.screens)
         ? parsed.screens.slice(0, 12).map((s) => String(s).slice(0, 30))
         : [],
       missing: { self: missingOf(sides.self), enemy: missingOf(sides.enemy) },
       ms: Date.now() - started,
+      /* ①핵심·②참고 두 호출로 나눠 읽었다 — 어느 모델로 성공했는지 남긴다 */
+      split: { core: coreRead.model, view: viewRead.ok ? viewRead.model : viewState },
       ...(vision ? { vision } : {}),
       ...(sentinelVision ? { sentinelVision } : {}),
     },
