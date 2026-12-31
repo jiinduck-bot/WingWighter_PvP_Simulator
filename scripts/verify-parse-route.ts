@@ -1034,15 +1034,30 @@ async function main() {
         receivedPrompt.includes("왼쪽 위 메인건 카드") &&
         receivedPrompt.includes("윙건·미사일·갑옷(방패)·전투기 카드의 테두리는 보지 마세요") &&
         receivedPrompt.includes("mainGrade 는 null (추측 금지)") &&
+        receivedPrompt.includes("파스텔 하늘색 → 연보라 → 흰빛 그라데이션") &&
+        receivedPrompt.includes("연보라니까 purple") &&
+        receivedPrompt.includes("그라데이션 배경이면 purple 이 아니라 rainbow") &&
+        receivedPrompt.includes("단색으로 어두운 보라/자주") &&
+        receivedPrompt.includes("최고 등급(무지개)") &&
         receivedPrompt.includes('"mainGrade": "blue"|"purple"|"yellow"|"red"|"rainbow"|null'),
       "mainGrade 지시 누락",
     );
+    check(
+      "프롬프트에 rainbow 판별 규칙 — 파스텔 그라데이션+흰빛 밑줄=rainbow(최고 등급) · 단색 어두운 보라=purple · purple 오독 절대 금지",
+      receivedPrompt.includes("파스텔 하늘~연보라 그라데이션 + 흰빛 밑줄을 \"연보라니까 purple\"로 읽지 마세요") &&
+        receivedPrompt.includes("그라데이션 배경이면 purple 이 아니라 rainbow") &&
+        receivedPrompt.includes("단색으로 어두운 보라/자주") &&
+        receivedPrompt.includes("yellow/red/rainbow")
+      ,
+      "rainbow 판별 규칙 누락",
+    );
 
     /* 실제 영상 19848·19849 — 19849 A(十빨뚜十) 진형 '정복자 세트(5/5)' · 19848 B(山姆大叔Sam) 프로필 '파멸자 세트(5/5)'
-       참고 프레임 profile_A_equip.png 의 A 주무기 카드 테두리는 연보라(보라) → mainGrade "purple" */
+       2026-12-31 정정: 참고 프레임 profile_A_equip.png 의 A 주무기 카드(345★4)는 파스텔 하늘~연보라 그라데이션 + 금별 = rainbow(최고 등급).
+       (v7.17 에서 연보라로 오독해 purple→×10 OFF 로 기록했던 것을 rainbow→×10 ON 으로 바로잡음) */
     const ans19848 = {
       players: [
-        { position: "left", name: "十빨뚜十", cp: 62_887_404, hp: 1_226_558, set5: true, setName: "정복자 세트(5/5)", mainGrade: "보라", atkType: "phys" },
+        { position: "left", name: "十빨뚜十", cp: 62_887_404, hp: 1_226_558, set5: true, setName: "정복자 세트(5/5)", mainGrade: "무지개", atkType: "phys" },
         { position: "right", name: "山姆大叔Sam", cp: 75_509_832, hp: 1_233_967, set5: true, setName: "파멸자 세트(5/5)", mainGrade: "yellow", atkType: "energy" },
       ],
       confidence: "high",
@@ -1059,14 +1074,14 @@ async function main() {
     const stA = r19848.json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
     check(`19848·19849: A=정복자 → setName conqueror (${String(stA.self?.setName)})`, stA.self?.setName === "conqueror", String(stA.self?.setName));
     check(`19848·19849: B=파멸자 → setName destroyer (${String(stA.enemy?.setName)})`, stA.enemy?.setName === "destroyer", String(stA.enemy?.setName));
-    check(`19848·19849: A 주무기 '보라' → mainGrade purple (${String(stA.self?.mainGrade)})`, stA.self?.mainGrade === "purple", String(stA.self?.mainGrade));
+    check(`19848·19849: A 주무기 '무지개' → mainGrade rainbow (${String(stA.self?.mainGrade)})`, stA.self?.mainGrade === "rainbow", String(stA.self?.mainGrade));
     check(`19848·19849: B 주무기 'yellow' → mainGrade yellow (${String(stA.enemy?.mainGrade)})`, stA.enemy?.mainGrade === "yellow", String(stA.enemy?.mainGrade));
 
     const applyA = applyHidden(emptyDraft("A"), stA.self as never).draft;
     const applyB = applyHidden(emptyDraft("B"), stA.enemy as never).draft;
     check(
-      `클라이언트: 정복자 A + 주무기 보라 → conqX10 미적용 (${String(applyA.conqX10)})`,
-      applyA.conqX10 === false && applyA.setName === "conqueror" && applyA.mainGrade === "purple",
+      `클라이언트: 정복자 A + 주무기 무지개 → conqX10 자동 ON (${String(applyA.conqX10)})`,
+      applyA.conqX10 === true && applyA.setName === "conqueror" && applyA.mainGrade === "rainbow",
       JSON.stringify({ conqX10: applyA.conqX10, setName: applyA.setName, mainGrade: applyA.mainGrade }),
     );
     check(
@@ -1076,15 +1091,15 @@ async function main() {
     );
     const rawApplyA = draftToRaw(applyA) as Record<string, unknown>;
     const rawApplyB = draftToRaw(applyB) as Record<string, unknown>;
-    check("draftToRaw: 정복자 A + 보라 → conqMainX10P 키 없음", !("conqMainX10P" in rawApplyA), String(rawApplyA.conqMainX10P));
+    check(`draftToRaw: 정복자 A + 무지개 → conqMainX10P = 3/420 (${String(rawApplyA.conqMainX10P)})`, rawApplyA.conqMainX10P === CONST.CONQ_MAIN_X10_P, String(rawApplyA.conqMainX10P));
     check("draftToRaw: 파멸자 B + 노랑 → conqMainX10P 키 없음", !("conqMainX10P" in rawApplyB), String(rawApplyB.conqMainX10P));
     const emptyRaw = draftToRaw(emptyDraft("빈")) as Record<string, unknown>;
     check("draftToRaw: 미판독 기본 초안 → conqMainX10P 키 없음(구 프리셋 불변)", !("conqMainX10P" in emptyRaw), String(emptyRaw.conqMainX10P));
 
-    /* 실제 영상 19703~19705 — 19705 A 정복자(주무기 노랑) · 19704/19705 B(player1061081) '토르 세트(5/5)'(주무기 무지개) */
+    /* 실제 영상 19703~19705 — 19705 A 정복자(주무기 무지개 — A_t0_equip.png 345★4 파스텔 그라데이션+금별) · 19704/19705 B(player1061081) '토르 세트(5/5)'(주무기 무지개) */
     const ans19705 = {
       players: [
-        { position: "left", name: "༒빨뚜༒", cp: 62_602_668, hp: 1_246_000, set5: true, setName: "정복자 세트(5/5)", mainGrade: "노란색", atkType: "phys" },
+        { position: "left", name: "༒빨뚜༒", cp: 62_602_668, hp: 1_246_000, set5: true, setName: "정복자 세트(5/5)", mainGrade: "무지개", atkType: "phys" },
         { position: "right", name: "player1061081", cp: 72_023_320, hp: 1_356_000, set5: true, setName: "토르 세트(5/5)", mainGrade: "무지개", atkType: "energy" },
       ],
       confidence: "high",
@@ -1101,14 +1116,14 @@ async function main() {
     const stT = r19705.json.stats as { self?: Record<string, unknown>; enemy?: Record<string, unknown> };
     check(`19705: A=정복자 → conqueror (${String(stT.self?.setName)})`, stT.self?.setName === "conqueror", String(stT.self?.setName));
     check(`19705: B=토르 → thor (${String(stT.enemy?.setName)})`, stT.enemy?.setName === "thor", String(stT.enemy?.setName));
-    check(`19705: A 주무기 '노란색' → mainGrade yellow (${String(stT.self?.mainGrade)})`, stT.self?.mainGrade === "yellow", String(stT.self?.mainGrade));
+    check(`19705: A 주무기 '무지개' → mainGrade rainbow (${String(stT.self?.mainGrade)})`, stT.self?.mainGrade === "rainbow", String(stT.self?.mainGrade));
     check(`19705: B 주무기 '무지개' → mainGrade rainbow (${String(stT.enemy?.mainGrade)})`, stT.enemy?.mainGrade === "rainbow", String(stT.enemy?.mainGrade));
 
     const applyT = applyHidden(emptyDraft("A"), stT.self as never).draft;
     const thorApply = applyHidden(emptyDraft("B"), stT.enemy as never).draft;
     check(
-      `클라이언트: 정복자 A + 주무기 노랑 → conqX10 자동 ON (${String(applyT.conqX10)})`,
-      applyT.conqX10 === true && applyT.setName === "conqueror" && applyT.mainGrade === "yellow",
+      `클라이언트: 정복자 A + 주무기 무지개 → conqX10 자동 ON (${String(applyT.conqX10)})`,
+      applyT.conqX10 === true && applyT.setName === "conqueror" && applyT.mainGrade === "rainbow",
       JSON.stringify({ conqX10: applyT.conqX10, setName: applyT.setName, mainGrade: applyT.mainGrade }),
     );
     check(
@@ -1119,7 +1134,7 @@ async function main() {
     const rawApplyT = draftToRaw(applyT) as Record<string, unknown>;
     const rawThor = draftToRaw(thorApply) as Record<string, unknown>;
     check(
-      `draftToRaw: 정복자 + 주무기 노랑 → conqMainX10P = 3/420 (${String(rawApplyT.conqMainX10P)})`,
+      `draftToRaw: 정복자 + 주무기 무지개 → conqMainX10P = 3/420 (${String(rawApplyT.conqMainX10P)})`,
       rawApplyT.conqMainX10P === CONST.CONQ_MAIN_X10_P,
       String(rawApplyT.conqMainX10P),
     );
@@ -1130,6 +1145,21 @@ async function main() {
     for (const g of ["yellow", "red", "rainbow"]) {
       const r = applyHidden(emptyDraft("나"), parsed("conqueror", g)).draft;
       check(`규칙: 정복자 + ${g} → conqX10 true (${String(r.conqX10)})`, r.conqX10 === true, JSON.stringify({ conqX10: r.conqX10, mainGrade: r.mainGrade }));
+      const rawG = draftToRaw(r) as Record<string, unknown>;
+      check(
+        `규칙: 정복자 + ${g} → conqMainX10P = 3/420 (${String(rawG.conqMainX10P)})`,
+        rawG.conqMainX10P === CONST.CONQ_MAIN_X10_P,
+        String(rawG.conqMainX10P),
+      );
+    }
+    /* 2026-12-31 rainbow 회귀 — 정복자 + 한글 '무지개' → mainGrade rainbow · conqX10 true (파스텔 그라데이션을 purple 로 읽어 ×10 끄던 오독 방지) */
+    {
+      const r = applyHidden(emptyDraft("나"), parsed("conqueror", "무지개")).draft;
+      check(
+        `규칙: 정복자 + '무지개'(한글) → rainbow · conqX10 true (${String(r.mainGrade)} · ${String(r.conqX10)})`,
+        r.mainGrade === "rainbow" && r.conqX10 === true,
+        JSON.stringify({ conqX10: r.conqX10, mainGrade: r.mainGrade }),
+      );
     }
     const offCases: [unknown, unknown, string][] = [
       ["conqueror", "blue", "정복자 + 파랑"],

@@ -158,8 +158,9 @@ export interface ParsedSide {
    */
   setName?: SetKind | null;
   /**
-   * 주무기(메인건) 카드 테두리 등급 — 진형 화면 왼쪽 위 메인건 카드(또는 장비 상세의 메인건 카드)의
-   * 아래쪽 테두리 색에서 판독(v7.17, 2026-12-27). blue < purple < yellow < red < rainbow.
+   * 주무기(메인건) 카드 등급 — 진형 화면 왼쪽 위 메인건 카드(또는 장비 상세의 메인건 카드)의
+   * 배경 그라데이션·하단 띠·밝은 밑줄·별에서 판독(v7.17, 2026-12-27 · rainbow 기준 정정 2026-12-31).
+   * blue < purple < yellow < red < rainbow. 파스텔 하늘~연보라~흰빛 그라데이션 + 흰빛 밑줄 + 금별 = rainbow, 단색 어두운 보라 = purple.
    * null/undefined = 미판독 → 노란색 이상으로 인식되지 않았으므로 ×10 미적용.
    */
   mainGrade?: MainGrade | null;

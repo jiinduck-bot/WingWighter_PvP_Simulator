@@ -267,8 +267,9 @@ npm run verify:sheet
 - 정규화 `gemini-prompt.ts` `pickSetName` · `pickMainGrade`: 영문 키·한글 이름·`정복자 세트(5/5)`·`노란 테두리`·`gold` 같은 문자열을 모두 받고, 두 값이 섞이면 null(추측 금지).
 - 적용 `hidden-apply.ts` `applySetGrade`: `conqX10 = setName === 'conqueror' && mainGrade ∈ {yellow, red, rainbow}`. 정복자로 잡혔는데 `mainGrade` 가 null(미판독)이거나 파랑·보라는 `false`. 이번 판독에 `setName`·`mainGrade` 가 둘 다 없으면 이전 판독값 유지.
 - 저장 초안(`draft.ts normalize`)은 `setName`·`mainGrade` 를 복원하고 `conqX10` 을 다시 계산합니다(구버전의 `conqX10:true` 저장값만 있으면 `false`). `draftToRaw` 는 `conqX10` 이 켜졌을 때만 `conqMainX10P`(= `CONST.CONQ_MAIN_X10_P` 3/420)를 넘깁니다.
-- 검증: `npm run verify:parse` [17] (실제 영상 19848·19849 A 정복자+보라·B 파멸자+노랑 → 미적용 · 19703~19705 A 정복자+노랑 → 적용·B 토르+무지개 → 미적용 · 등급 정규화 28케이스 · 저장/복원) · `npm run verify:ui`.
-- HSV 참고 검증(`work/conqx10-auto/verify_main_grade_hsv.py`): 실제 프레임 6장(보라 4 · 노랑 2)에서 메인건 카드 밝은 밑줄 행의 색조(보라 H250~287° · 노랑 H40~44°)로 등급이 6/6 일치. 파랑·빨강·무지개 실측 프레임은 아직 없음(무지개는 색조 분산도>0.30 규칙만 미검증).
+- 검증: `npm run verify:parse` [17] (19848·19849 A 정복자+무지개 → 적용·B 파멸자+노랑 → 미적용 · 19703~19705 A 정복자+무지개 → 적용·B 토르+무지개 → 미적용 · 정복자+ yellow/red/rainbow 적용·blue/purple/미판독 미적용 · 등급 정규화 28케이스 · 저장/복원) · `npm run verify:ui`.
+- **무지개(`rainbow`) 판별 규칙 (2026-12-31 정정)**: 무지개는 **카드 배경이 파스텔 하늘색 → 연보라 → 흰빛 그라데이션 + 하단 띠·밝은 밑줄 흰빛/연보라 + 금/주황 별 ★1~5** = 최고 등급. **단색으로 어두운 보라/자주 배경 + 보라·자주 밑줄**이어야 `purple`(별이 붙어 있어도 배경이 어두운 단색 보라면 purple). `yellow` 는 어두운 호박·갈색 배경 + 주황·금색 밑줄, `red` 는 어두운 검붉은 배경 + 빨간 밑줄. 근거 스샷 `attachments/2026-12-31/1000020174-7292fdc520f74159b8d5ecc817c34945.jpg`(장착 4칸·가방 1째 줄 5칸 rainbow / 가방 2째 줄 1~3번 yellow · 4~5번 purple)와 `work/CONFIRMED_RULES.md` §5.
+- 구 HSV 검증(`work/conqx10-auto/verify_main_grade_hsv.py`)은 메인건 밑줄 색조만으로 연보라(무지개)를 `purple` 로 라벨한 오독이었음 — `work/19848_19849/profile_A_equip.png`·`work/19703_19704_19705/A_t0_equip.png`·`work/conqx10-auto/crop_thor_main.png`·`work/19629_19630/B_prof_equip.png` 4장은 실제로는 파스텔 하늘~연보라 그라데이션 + 금별 = `rainbow` 이고, 노랑 2장만 실제 `yellow`(그리고 `work/19618_19619/crops_b/b_equip_row.jpg` 160★★는 단색 어두운 보라 + 자주 밑줄 = 실제 `purple`). 판별은 위 배경 그라데이션 기준을 따른다.
 
 ### 슬롯별 공격 속성 자동 판독 + 수기 확인 (2026-12-19)
 
